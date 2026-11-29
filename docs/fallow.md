@@ -20,7 +20,7 @@ ChronoTunes uses blocking Fallow audits and full-repository checks with an expli
 
 ## Version and execution model
 
-- The `fallow` and `fallow-type-aware` dev dependencies are explicitly pinned to `3.49.0` in the manifest and lockfile, alongside Fallow's eight platform packages and bundled MCP server. The official Action is pinned to the matching `v3.49.0` release commit `4c2eede9e2335822a275bf1bbd2a9023286d25a4`. Renovate groups both npm packages and the Action so they update together.
+- The `fallow` and `fallow-type-aware` dev dependencies are explicitly pinned to `3.50.0` in the manifest and lockfile, alongside Fallow's eight platform packages and bundled MCP server. The official Action is pinned to the matching `v3.50.0` release commit `57325d871dfae9cf383db5b27a0dec166b885135`. Renovate groups both npm packages and the Action so they update together.
 - pnpm's strict one-day minimum release-age and trust policies remain enabled without Fallow exceptions.
 - For a grouped upgrade, check the Action's one-day Renovate minimum release age from its official GitHub release publication time. pnpm checks the npm packages against their own registry publication times.
 - Keep `fallow` and `fallow-type-aware` pinned to exactly the same version: their wire protocol is version-coupled. Upgrade both packages and the matching Action together, then verify `pnpm fallow:status` before running the gates.
@@ -31,6 +31,28 @@ ChronoTunes uses blocking Fallow audits and full-repository checks with an expli
 - `.fallow/` is ignored local tool state, not a committed baseline.
 
 Official references: [agent skills](https://fallow.tools/docs/integrations/agent-skills/), [Git hooks](https://fallow.tools/docs/cli/hooks/), [GitHub Action](https://fallow.tools/docs/integrations/ci-github/), and [duplication](https://fallow.tools/docs/analysis/duplication/).
+
+### 3.50.0 adoption
+
+Fallow 3.50.0 requires companion protocol 10, rejects unknown keys in nested
+configuration, and detects more unused type exports.
+[3.50.0 release notes](https://github.com/fallow-rs/fallow/releases/tag/v3.50.0)
+
+The frozen install passes the supply-chain checks. The companion reports
+3.50.0 with protocol 10, and both shared skill pointers report `installed` for
+3.50.0. The repository configuration loads successfully, and `pnpm fallow:ci`
+passes with fresh coverage from 398 tests and zero dead-code findings.
+
+Unfiltered semantic and near-duplicate scans with 3.49.0 and 3.50.0 report the
+same 16 fingerprints and occurrence counts, with 471 duplicated lines (3.77%)
+before allowances. The blocking scan hides the 16 reviewed groups and reports
+zero unreviewed groups.
+
+In local testing, the staged audit could not find the configured relative
+coverage file in its temporary snapshot under either version. Passing the
+coverage path explicitly cleared that error. The staged audit passed with
+3.49.0, and 3.50.0 failed the complete type-aware check. The full CI audit
+passed with coverage and type-aware analysis in the normal checkout.
 
 ### 3.49.0 adoption
 
@@ -246,7 +268,7 @@ Dispositions for the advisory surfaces named in #313's exit criterion 5:
 - Coverage gaps: the CRAP gate forces coverage wherever untested complexity breaches the health thresholds (the game hot paths decomposed in this stack all carry render suites); remaining uncovered files are UI shells, generated bindings, and config entry points where behavior is pinned by type-aware analysis. Coverage-gap findings stay `off` in rules because the CRAP gate is the enforcement surface.
 - Duplication dispositions: one genuine repeated range-normalization block was refactored; the remaining 25 stable groups are individually fingerprinted below because extraction would reduce clarity or discard intentional fixture/design-token structure. A changed clone body or occurrence count is intentionally unreviewed and blocks until reclassified.
 
-### Current reviewed-clone list (3.49.0)
+### Current reviewed-clone list (3.50.0)
 
 `duplicates.ignoredClones` is Fallow's official reviewed-clone list, not a baseline.
 The table below is the authoritative ledger: exactly the 16 count-locked keys
@@ -271,10 +293,10 @@ regenerate this list merely to make a gate pass.
 | `dup:407c8433:2` | `convex/rounds.ts:94-106`, `convex/rounds.ts:162-175`                                                                                                                                                          | Distinct backend operations retain their own lifecycle guards, validation, and database writes. |
 | `dup:7dc45697:2` | `src/components/ui/dialog.tsx:97-120`, `src/components/ui/progress.tsx:19-42`                                                                                                                                  | UI primitives retain distinct slot and forwarding wrappers.                                     |
 | `dup:f90e8df4:2` | `src/components/ui/skeletons.tsx:137-151`, `src/components/ui/skeletons.tsx:156-170`                                                                                                                           | Distinct loading-state compositions intentionally repeat skeleton structure.                    |
-| `dup:3f3c0fc5:2` | `convex/games.ts:262-270`, `convex/games.ts:322-330`                                                                                                                                                           | Distinct backend operations retain their own lifecycle guards, validation, and database writes. |
+| `dup:3f3c0fc5:2` | `convex/games.ts:261-269`, `convex/games.ts:321-329`                                                                                                                                                           | Distinct backend operations retain their own lifecycle guards, validation, and database writes. |
 | `dup:1592b763:2` | `convex/rounds.ts:13-29`, `convex/tracks.ts:73-89`                                                                                                                                                             | Distinct backend operations retain their own lifecycle guards, validation, and database writes. |
 | `dup:685b72e7:2` | `convex/rounds.ts:70-81`, `convex/rounds.ts:170-181`                                                                                                                                                           | Distinct backend operations retain their own lifecycle guards, validation, and database writes. |
-| `dup:4001ac65:2` | `convex/games.ts:195-208`, `convex/games.ts:607-620`                                                                                                                                                           | Distinct backend operations retain their own lifecycle guards, validation, and database writes. |
+| `dup:4001ac65:2` | `convex/games.ts:194-207`, `convex/games.ts:605-618`                                                                                                                                                           | Distinct backend operations retain their own lifecycle guards, validation, and database writes. |
 
 ### Historical reviewed clone groups
 
