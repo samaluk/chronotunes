@@ -20,7 +20,7 @@ ChronoTunes uses blocking Fallow audits and full-repository checks with an expli
 
 ## Version and execution model
 
-- The `fallow` and `fallow-type-aware` dev dependencies are explicitly pinned to `3.50.0` in the manifest and lockfile, alongside Fallow's eight platform packages and bundled MCP server. The official Action is pinned to the matching `v3.50.0` release commit `57325d871dfae9cf383db5b27a0dec166b885135`. Renovate groups both npm packages and the Action so they update together.
+- The `fallow` and `fallow-type-aware` dev dependencies are explicitly pinned to `3.51.0` in the manifest and lockfile, alongside Fallow's eight platform packages and bundled MCP server. The official Action is pinned to the matching `v3.51.0` release commit `5b990f232d59e88033221c8e50e077970d9f03fd`. Renovate groups both npm packages and the Action, but their release ages are evaluated separately. Verify all three pins on the PR before merging.
 - pnpm's strict one-day minimum release-age and trust policies remain enabled without Fallow exceptions.
 - For a grouped upgrade, check the Action's one-day Renovate minimum release age from its official GitHub release publication time. pnpm checks the npm packages against their own registry publication times.
 - Keep `fallow` and `fallow-type-aware` pinned to exactly the same version: their wire protocol is version-coupled. Upgrade both packages and the matching Action together, then verify `pnpm fallow:status` before running the gates.
@@ -31,6 +31,20 @@ ChronoTunes uses blocking Fallow audits and full-repository checks with an expli
 - `.fallow/` is ignored local tool state, not a committed baseline.
 
 Official references: [agent skills](https://fallow.tools/docs/integrations/agent-skills/), [Git hooks](https://fallow.tools/docs/cli/hooks/), [GitHub Action](https://fallow.tools/docs/integrations/ci-github/), and [duplication](https://fallow.tools/docs/analysis/duplication/).
+
+### 3.51.0 adoption
+
+The [3.51.0 release](https://github.com/fallow-rs/fallow/releases/tag/v3.51.0)
+requires companion protocol 11. The initial companion-only update left the
+3.50.0 CLI without a matching sidecar. Renovate refreshed the grouped PR once
+all three artifacts cleared the one-day release-age policy. The CLI now finds
+the 3.51.0 companion, and both shared skill pointers report 3.51.0.
+
+The release now compares type arguments when looking for clones. Unfiltered
+semantic and near-duplicate scans with 3.50.0 and 3.51.0 on the same source tree
+retain all 16 reviewed fingerprints and occurrence counts, with 471 duplicated
+lines (3.77%) before allowances. The blocking scan reports zero unreviewed
+groups. No gate settings or allowances changed.
 
 ### 3.50.0 adoption
 
@@ -268,7 +282,7 @@ Dispositions for the advisory surfaces named in #313's exit criterion 5:
 - Coverage gaps: the CRAP gate forces coverage wherever untested complexity breaches the health thresholds (the game hot paths decomposed in this stack all carry render suites); remaining uncovered files are UI shells, generated bindings, and config entry points where behavior is pinned by type-aware analysis. Coverage-gap findings stay `off` in rules because the CRAP gate is the enforcement surface.
 - Duplication dispositions: one genuine repeated range-normalization block was refactored; the remaining 25 stable groups are individually fingerprinted below because extraction would reduce clarity or discard intentional fixture/design-token structure. A changed clone body or occurrence count is intentionally unreviewed and blocks until reclassified.
 
-### Current reviewed-clone list (3.50.0)
+### Current reviewed-clone list (3.51.0)
 
 `duplicates.ignoredClones` is Fallow's official reviewed-clone list, not a baseline.
 The table below is the authoritative ledger: exactly the 16 count-locked keys
