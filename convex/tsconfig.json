@@ -11,6 +11,18 @@
     "jsx": "react-jsx",
     "skipLibCheck": true,
     "allowSyntheticDefaultImports": true,
+    "paths": {
+      // Mirror the public Convex functions listed in ../tsconfig.fallow.json.
+      "chronotunes": [
+        "${configDir}/bets.ts",
+        "${configDir}/games.ts",
+        "${configDir}/lobbies.ts",
+        "${configDir}/players.ts",
+        "${configDir}/presence.ts",
+        "${configDir}/rounds.ts",
+        "${configDir}/tracks.ts"
+      ]
+    },
 
     /* These compiler options are required by Convex */
     "target": "ESNext",

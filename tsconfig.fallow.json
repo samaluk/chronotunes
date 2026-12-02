@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@/convex/*": ["./convex/*"],
+      // Fallow discovers public Convex signatures through the package-name mapping.
+      "chronotunes": [
+        "./convex/bets.ts",
+        "./convex/games.ts",
+        "./convex/lobbies.ts",
+        "./convex/players.ts",
+        "./convex/presence.ts",
+        "./convex/rounds.ts",
+        "./convex/tracks.ts"
+      ]
+    }
+  }
+}

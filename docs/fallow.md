@@ -239,9 +239,16 @@ pnpm fallow:suppressions # Suppression and stale-suppression inventory
 
 Type-aware analysis is currently complete for:
 
-- `tsconfig.json` (application sources)
+- `tsconfig.fallow.json` (application sources inherited from `tsconfig.json`)
 - `tsconfig.tests.json` (Vitest and test helpers)
 - `convex/tsconfig.json` (Convex backend)
+
+Fallow 3.52.0 resolves semantic API entry points through the `chronotunes`
+TypeScript path mapping. It lists the source modules behind the public Convex
+RPC API because the companion skips generated `.d.ts` bindings. The test project
+inherits the mapping, and the Convex project mirrors it relative to its own
+config. Next.js builds with `tsconfig.json` because its config loader accepts
+only one target for an exact path alias.
 
 The static locale catalog in `src/i18n/messages.ts` replaces a template-literal JSON import. This makes both locale catalogs visible to the graph and keeps the type-aware companion at `complete` without a dynamic-import escape hatch.
 
