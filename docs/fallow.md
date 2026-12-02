@@ -20,7 +20,7 @@ ChronoTunes uses blocking Fallow audits and full-repository checks with an expli
 
 ## Version and execution model
 
-- The `fallow` and `fallow-type-aware` dev dependencies are explicitly pinned to `3.51.0` in the manifest and lockfile, alongside Fallow's eight platform packages and bundled MCP server. The official Action is pinned to the matching `v3.51.0` release commit `5b990f232d59e88033221c8e50e077970d9f03fd`. Renovate groups both npm packages and the Action, but their release ages are evaluated separately. Verify all three pins on the PR before merging.
+- The `fallow` and `fallow-type-aware` dev dependencies are explicitly pinned to `3.52.0` in the manifest and lockfile, alongside Fallow's eight platform packages and bundled MCP server. The official Action is pinned to the matching `v3.52.0` release commit `45a4d53822246d9eaeca41e87b77a1a3698364e5`. Renovate groups both npm packages and the Action, but their release ages are evaluated separately. Verify all three pins on the PR before merging.
 - pnpm's strict one-day minimum release-age and trust policies remain enabled without Fallow exceptions.
 - For a grouped upgrade, check the Action's one-day Renovate minimum release age from its official GitHub release publication time. pnpm checks the npm packages against their own registry publication times.
 - Keep `fallow` and `fallow-type-aware` pinned to exactly the same version: their wire protocol is version-coupled. Upgrade both packages and the matching Action together, then verify `pnpm fallow:status` before running the gates.
@@ -239,9 +239,16 @@ pnpm fallow:suppressions # Suppression and stale-suppression inventory
 
 Type-aware analysis is currently complete for:
 
-- `tsconfig.json` (application sources)
+- `tsconfig.fallow.json` (application sources inherited from `tsconfig.json`)
 - `tsconfig.tests.json` (Vitest and test helpers)
 - `convex/tsconfig.json` (Convex backend)
+
+Fallow 3.52.0 resolves semantic API entry points through the `chronotunes`
+TypeScript path mapping. It lists the source modules behind the public Convex
+RPC API because the companion skips generated `.d.ts` bindings. The test project
+inherits the mapping, and the Convex project mirrors it relative to its own
+config. Next.js builds with `tsconfig.json` because its config loader accepts
+only one target for an exact path alias.
 
 The static locale catalog in `src/i18n/messages.ts` replaces a template-literal JSON import. This makes both locale catalogs visible to the graph and keeps the type-aware companion at `complete` without a dynamic-import escape hatch.
 
