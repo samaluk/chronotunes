@@ -20,3 +20,6 @@ allowBuilds:
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
+patchedDependencies:
+  # Remove once Next.js preserves client navigation from app/not-found.tsx.
+  next@16.5.0: patches/next@16.5.0.patch
