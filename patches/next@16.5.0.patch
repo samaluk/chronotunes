@@ -1,0 +1,46 @@
+diff --git a/dist/client/components/render-tree.js b/dist/client/components/render-tree.js
+index 7c7fb6b5c8fb22b5894d70c68b4b5f7098dc59d9..c7ed84a33319a53549937dfbeff1b414e7e2d9a2 100644
+--- a/dist/client/components/render-tree.js
++++ b/dist/client/components/render-tree.js
+@@ -152,6 +152,9 @@ preparedAt) {
+     if (!(0, _cache.doesRouteStructureMatch)(oldRenderTree, newRouteTree)) {
+         // This segment does not match the previous route. We're now entering the
+         // new part of the target route. Switch to the "create" path.
++        // Turbopack also uses the not-found segment below the shared root layout.
++        // Only leaving the global not-found layout requires a document reload.
++        const leavingGlobalNotFound = oldRenderTree.segment === _segment.NOT_FOUND_SEGMENT_KEY && (oldRenderTree.prefetchHints & _approutertypes.PrefetchHint.IsRootLayoutOrAbove) !== 0;
+         if ((newRouteTree.prefetchHints & _approutertypes.PrefetchHint.IsRootLayoutOrAbove) !== 0 && (0, _isnavigatingtonewrootlayout.isNavigatingToNewRootLayout)(oldRenderTree, newRouteTree) || // The global Not Found route (app/global-not-found.tsx) is a special
+         // case, because it acts like a root layout, but in the router tree, it
+         // is rendered in the same position as app/layout.tsx.
+@@ -162,7 +165,7 @@ preparedAt) {
+         // TODO: We should probably model this by changing the key of the root
+         // segment when this happens. Then the root layout check would work
+         // as expected, without a special case.
+-        newSegment === _segment.NOT_FOUND_SEGMENT_KEY || oldRenderTree.segment === _segment.NOT_FOUND_SEGMENT_KEY) {
++        newSegment === _segment.NOT_FOUND_SEGMENT_KEY || leavingGlobalNotFound) {
+             return null;
+         }
+         return createRenderTreeOnNavigation(navigatedAt, newRouteTree, freshness, seedDynamicStaleAt, parentNeedsDynamicRequest, accumulation, map, restrictToShell, preparedAt);
+diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/components/render-tree.js
+index a29612cbfadfd0183fbd42d5f113684136418942..e23c74b7b17a937215e1ff68f0710e18766681f6 100644
+--- a/dist/esm/client/components/render-tree.js
++++ b/dist/esm/client/components/render-tree.js
+@@ -131,6 +131,9 @@ preparedAt) {
+     if (!doesRouteStructureMatch(oldRenderTree, newRouteTree)) {
+         // This segment does not match the previous route. We're now entering the
+         // new part of the target route. Switch to the "create" path.
++        // Turbopack also uses the not-found segment below the shared root layout.
++        // Only leaving the global not-found layout requires a document reload.
++        const leavingGlobalNotFound = oldRenderTree.segment === NOT_FOUND_SEGMENT_KEY && (oldRenderTree.prefetchHints & PrefetchHint.IsRootLayoutOrAbove) !== 0;
+         if ((newRouteTree.prefetchHints & PrefetchHint.IsRootLayoutOrAbove) !== 0 && isNavigatingToNewRootLayout(oldRenderTree, newRouteTree) || // The global Not Found route (app/global-not-found.tsx) is a special
+         // case, because it acts like a root layout, but in the router tree, it
+         // is rendered in the same position as app/layout.tsx.
+@@ -141,7 +144,7 @@ preparedAt) {
+         // TODO: We should probably model this by changing the key of the root
+         // segment when this happens. Then the root layout check would work
+         // as expected, without a special case.
+-        newSegment === NOT_FOUND_SEGMENT_KEY || oldRenderTree.segment === NOT_FOUND_SEGMENT_KEY) {
++        newSegment === NOT_FOUND_SEGMENT_KEY || leavingGlobalNotFound) {
+             return null;
+         }
+         return createRenderTreeOnNavigation(navigatedAt, newRouteTree, freshness, seedDynamicStaleAt, parentNeedsDynamicRequest, accumulation, map, restrictToShell, preparedAt);

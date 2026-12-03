@@ -57,13 +57,16 @@ test("prefetches the return-home Link and retries a locale change after reconnec
   baseURL,
 }) => {
   await context.addCookies([{ name: "locale", value: "en", url: baseURL }]);
-  await page.goto("/missing-route");
+  const response = await page.goto("/missing-route");
+  expect(response?.status()).toBe(404);
   const homeLink = page.getByRole("link", { name: "Return Home" });
   await expect(homeLink).toBeVisible();
+  const documentTimeOrigin = await page.evaluate(() => performance.timeOrigin);
 
   await instant(page, async () => {
     await homeLink.click();
     await page.waitForURL("/");
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentTimeOrigin);
     await expect(page.locator("#displayName").filter({ visible: true })).toBeVisible();
   });
 
