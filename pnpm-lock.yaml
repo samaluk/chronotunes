@@ -204,8 +204,8 @@ importers:
         specifier: 1.51.1
         version: 1.51.1(react@19.3.1)
       convex-helpers:
-        specifier: 0.1.137
-        version: 0.1.137(convex@1.51.1(react@19.3.1))(prettier@3.8.3)(react@19.3.1)(typescript@7.0.2)(zod@4.6.7)
+        specifier: 0.1.138
+        version: 0.1.138(convex@1.51.1(react@19.3.1))(prettier@3.8.3)(react@19.3.1)(typescript@7.0.2)(zod@4.6.7)
       fluid-tailwindcss:
         specifier: 1.1.8
         version: 1.1.8(tailwindcss@4.3.5)
@@ -3075,8 +3075,8 @@ packages:
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
 
-  convex-helpers@0.1.137:
-    resolution: {integrity: sha512-J4E3bFVido5jDD4WXx0/TTUvVBXmPfH+yFP3dgVMBwi6Hs9gAE17YZYnAV4xMEsQYC5w3PeIXOOXXuMVTC72QQ==}
+  convex-helpers@0.1.138:
+    resolution: {integrity: sha512-tNbionLH90yhyB0OyvaKqLayBYGHKucSlaBOjPmRm4SBPHIlQpEO376M4JrXVYzn1/90OTljP9rWzKvBIWpRWg==}
     hasBin: true
     peerDependencies:
       '@standard-schema/spec': ^1.0.0
@@ -6716,7 +6716,7 @@ snapshots:
 
   convert-source-map@2.0.0: {}
 
-  convex-helpers@0.1.137(convex@1.51.1(react@19.3.1))(prettier@3.8.3)(react@19.3.1)(typescript@7.0.2)(zod@4.6.7):
+  convex-helpers@0.1.138(convex@1.51.1(react@19.3.1))(prettier@3.8.3)(react@19.3.1)(typescript@7.0.2)(zod@4.6.7):
     dependencies:
       convex: 1.51.1(react@19.3.1)
     optionalDependencies:
