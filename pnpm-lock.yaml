@@ -234,8 +234,8 @@ importers:
         specifier: 3.4.0
         version: 3.4.0(@svta/cml-cta@1.0.1(@svta/cml-structured-field-values@1.0.1(@svta/cml-utils@1.0.1))(@svta/cml-utils@1.0.1))(@svta/cml-structured-field-values@1.0.1(@svta/cml-utils@1.0.1))(@svta/cml-utils@1.0.1)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       shadcn:
-        specifier: 4.24.0
-        version: 4.24.0
+        specifier: 4.24.1
+        version: 4.24.1
       sonner:
         specifier: 2.0.8
         version: 2.0.8(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2393,8 +2393,8 @@ packages:
       eslint:
         optional: true
 
-  '@shadcn/registry@0.3.0':
-    resolution: {integrity: sha512-FijhshH+UK7XyKzxNxooJfpBFKfug9XO59z5oiyqu7b7MnguP7XJ0nVSR3uIC8LMjyMowANTUGuEcqpa424eEA==}
+  '@shadcn/registry@0.3.1':
+    resolution: {integrity: sha512-qxnhhXyx96qmxOmfyTThT26Cpk9HbHZPwpwKDPKG5NFVXXyTKmr07xNT42UYl2oRQa6eLNIo0978zyjAAY36rw==}
     engines: {node: '>=20.18.1'}
 
   '@shaderfrog/glsl-parser@7.0.1':
@@ -4220,8 +4220,8 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  shadcn@4.24.0:
-    resolution: {integrity: sha512-NzN1jNzE3pWtUm4OouCihBIldmzNWKLmueObGXg19MNS5c/UoN9jlTFb7mP2D2OgtBrWrP87XDViaydqSjXMRA==}
+  shadcn@4.24.1:
+    resolution: {integrity: sha512-5IRU24q2tnvgbdSq8ETiubSkOUci+HmcnRSWrOa1e1pXeiFdSbYbHNMF6/6/lgJeX6EK5matRuWUSv2LwqIFcA==}
     engines: {node: '>=20.18.1'}
     hasBin: true
 
@@ -6153,7 +6153,7 @@ snapshots:
       eslint: 10.9.0(jiti@2.7.0)
       oxc-parser: 0.148.0
 
-  '@shadcn/registry@0.3.0':
+  '@shadcn/registry@0.3.1':
     dependencies:
       '@babel/core': 7.29.0
       '@babel/parser': 7.29.8
@@ -7973,7 +7973,7 @@ snapshots:
   semver@7.8.6:
     optional: true
 
-  shadcn@4.24.0:
+  shadcn@4.24.1:
     dependencies:
       '@babel/core': 7.29.0
       '@babel/parser': 7.29.8
@@ -7981,7 +7981,7 @@ snapshots:
       '@babel/preset-typescript': 7.28.5(@babel/core@7.29.0)
       '@dotenvx/dotenvx': 1.66.0
       '@modelcontextprotocol/server': 2.4.0
-      '@shadcn/registry': 0.3.0
+      '@shadcn/registry': 0.3.1
       '@types/validate-npm-package-name': 4.0.2
       browserslist: 4.29.3
       cn: 0.2.5
