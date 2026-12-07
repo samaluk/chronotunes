@@ -3,17 +3,17 @@ import "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Builtin
 
 fail_fast = false
 
-// Pre-commit: fallow audit scoped to the staged diff; every finding on a
-// staged line blocks, because there is no inherited debt anymore.
+// hk stashes unstaged edits before the pre-commit audit. Auditing in the
+// checkout lets Fallow's type checker read dependencies and the coverage file.
 local fallow_staged = new Step {
-  check = "pnpm exec fallow audit --staged --quiet"
+  check = "pnpm exec vp run fallow:staged"
   stomp = true
 }
 
 // Pre-push: full zero-debt scan (audit + dead-code + dupes + health) after
 // normal checks and fresh coverage; every finding blocks.
 local fallow_full = new Step {
-  check = "pnpm check && pnpm next:typegen && pnpm test:coverage && pnpm fallow:full"
+  check = "pnpm exec vp check && pnpm exec vp run next:typegen && pnpm exec vp run typecheck && pnpm exec vp run test:coverage && pnpm exec vp run fallow:full"
   stomp = true
 }
 
@@ -21,7 +21,7 @@ local fallow_full = new Step {
 // when nothing is staged, and `--blocking warning` fails on any newly
 // introduced warning or error.
 local react_doctor_staged = new Step {
-  check = "pnpm react-doctor:staged"
+  check = "pnpm exec vp run react-doctor:staged"
   stomp = true
 }
 
@@ -29,25 +29,17 @@ local react_doctor_staged = new Step {
 // origin/master (the PR merge-base), so pushed branches are always
 // review-clean. Depends on the `fetch` step so the base ref is fresh.
 local react_doctor_changed = new Step {
-  check = "pnpm react-doctor:changed"
+  check = "pnpm exec vp run react-doctor:changed"
   depends = List("fetch")
   stomp = true
 }
 
 local fast_steps = new Mapping<String, Step> {
-  ["oxfmt"] = (Builtins.oxfmt) {
+  ["fmt"] = (Builtins.vp_fmt) {
     prefix = List("pnpm", "exec", "--")
   }
-  ["oxlint"] = (Builtins.ox_lint) {
+  ["lint"] = (Builtins.vp_lint) {
     prefix = List("pnpm", "exec", "--")
-    check = new CommandSpec {
-      command = new Command { argv = List("oxlint", "{{files}}") }
-      effect = "read"
-    }
-    fix = new CommandSpec {
-      command = new Command { argv = List("oxlint", "--fix", "{{files}}") }
-      effect = "write"
-    }
   }
   ["fallow-audit"] = fallow_staged
   ["react-doctor"] = react_doctor_staged
@@ -67,6 +59,11 @@ hooks {
     stage = true
     stash = "git"
     steps = fast_steps
+  }
+  ["commit-msg"] {
+    steps {
+      ["conventional-commit"] = Builtins.check_conventional_commit
+    }
   }
   ["pre-push"] {
     steps = push_steps

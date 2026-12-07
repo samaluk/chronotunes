@@ -24,21 +24,13 @@ README:
 mise install
 hk install --global --mise
 pnpm install
-pnpm dev
+pitchfork start --group dev
 ```
 
 When upgrading an existing checkout, repeat `mise install` and `hk install --global --mise`
 so Git uses the repository's pinned hk version instead of an old launcher path.
 
-Before submitting, run:
-
-```bash
-pnpm check
-pnpm next:typegen
-pnpm convex:typegen
-pnpm test:once
-pnpm build
-```
+Run [the pre-submit checks](docs/agents/commands.md#before-submitting-must-pass).
 
 Add or update focused tests for behavior changes. Convex behavior belongs in the
 corresponding `convex/*.test.ts` suite; UI behavior should use the existing component

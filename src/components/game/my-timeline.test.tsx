@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import type { GenericId } from "convex/values";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { GameContext } from "./game-context";
 import { MyTimeline } from "./my-timeline";

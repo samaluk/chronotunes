@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vite-plus/test";
 
 import { internal } from "./_generated/api";
 import { parseCsvLine, parseCsvTracks, parseDurationToMs, parseYear } from "./import_tracks";

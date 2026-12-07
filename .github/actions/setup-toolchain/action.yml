@@ -1,17 +1,11 @@
 name: Setup Node and pnpm
-description: Install Node and pnpm versions from the root package.json
+description: Install the package.json toolchain and frozen dependencies
 
 runs:
   using: composite
   steps:
-    # Node must be installed before pnpm 11.x (requires Node >=22.13).
-    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-      with:
-        node-version-file: package.json
-
-    # pnpm/setup downloads the exact self-contained version from packageManager,
-    # avoiding action-setup's bootstrap and self-update path.
     - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
       with:
         dest: ~/setup-pnpm
         cache: true
+        frozen-lockfile: true

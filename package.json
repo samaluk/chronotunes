@@ -7,24 +7,25 @@
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "lint": "just lint",
-    "test": "vitest",
-    "test:once": "vitest run",
-    "test:e2e": "playwright test",
+    "test:coverage": "vp test run --coverage",
+    "test:debug": "vp test --inspect-brk --no-file-parallelism",
+    "test:ui": "vp test watch --ui --coverage",
+    "test:e2e:install": "playwright install chromium",
     "test:e2e:build": "PLAYWRIGHT=1 NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:3210 next build",
-    "test:debug": "vitest --inspect-brk --no-file-parallelism",
-    "test:coverage": "vitest run --coverage",
-    "test:ui": "vitest --ui --coverage",
-    "next:typegen": "tsc -p tsconfig.json --noEmit",
-    "convex:typegen": "convex codegen --url http://127.0.0.1:3210 2>/dev/null || true",
-    "convex:dev": "convex dev --local",
+    "test:e2e": "playwright test",
+    "next:typegen": "next typegen",
+    "typecheck": "tsc --noEmit",
+    "convex:typegen": "convex codegen",
+    "convex:dev": "convex dev",
+    "convex:push": "convex dev --once",
+    "convex:seed": "node scripts/seed-local.ts",
+    "convex:dashboard": "convex dashboard",
     "import:spotify": "node --experimental-strip-types scripts/import-spotify.ts",
-    "check": "oxlint . && oxfmt --check .",
-    "fix": "oxlint --fix . && oxfmt .",
+    "friction:check": "pnpm dlx --yes frog@1.0.15 list",
     "fallow": "fallow",
-    "fallow:staged": "fallow audit --staged --quiet",
+    "fallow:staged": "fallow audit --base HEAD --gate all --quiet",
     "fallow:audit": "fallow audit --gate all --type-aware --coverage coverage/coverage-final.json --coverage-root \"$PWD\"",
-    "fallow:full": "pnpm fallow:audit && pnpm fallow:dead-code && pnpm fallow:dupes && pnpm fallow:health",
+    "fallow:full": "vp run fallow:audit && vp run fallow:dead-code && vp run fallow:dupes && vp run fallow:health",
     "fallow:config": "fallow config",
     "fallow:recommend": "fallow recommend",
     "fallow:status": "fallow type-aware status",
@@ -38,8 +39,7 @@
     "react-doctor": "react-doctor --verbose",
     "react-doctor:staged": "react-doctor --staged --yes --no-score --blocking warning",
     "react-doctor:changed": "react-doctor --scope changed --base origin/master --yes --no-score --blocking warning",
-    "react-doctor:full": "react-doctor --scope full --yes --no-score --blocking warning",
-    "fallow:ci": "pnpm fallow:full"
+    "react-doctor:full": "react-doctor --scope full --yes --no-score --blocking warning"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
@@ -75,22 +75,25 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitest/coverage-v8": "5.1.2",
-    "@vitest/ui": "5.1.2",
+    "@vitest/coverage-v8": "catalog:",
+    "@vitest/ui": "catalog:",
     "convex-test": "0.0.76",
     "fallow": "3.53.0",
     "fallow-type-aware": "3.53.0",
     "jsdom": "31.0.1",
-    "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
-    "oxlint-tsgolint": "7.0.2009",
     "react-doctor": "0.9.23",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
-    "vitest": "5.1.2"
+    "vite-plus": "catalog:"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.14.0"
+    }
   },
   "engines": {
-    "node": "26.14.0"
+    "node": "26.x"
   },
   "packageManager": "pnpm@12.26.0"
 }

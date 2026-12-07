@@ -1,4 +1,4 @@
-import { describe, expect, test, expectTypeOf } from "vitest";
+import { describe, expect, test, expectTypeOf } from "vite-plus/test";
 
 describe("setup verification", () => {
   test("vitest is configured correctly", () => {

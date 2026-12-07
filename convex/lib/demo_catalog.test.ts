@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "vite-plus/test";
 
 import { DEFAULT_SETTINGS } from "./lobby_settings";
 import { DEMO_CATALOG } from "./demo_catalog";

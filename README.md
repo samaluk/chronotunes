@@ -17,17 +17,15 @@ YouTube videos.
 mise install
 hk install --global --mise
 pnpm install
-pnpm dev
+pitchfork start --group dev
 ```
 
 The global hk hooks are a no-op outside repositories with an `hk.pkl` file. The mise launcher
 makes Git use the hk version pinned by each repository's `mise.toml`; see the
 [hk mise integration guide](https://hk.jdx.dev/mise_integration.html#make-tools-available-to-git).
 
-`mise install` also provisions the pinned system command runner `just` from
-`mise.toml`. Activate mise in your shell, or use `mise exec -- just lint` for
-the `Justfile` recipes. `pnpm lint` delegates to that same runner; CI runs
-`pnpm check` directly and does not require `just`.
+Activate mise in your shell so the repository's pinned versions are on PATH. If the
+`vp` CLI is missing, prefix the Vite+ commands with `pnpm exec` after installing dependencies.
 
 The hook configuration requires hk v2. When upgrading an existing checkout, run `mise install`
 followed by `hk install --global --mise` to replace existing hooks that may still point directly
@@ -38,25 +36,20 @@ runs leave fixes unstaged for review; add `--stage` to stage them explicitly.
 
 Open `http://localhost:3000` in your browser.
 
-The local app uses Convex for realtime game state. Run `pnpm convex:dev` in a second
-terminal to start the local backend and configure the development environment. Seed
-the demo catalog after the backend is ready:
+Pitchfork starts Convex first, then launches Next.js after Convex has pushed the
+functions. A fresh checkout uses a local Convex deployment. If your checkout is
+linked to Convex Cloud, run `vp exec convex deployment select local` before starting
+the local stack. Seed the demo catalog after the backend is ready:
 
 ```bash
-pnpm exec convex run seed:seed --deployment local
+vp run convex:seed
 ```
+
+Stop both daemons with `pitchfork stop --group dev`.
 
 ## Checks and tests
 
-Run the same checks used by pull requests:
-
-```bash
-pnpm check
-pnpm next:typegen
-pnpm convex:typegen
-pnpm test:once
-pnpm build
-```
+See [the pre-submit commands](docs/agents/commands.md#before-submitting-must-pass).
 
 The project uses pnpm. Pull-request automation runs on GitHub-hosted Ubuntu runners.
 
@@ -74,13 +67,10 @@ Operators can import and validate a game catalog from any public Spotify playlis
 
 ```bash
 # Validate tracks and inspect diagnostics without database changes
-pnpm import:spotify https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M --dry-run
-
-# Or with just:
-just import-spotify 37i9dQZF1DXcBWIGoYBM5M "--dry-run"
+vp run import:spotify https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M --dry-run
 
 # Atomically replace the catalog with validated tracks:
-pnpm import:spotify 37i9dQZF1DXcBWIGoYBM5M --replace
+vp run import:spotify 37i9dQZF1DXcBWIGoYBM5M --replace
 ```
 
 #### Accepted inputs

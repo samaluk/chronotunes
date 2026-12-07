@@ -3,7 +3,7 @@ import { getFunctionName } from "convex/server";
 import type { GenericId } from "convex/values";
 import { NextIntlClientProvider } from "next-intl";
 import { StrictMode, type ComponentProps } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import messages from "../../../messages/en.json";
 import { BettingPanel } from "./betting-panel";

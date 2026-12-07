@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { GenericId } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { NextIntlClientProvider } from "next-intl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import messages from "../../../messages/en.json";
 import { api } from "@/convex/_generated/api";

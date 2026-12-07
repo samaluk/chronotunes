@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import type { GenericId } from "convex/values";
 import { NextIntlClientProvider } from "next-intl";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vite-plus/test";
 
 import messages from "../../../messages/en.json";
 import { TimelinePlacer } from "./timeline-placer";
