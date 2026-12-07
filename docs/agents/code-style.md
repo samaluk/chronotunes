@@ -2,7 +2,7 @@
 
 ## Formatting (Oxfmt)
 
-- Oxfmt is the formatter (see `oxfmt.config.ts`; near-default options, `printWidth: 100`, plus repo ignore patterns).
+- Vite+ runs Oxfmt using the `fmt` block in `vite.config.ts`.
 - 2-space indentation.
 - Double quotes for strings.
 - Semicolons as needed.

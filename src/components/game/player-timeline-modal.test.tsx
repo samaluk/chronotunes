@@ -1,6 +1,6 @@
 import { cleanup, render } from "@testing-library/react";
 import type { GenericId } from "convex/values";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { PlayerTimelineModal } from "./player-timeline-modal";
 import type { Player } from "./betting-types";

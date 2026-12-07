@@ -8,7 +8,6 @@
   "ignorePatterns": [
     "scripts/**",
     "convex/_generated/**",
-    "oxfmt.config.ts",
     "doctor.config.ts"
   ],
   "ignoreExports": [
@@ -24,9 +23,6 @@
     "tailwindcss",
     "react-doctor",
     "shadcn"
-  ],
-  "ignoreBinaries": [
-    "just"
   ],
   "typeAware": {
     "enabled": true,
@@ -122,6 +118,12 @@
         "patterns": [
           "e2e/**"
         ]
+      },
+      {
+        "name": "tooling",
+        "patterns": [
+          "vite.config.ts"
+        ]
       }
     ],
     "rules": [
@@ -157,6 +159,10 @@
       {
         "from": "e2e",
         "allow": []
+      },
+      {
+        "from": "tooling",
+        "allow": []
       }
     ],
     "coverage": {
@@ -164,9 +170,7 @@
       "allowUnmatched": [
         "global.d.ts",
         "next.config.ts",
-        "oxlint.config.ts",
         "postcss.config.mjs",
-        "vitest.config.ts",
         "vitest.setup.ts",
         "playwright.config.ts"
       ]

@@ -6,8 +6,8 @@ Use the repository's existing commands and framework-specific setup; the princip
 
 ## Browser navigation tests
 
-Run `pnpm exec playwright install chromium` once, then `pnpm test:e2e:build` and
-`pnpm test:e2e`. The test runner starts a production server on loopback port 33163.
+Run `vp run test:e2e:install` once, then `vp run test:e2e:build` and
+`vp run test:e2e`. The test runner starts a production server on loopback port 33163.
 Use the dedicated test build: it enables the `@next/playwright` testing API and
 points Convex at loopback. Regular builds leave the testing API disabled.
 
@@ -38,7 +38,7 @@ components/game/Timer.tsx -> components/game/Timer.test.tsx
 
 ```typescript
 import { convexTest } from "convex-test";
-import { expect, test } from "vitest";
+import { expect, test } from "vite-plus/test";
 import { api } from "./_generated/api";
 import schema from "./schema";
 
@@ -53,7 +53,7 @@ test("create lobby generates 6-char code", async () => {
 
 ```typescript
 import { render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "vite-plus/test";
 import { PlayerCard } from "./PlayerCard";
 
 test("displays player name", () => {

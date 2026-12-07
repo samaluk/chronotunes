@@ -24,7 +24,7 @@ ChronoTunes uses blocking Fallow audits and full-repository checks with an expli
 - pnpm's strict one-day minimum release-age and trust policies remain enabled without Fallow exceptions.
 - For a grouped upgrade, check the Action's one-day Renovate minimum release age from its official GitHub release publication time. pnpm checks the npm packages against their own registry publication times.
 - Keep `fallow` and `fallow-type-aware` pinned to exactly the same version: their wire protocol is version-coupled. Upgrade both packages and the matching Action together, then verify `pnpm fallow:status` before running the gates.
-- The reusable CI workflow keeps the lockfile-controlled `pnpm fallow:ci` full gate authoritative and uploads one fresh coverage report. The normal failing `ci / Fallow feedback` job consumes that artifact on `ubuntu-latest` for the official Action's pull-request summary, Check Run, and inline review feedback. Missing coverage fails the job instead of silently skipping analysis. The Action posts feedback even when its analysis gate fails; neither the job nor its steps use `continue-on-error`, and `fail-on-issues` retains its default `true` behavior.
+- The reusable CI workflow keeps the lockfile-controlled `vp run fallow:full` full gate authoritative and uploads one fresh coverage report. The normal failing `ci / Fallow feedback` job consumes that artifact on `ubuntu-latest` for the official Action's pull-request summary, Check Run, and inline review feedback. Missing coverage fails the job instead of silently skipping analysis. The Action posts feedback even when its analysis gate fails; neither the job nor its steps use `continue-on-error`, and `fail-on-issues` retains its default `true` behavior.
 - The repo-local MCP entry in `.opencode/opencode.json` runs `pnpm exec fallow-mcp`.
 - The committed `.agents/skills/fallow` and `.agents/skills/fallow-setup` skills are official pointers to the version-matched skills in `node_modules/fallow/skills/`, not independently maintained copies. Keep project policy here, not in the generated pointers.
 - Refresh pointers after an upgrade with `pnpm exec fallow agent install --harness codex --harness cursor --without guide --without mcp --without hooks`, then run `pnpm exec fallow agent status`. Both shared skill rows must say `installed` and `pointer skill` for the pinned version. The initial conversion used `--force` only to replace the previously unmarked vendored skill. Existing hk hooks and the repo-local MCP entry remain authoritative; other agent surfaces are deliberately not installed.
@@ -158,11 +158,7 @@ mutation CLI options, mutation task inspection, and MCP tool contracts.
 
 All three new rules (`duplicate-export-aliases`, `unlisted-binaries`, and
 `unused-namespace-members`) are explicitly errors, including in staged audits.
-The sole binary exception is the exact name `just`: `package.json` delegates
-`lint` to the root `Justfile`, and `mise install` provisions the system runner
-at the version pinned in `mise.toml`. It is not an npm dependency. CI invokes
-`pnpm check` directly, so its image need not provide `just`. No wildcard binary
-exceptions or rule downgrades are used.
+The `just` binary exception from this adoption was removed with the Justfile.
 
 The upgrade retains complete evidence for all three configured TypeScript
 projects and semantic/near clone detection with fingerprint/count exceptions.
@@ -212,28 +208,27 @@ There are no committed Fallow baselines, regression snapshots, freshness checks,
 
 ```bash
 # Canonical gate surface
-pnpm fallow              # Bare CLI passthrough
-pnpm fallow:staged       # Pre-commit: audit scoped to the staged diff (gate all)
-pnpm fallow:audit        # Covered changed-code audit (gate all)
-pnpm fallow:full         # Audit + dead-code + dupes + health, all blocking
-pnpm fallow:ci           # Alias of fallow:full used by CI
+vp run fallow              # Bare CLI passthrough
+vp run fallow:staged       # Pre-commit: audit scoped to the staged diff (gate all)
+vp run fallow:audit        # Covered changed-code audit (gate all)
+vp run fallow:full         # Audit + dead-code + dupes + health, all blocking
 
 # Standalone blocking analyzers
-pnpm fallow:dead-code    # Full-repository dead-code probe
-pnpm fallow:dupes        # Semantic + near-duplicate probe
-pnpm fallow:health       # Coverage-aware complexity and CRAP probe
+vp run fallow:dead-code    # Full-repository dead-code probe
+vp run fallow:dupes        # Semantic + near-duplicate probe
+vp run fallow:health       # Coverage-aware complexity and CRAP probe
 
 # Inspection utilities
-pnpm fallow:config       # Show the resolved repository configuration
-pnpm fallow:recommend    # Review configuration recommendations
-pnpm fallow:status       # Verify the type-aware companion and protocol
-pnpm fallow:security     # Unverified security candidates for human review
-pnpm fallow:suppressions # Suppression and stale-suppression inventory
+vp run fallow:config       # Show the resolved repository configuration
+vp run fallow:recommend    # Review configuration recommendations
+vp run fallow:status       # Verify the type-aware companion and protocol
+vp run fallow:security     # Unverified security candidates for human review
+vp run fallow:suppressions # Suppression and stale-suppression inventory
 ```
 
 `fallow:full` starts with the covered changed-code audit and then runs the three project-wide analyzers. The audit uses `gate: all`, so every finding in changed files blocks; each standalone analyzer also exits nonzero for its own findings. Duplication has no measurable percentage headroom: the standalone command uses the smallest positive threshold supported by the pinned CLI so every semantic or near clone must be refactored or represented by a reviewed fingerprint and occurrence count in `duplicates.ignoredClones`.
 
-`fallow:ci` consumes fresh Istanbul coverage produced by `pnpm test:coverage` in the same step chain for both audit and health — keep that ordering wherever these run.
+`fallow:full` consumes fresh Istanbul coverage produced by `vp run test:coverage` in the same step chain for both audit and health — keep that ordering wherever these run.
 
 ## Type-aware analysis and dynamic surfaces
 
@@ -267,7 +262,7 @@ The configuration enables:
 
 The remaining exclusions are narrow and intentional:
 
-- `scripts/**` and `oxfmt.config.ts` are tooling surfaces, not application entry points.
+- `scripts/**` contains tooling surfaces, not application entry points.
 - `convex/_generated/**` is machine-written by `convex codegen` and regenerated wholesale; inline annotations there would not survive regeneration, so the generated bindings are excluded from analysis entirely.
 - `src/components/ui/*.tsx` exports are the generated-style shadcn component surface and are consumed by convention.
 - `@edge-runtime/vm` is a provider/runtime dependency; `tailwindcss` is consumed by the build pipeline; `react-doctor` and `shadcn` are CLI dev tools.
@@ -395,19 +390,19 @@ unreviewed groups at 3.42.0.
 
 ## CI and hooks
 
-Pull requests use the reusable `.github/workflows/ci-reusable.yml`: `test:coverage`, one coverage artifact upload, the preserved Frog validation, and `fallow:ci` (≡ `fallow:full`) in the authoritative `ci / ci` job. The normal failing `ci / Fallow feedback` job runs the official SHA-pinned Action on `ubuntu-latest`, consuming the artifact without any failure bypass. It can go red on findings, missing coverage, setup errors, or tool failures.
+Pull requests use the reusable `.github/workflows/ci-reusable.yml`: `test:coverage`, one coverage artifact upload, the preserved Frog validation, and `fallow:full` in the authoritative `ci / ci` job. The normal failing `ci / Fallow feedback` job runs the official SHA-pinned Action on `ubuntu-latest`, consuming the artifact without any failure bypass. It can go red on findings, missing coverage, setup errors, or tool failures.
 
 The hk configuration runs:
 
-- pre-commit: Oxfmt, Oxlint, and the official `pnpm exec fallow audit --staged --quiet` command (`pnpm fallow:staged` is its convenience alias; gate all and type-aware evidence remain configured in `.fallowrc.json`);
-- pre-push: normal checks, Next type generation, coverage tests, and the full zero-debt `pnpm fallow:full` scan.
+- pre-commit: Vite+ formatting and linting plus `vp run fallow:staged`. hk stashes unstaged edits so Fallow can audit against HEAD in the checkout with complete type-aware evidence and coverage;
+- pre-push: normal checks, Next type generation, coverage tests, and the full zero-debt `vp run fallow:full` scan.
 
 ## Zero-debt status
 
 All exit criteria from #313 are green and enforced:
 
 ```bash
-pnpm fallow:audit   # exit 0 (audit --gate all with fresh coverage)
+vp run fallow:audit   # exit 0 (audit --gate all with fresh coverage)
 pnpm exec fallow dead-code --type-aware --fail-on-issues   # exit 0
 pnpm exec fallow dupes --mode semantic --near --threshold 5e-324 --fail-on-issues  # exit 0 (0 unreviewed groups)
 pnpm exec fallow health --type-aware \
@@ -418,17 +413,17 @@ Representative failure probes (exit criterion 6), run before flipping hooks/CI t
 
 | Probe                       | Injected finding                    | Result |
 | --------------------------- | ----------------------------------- | ------ |
-| `pnpm fallow:audit`         | unused file/export                  | exit 1 |
-| `pnpm fallow:dead-code`     | unused file/export                  | exit 1 |
-| `pnpm fallow:audit`         | forbidden i18n → component import   | exit 1 |
-| `pnpm fallow:dupes`         | new semantic clone                  | exit 1 |
-| `pnpm fallow:health`        | uncovered cyclomatic/CRAP violation | exit 1 |
+| `vp run fallow:audit`       | unused file/export                  | exit 1 |
+| `vp run fallow:dead-code`   | unused file/export                  | exit 1 |
+| `vp run fallow:audit`       | forbidden i18n → component import   | exit 1 |
+| `vp run fallow:dupes`       | new semantic clone                  | exit 1 |
+| `vp run fallow:health`      | uncovered cyclomatic/CRAP violation | exit 1 |
 | covered type-aware commands | broken configured test project      | exit 1 |
-| `pnpm fallow:full`          | each applicable finding above       | exit 1 |
+| `vp run fallow:full`        | each applicable finding above       | exit 1 |
 
 During the migration, the standalone probes were also observed failing on the real inherited debt as each category was driven to zero (dead-code 91 → 0, health hotspots 42 → 0, duplication 102 → 0 unreviewed groups); per-PR evidence is in the #342–#348 PR descriptions.
 
-`pnpm fallow:full` chains the strict changed-code audit, dead-code, duplication, and health analyses; `pnpm fallow:ci` is its CI alias. The hk pre-commit runs the staged-diff audit (`fallow:staged`, gate all), pre-push runs the covered full scan, and reusable CI runs it once per PR. The native PR feedback is audit-based with `gate: all`.
+`vp run fallow:full` chains the strict changed-code audit, dead-code, duplication, and health analyses. The hk pre-commit runs the staged-diff audit (`fallow:staged`, gate all), pre-push runs the covered full scan, and reusable CI runs it once per PR. The native PR feedback is audit-based with `gate: all`.
 
 ### 3.44.0 reviewed clone refresh
 

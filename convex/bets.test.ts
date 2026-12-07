@@ -1,5 +1,5 @@
 import { convexTest } from "convex-test";
-import { assert, expect, test } from "vitest";
+import { assert, expect, test } from "vite-plus/test";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";

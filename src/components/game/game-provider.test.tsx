@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { GenericId } from "convex/values";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { deriveRoundState, useGame } from "./game-context";
 import { GameProvider } from "./game-provider";

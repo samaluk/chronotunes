@@ -19,14 +19,14 @@ jobs:
 
       - uses: ./.github/actions/setup-toolchain
 
-      - name: Lint and format (Oxlint + Oxfmt)
-        run: pnpm check
+      - name: Format and type-aware lint
+        run: pnpm exec vp check
 
       - name: Typecheck
-        run: pnpm next:typegen
+        run: pnpm exec vp run next:typegen && pnpm exec vp run typecheck
 
       - name: Unit tests (with coverage)
-        run: pnpm test:coverage
+        run: pnpm exec vp run test:coverage
 
       - name: Upload coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -36,10 +36,10 @@ jobs:
           if-no-files-found: error
 
       - name: Validate Frog friction log
-        run: pnpx --yes frog@1.0.15 list
+        run: pnpm exec vp run friction:check
 
       - name: Fallow (full zero-debt gate)
-        run: pnpm fallow:ci
+        run: pnpm exec vp run fallow:full
 
       - name: Cache Next.js
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -48,7 +48,7 @@ jobs:
           key: ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Build
-        run: pnpm build
+        run: pnpm exec vp run build
 
   e2e:
     name: Instant navigation and offline recovery
@@ -61,14 +61,14 @@ jobs:
       - uses: ./.github/actions/setup-toolchain
 
       - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec vp run test:e2e:install --with-deps
 
       - name: Build browser test app
-        run: pnpm test:e2e:build
+        run: pnpm exec vp run test:e2e:build
 
       - name: Browser regression tests
         timeout-minutes: 5
-        run: pnpm test:e2e
+        run: pnpm exec vp run test:e2e
 
       - name: Upload browser traces on failure
         if: failure() || cancelled()
@@ -102,9 +102,6 @@ jobs:
           path: coverage
 
       - uses: ./.github/actions/setup-toolchain
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
 
       - name: Fallow (native PR feedback)
         uses: fallow-rs/fallow@b4b9ebb937498e1b0505466fb99ddb388750915b # v3.53.0

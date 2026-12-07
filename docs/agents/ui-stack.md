@@ -9,7 +9,7 @@
 
 ## Design-system lint (`@shadcn/lint`)
 
-Oxlint loads `@shadcn/lint` from [`oxlint.config.ts`](../../oxlint.config.ts). All six rules are errors:
+Oxlint loads `@shadcn/lint` from [`vite.config.ts`](../../vite.config.ts). All six rules are errors:
 
 | Rule                     | Policy                                                                                                                                                                        |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,4 +26,4 @@ Status colors are `--success`, `--warning`, and `--info` in [`src/app/globals.cs
 
 If a report is a plugin bug, check [shadcn-ui/lint issues](https://github.com/shadcn-ui/lint/issues) before disabling. Disable only at the call site (`oxlint-disable-next-line shadcn/<rule>`), never the whole rule.
 
-After UI changes, run `pnpm check` and fix `@shadcn/lint` errors.
+After UI changes, run `vp check` and fix `@shadcn/lint` errors.

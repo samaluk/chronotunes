@@ -2,7 +2,7 @@
 
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -14,9 +14,9 @@ ChronoTunes is a browser-based multiplayer music timeline game with YouTube audi
 
 ## Essentials
 
-- Package manager: pnpm
+- Toolchain: Vite+ with pnpm
 - Stack: Next.js 16 App Router + TypeScript, Convex backend
-- Type generation: `pnpm next:typegen`, `pnpm convex:typegen`
+- Type generation: `vp run next:typegen`, `vp run convex:typegen`
 - Do not skip tests or ignore lint or format issues; ask for explicit agreement first if either is proposed.
 
 ## Build workflow
@@ -44,13 +44,11 @@ ChronoTunes is a browser-based multiplayer music timeline game with YouTube audi
 
 ## Code quality (Oxlint + Oxfmt)
 
-Linting and formatting use **Oxlint** and **Oxfmt** with near-default configs in [`oxlint.config.ts`](oxlint.config.ts) and [`oxfmt.config.ts`](oxfmt.config.ts) (see [Oxlint / Oxfmt standards](docs/agents/ultracite.md)). Tailwind design-system rules come from `@shadcn/lint` (see [UI stack](docs/agents/ui-stack.md)). After UI changes, run `pnpm check` and fix all errors.
+Vite+ runs Oxlint and Oxfmt with the rules in [`vite.config.ts`](vite.config.ts). See [Oxlint / Oxfmt standards](docs/agents/ultracite.md) and [UI stack](docs/agents/ui-stack.md) for the Tailwind rules from `@shadcn/lint`. After UI changes, run `vp check` and fix all errors.
 
-### Quick Reference
-
-- **Format and fix lint (auto-fix)**: `pnpm fix`
-- **Check lint and format (CI)**: `pnpm check`
-- **Inspect effective Oxlint config**: `pnpm exec oxlint --print-config`
+- Check lint and format: `vp check`
+- Apply safe lint fixes and format: `vp check --fix`
+- Inspect resolved lint rules: `vp lint --print-config`
 
 ---
 
@@ -165,7 +163,7 @@ Oxlint + Oxfmt's linter will catch most issues automatically. Focus your attenti
 
 ---
 
-Most formatting and common issues are automatically fixed by Oxlint + Oxfmt. Run `pnpm fix` before committing to ensure compliance.
+Most formatting and common issues are automatically fixed by Oxlint + Oxfmt. Run `vp check --fix` before committing to ensure compliance.
 
 ## Agent skills
 
@@ -184,3 +182,11 @@ Use `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `won
 ### Domain docs
 
 This is a single-context repo using root `CONTEXT.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
