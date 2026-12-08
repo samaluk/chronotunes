@@ -81,6 +81,8 @@
     "bettingWindow": "Ventana de apuestas",
     "bettingWindowSeconds": "{count} segundos",
     "yearRange": "Rango de años",
+    "minimumYear": "Año mínimo",
+    "maximumYear": "Año máximo",
     "yearRangeValue": "{min} - {max}",
     "targetCards": "{count} cartas",
     "settingsSaved": "Configuración guardada",

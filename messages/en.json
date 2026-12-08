@@ -81,6 +81,8 @@
     "bettingWindow": "Betting Window",
     "bettingWindowSeconds": "{count} seconds",
     "yearRange": "Year Range",
+    "minimumYear": "Minimum year",
+    "maximumYear": "Maximum year",
     "yearRangeValue": "{min} - {max}",
     "targetCards": "{count} cards",
     "settingsSaved": "Settings saved",

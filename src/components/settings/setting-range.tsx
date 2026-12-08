@@ -1,8 +1,8 @@
 "use client";
 
+import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { useTranslations } from "next-intl";
 
-import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import type { LobbySettings } from "@/components/settings/lobby-settings";
 
@@ -18,16 +18,12 @@ export interface SettingRangeProps {
   onMinCommit: <K extends keyof LobbySettings>(key: K, value: LobbySettings[K]) => void;
 }
 
-function getSortedRangeValues(value: number | readonly number[]): [number, number] {
-  const values: readonly number[] = typeof value === "number" ? [value, value] : value;
-
-  if (values.length !== 2 || values.some((item) => !Number.isFinite(item))) {
-    throw new TypeError("Slider value must contain exactly two finite numbers");
+function getRangeValues(value: number | readonly number[]): [number, number] {
+  if (typeof value === "number" || value.length !== 2) {
+    throw new TypeError("Year range requires two slider values");
   }
 
-  const [first = Number.NaN, second = Number.NaN] = values.toSorted((a, b) => a - b);
-
-  return [first, second];
+  return [value[0], value[1]];
 }
 
 export function SettingRange({
@@ -42,15 +38,12 @@ export function SettingRange({
   onMaxCommit,
 }: SettingRangeProps): React.ReactNode {
   const t = useTranslations("settings");
-  const minInputId = `min-${label.replaceAll(/\s+/g, "-").toLowerCase()}`;
-  const maxInputId = `max-${label.replaceAll(/\s+/g, "-").toLowerCase()}`;
-  const sliderId = `${minInputId}-slider-${maxInputId}`;
   return (
-    <div className="space-y-2">
+    <Field className="space-y-2">
       <div className="flex justify-between text-sm">
-        <Label className="cursor-pointer" htmlFor={sliderId}>
+        <FieldLabel className="cursor-pointer select-none font-medium leading-none">
           {t(label)}
-        </Label>
+        </FieldLabel>
         <span className="text-muted-foreground">
           {t("yearRangeValue", { max: maxValue, min: minValue })}
         </span>
@@ -58,23 +51,23 @@ export function SettingRange({
       <div className="flex items-center gap-4">
         <Slider
           className="h-2 w-full cursor-pointer"
-          id={sliderId}
           max={maxRange}
           min={minRange}
           onValueChange={(val) => {
-            const [min, max] = getSortedRangeValues(val);
+            const [min, max] = getRangeValues(val);
             onMinChange("minYear", min);
             onMaxChange("maxYear", max);
           }}
-          onValueCommitted={(val) => {
-            const [min, max] = getSortedRangeValues(val);
+          onValueCommit={(val) => {
+            const [min, max] = getRangeValues(val);
             onMinCommit("minYear", min);
             onMaxCommit("maxYear", max);
           }}
           step={1}
+          thumbLabels={[t("minimumYear"), t("maximumYear")]}
           value={[minValue, maxValue]}
         />
       </div>
-    </div>
+    </Field>
   );
 }

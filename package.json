@@ -42,7 +42,6 @@
     "react-doctor:full": "react-doctor --scope full --yes --no-score --blocking warning"
   },
   "dependencies": {
-    "@base-ui/react": "1.9.0",
     "@convex-dev/presence": "0.4.1",
     "@ui-sdk/react": "0.1.0-beta.24",
     "class-variance-authority": "0.7.1",
@@ -50,7 +49,6 @@
     "convex": "1.51.1",
     "convex-helpers": "0.1.138",
     "fluid-tailwindcss": "1.1.8",
-    "input-otp": "1.5.0",
     "lucide-react": "1.88.0",
     "next": "16.5.0",
     "next-intl": "4.16.3",

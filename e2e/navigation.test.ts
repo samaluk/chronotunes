@@ -91,7 +91,9 @@ test("joins an instant lobby shell, restores it offline, and resolves live state
   await page.goto("/");
   await page.getByLabel("Display Name").fill("Listener");
   await page.getByRole("button", { name: "Join Game", exact: true }).click();
-  await page.getByLabel("Lobby Code").fill("ABC234");
+  const code = page.getByRole("textbox", { name: "Lobby Code" });
+  await code.pressSequentially("abc234");
+  await expect(code).toHaveValue("abc234");
 
   await instant(page, async () => {
     await page.getByRole("button", { name: "Join Game", exact: true }).click();
