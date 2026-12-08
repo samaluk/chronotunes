@@ -1,19 +1,20 @@
 "use client";
 
-import type { ComponentProps } from "react";
+import type * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-const Label = ({ className, htmlFor, ...props }: ComponentProps<"label"> & { htmlFor: string }) => (
-  <label
-    className={cn(
-      "flex select-none items-center gap-2 font-medium text-sm leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50 group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50",
-      className,
-    )}
-    data-slot="label"
-    htmlFor={htmlFor}
-    {...props}
-  />
-);
+function Label({ className, ...props }: React.ComponentProps<"label"> & { htmlFor: string }) {
+  return (
+    <label
+      data-slot="label"
+      className={cn(
+        "flex items-center gap-2 text-sm leading-none font-medium select-none group-data-disabled:pointer-events-none group-data-disabled:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
 
 export { Label };

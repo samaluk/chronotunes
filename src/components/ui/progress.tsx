@@ -1,66 +1,26 @@
 "use client";
 
-import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
+import { ProgressIndicator, Progress as ProgressRoot, ProgressTrack } from "@ui-sdk/react/progress";
+import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
-function Progress({ className, children, value, ...props }: ProgressPrimitive.Root.Props) {
+function Progress({
+  className,
+  children,
+  value,
+  ...props
+}: Omit<ComponentProps<typeof ProgressRoot>, "children"> & {
+  children?: ReactNode;
+}) {
   return (
-    <ProgressPrimitive.Root
-      className={cn("flex flex-wrap gap-3", className)}
-      data-slot="progress"
-      value={value}
-      {...props}
-    >
+    <ProgressRoot value={value} className={cn("flex flex-wrap gap-3", className)} {...props}>
       {children}
-      <ProgressTrack>
-        <ProgressIndicator />
+      <ProgressTrack className="relative flex h-1.5 w-full items-center overflow-x-hidden rounded-full bg-muted">
+        <ProgressIndicator className="h-full bg-primary transition-[width]" />
       </ProgressTrack>
-    </ProgressPrimitive.Root>
+    </ProgressRoot>
   );
 }
 
-function ProgressTrack({ className, ...props }: ProgressPrimitive.Track.Props) {
-  return (
-    <ProgressPrimitive.Track
-      className={cn(
-        "relative flex h-1.5 w-full items-center overflow-x-hidden rounded-full bg-muted",
-        className,
-      )}
-      data-slot="progress-track"
-      {...props}
-    />
-  );
-}
-
-function ProgressIndicator({ className, ...props }: ProgressPrimitive.Indicator.Props) {
-  return (
-    <ProgressPrimitive.Indicator
-      className={cn("h-full bg-primary transition-all", className)}
-      data-slot="progress-indicator"
-      {...props}
-    />
-  );
-}
-
-function ProgressLabel({ className, ...props }: ProgressPrimitive.Label.Props) {
-  return (
-    <ProgressPrimitive.Label
-      className={cn("font-medium text-sm", className)}
-      data-slot="progress-label"
-      {...props}
-    />
-  );
-}
-
-function ProgressValue({ className, ...props }: ProgressPrimitive.Value.Props) {
-  return (
-    <ProgressPrimitive.Value
-      className={cn("ml-auto text-muted-foreground text-sm tabular-nums", className)}
-      data-slot="progress-value"
-      {...props}
-    />
-  );
-}
-
-export { Progress, ProgressIndicator, ProgressLabel, ProgressTrack, ProgressValue };
+export { Progress };
