@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast-queue";
 
 import type {
   Player,

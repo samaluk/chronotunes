@@ -40,6 +40,7 @@ test("renders the chosen language and preserves locale changes on reload", async
 });
 
 test("renders the lobby loading shell on an initial visit", async ({ page, context, baseURL }) => {
+  await installConvexFixture(page);
   await context.addCookies([{ name: "locale", value: "en", url: baseURL }]);
 
   await page.goto("/lobby/ABC234");
@@ -73,7 +74,7 @@ test("prefetches the return-home Link and retries a locale change after reconnec
   await context.setOffline(true);
   await page.getByRole("button", { name: "Select Language" }).click();
   await page.getByRole("button", { name: "Español", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText(/offline/i);
+  await expect(page.getByRole("status").filter({ hasText: /offline/i })).toBeVisible();
   await expect(page.getByRole("button", { name: "Select Language" })).toBeDisabled();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 
@@ -89,6 +90,7 @@ test("joins an instant lobby shell, restores it offline, and resolves live state
   const convex = await installConvexFixture(page);
   await context.addCookies([{ name: "locale", value: "en", url: baseURL }]);
   await page.goto("/");
+  await expect(page.getByRole("button", { name: "Create Game", exact: true })).toBeEnabled();
   await page.getByLabel("Display Name").fill("Listener");
   await page.getByRole("button", { name: "Join Game", exact: true }).click();
   const code = page.getByRole("textbox", { name: "Lobby Code" });
@@ -105,12 +107,12 @@ test("joins an instant lobby shell, restores it offline, and resolves live state
   await page.goBack();
   await expect(page.locator("#displayName").filter({ visible: true })).toBeVisible();
   await context.setOffline(true);
-  await expect(page.getByRole("status")).toContainText(/offline/i);
+  await expect(page.getByRole("status").filter({ hasText: /offline/i })).toBeVisible();
   await page.goForward();
   await page.waitForURL("/lobby/ABC234");
   await expect(page.getByRole("heading", { name: "ChronoTunes", exact: true })).toBeVisible();
   await expect(page.locator('[aria-busy="true"]').filter({ visible: true })).toBeVisible();
-  await expect(page.getByRole("status")).toContainText(/offline/i);
+  await expect(page.getByRole("status").filter({ hasText: /offline/i })).toBeVisible();
   await context.setOffline(false);
   convex.releaseLobby();
   await expect(page.getByText("Lobby not found", { exact: true })).toBeVisible();

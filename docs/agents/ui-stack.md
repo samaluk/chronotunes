@@ -1,10 +1,10 @@
 # UI stack
 
 - Tailwind CSS v4.1 with fluid-tailwindcss
-- shadcn/ui: Lyra style, Neutral base, Fuchsia theme
+- shadcn/ui: UI SDK base, Vega style, Neutral colors, Fuchsia theme
 - Icons: Lucide
 - Theming: next-themes (light/dark)
-- Toasts: sonner
+- Toasts: UI SDK through the shadcn toast component
 - i18n: next-intl (internationalization)
 
 ## Design-system lint (`@shadcn/lint`)
