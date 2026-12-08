@@ -18,12 +18,6 @@ export function VolumeSlider({ className }: VolumeSliderProps): React.ReactNode 
   const [volume, setVolume] = useLocalStorage(VOLUME_STORAGE_KEY, 80);
   const [isMuted, setIsMuted] = useLocalStorage(MUTED_STORAGE_KEY, false);
 
-  const handleVolumeChange = (value: number): void => {
-    const newVolume = value;
-    setVolume(newVolume);
-    setIsMuted(newVolume === 0);
-  };
-
   const toggleMute = (): void => {
     setIsMuted(!isMuted);
   };
@@ -46,16 +40,16 @@ export function VolumeSlider({ className }: VolumeSliderProps): React.ReactNode 
       </Button>
 
       <Slider
-        aria-label="Volume"
         className="h-2 w-28"
         max={100}
         min={0}
-        onValueChange={
-          /* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion */
-          (value: number | readonly number[]) => handleVolumeChange(value as number)
-          /* oxlint-enable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion */
-        }
-        value={isMuted ? 0 : volume}
+        onValueChange={(value) => {
+          const next = typeof value === "number" ? value : value[0];
+          setVolume(next);
+          setIsMuted(next === 0);
+        }}
+        thumbLabels={["Volume"]}
+        value={[isMuted ? 0 : volume]}
       />
     </div>
   );

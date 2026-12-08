@@ -1,13 +1,13 @@
 "use client";
 
+import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { useTranslations } from "next-intl";
 
-import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import type { LobbySettings } from "@/components/settings/lobby-settings";
 
 export interface SettingSliderProps {
-  label: string;
+  label: "targetTimelineSize" | "startingCoins" | "turnSeconds" | "bettingWindowSeconds";
   max: number;
   min: number;
   onChange: <K extends keyof LobbySettings>(key: K, value: LobbySettings[K]) => void;
@@ -16,28 +16,6 @@ export interface SettingSliderProps {
   unit: string;
   value: number;
 }
-
-const getUnitLabel = (
-  label: string,
-  value: number,
-  unit: string,
-  t: ReturnType<typeof useTranslations>,
-): string => {
-  switch (label) {
-    case "turnSeconds": {
-      return t("turnSeconds", { count: value });
-    }
-    case "targetCards": {
-      return t("targetCards", { count: value });
-    }
-    case "bettingWindowSeconds": {
-      return t("bettingWindowSeconds", { count: value });
-    }
-    default: {
-      return `${value} ${unit}`;
-    }
-  }
-};
 
 export function SettingSlider({
   label,
@@ -50,36 +28,26 @@ export function SettingSlider({
   unit,
 }: SettingSliderProps): React.ReactNode {
   const t = useTranslations("settings");
-  const sliderId = `slider-${label}`;
-  const unitLabel = getUnitLabel(label, value, unit, t);
+  const isDuration = label === "turnSeconds" || label === "bettingWindowSeconds";
+  const fieldLabel = isDuration ? t(label, { count: value }) : t(label);
+  const unitLabel = isDuration ? fieldLabel : `${value} ${unit}`;
   return (
-    <div className="space-y-2">
+    <Field className="space-y-2">
       <div className="flex justify-between text-sm">
-        <Label className="cursor-pointer whitespace-nowrap" htmlFor={sliderId}>
-          {["turnSeconds", "targetCards", "bettingWindowSeconds"].includes(label)
-            ? t(label, { count: value })
-            : t(label)}
-        </Label>
+        <FieldLabel className="cursor-pointer select-none whitespace-nowrap font-medium leading-none">
+          {fieldLabel}
+        </FieldLabel>
         <span className="whitespace-nowrap text-muted-foreground">{unitLabel}</span>
       </div>
       <Slider
         className="h-2 w-full cursor-pointer"
-        id={sliderId}
         max={max}
         min={min}
-        onValueChange={
-          /* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion */
-          (val) => onChange(label as keyof LobbySettings, Number(val))
-          /* oxlint-enable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion */
-        }
-        onValueCommitted={
-          /* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion */
-          (val) => onCommit(label as keyof LobbySettings, Number(val))
-          /* oxlint-enable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion */
-        }
+        onValueChange={(next) => onChange(label, typeof next === "number" ? next : next[0])}
+        onValueCommit={(next) => onCommit(label, typeof next === "number" ? next : next[0])}
         step={step}
-        value={value}
+        value={[value]}
       />
-    </div>
+    </Field>
   );
 }

@@ -53,6 +53,10 @@ describe("SettingsPanel", () => {
 
     fireEvent.click(screen.getByRole("button"));
 
+    expect(screen.getAllByRole("slider")).toHaveLength(6);
+    expect(screen.getByRole("slider", { name: "t:minimumYear" }).getAttribute("min")).toBe("1950");
+    expect(screen.getByRole("slider", { name: "t:maximumYear" }).getAttribute("max")).toBe("2025");
+
     const sliderTracks = container.querySelectorAll('[data-slot="slider-track"]');
     expect(sliderTracks.length).toBeGreaterThan(0);
     for (const track of sliderTracks) {

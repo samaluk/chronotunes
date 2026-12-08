@@ -4,7 +4,7 @@ import { useSessionId } from "convex-helpers/react/sessions";
 import { useMutation } from "convex/react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast-queue";
 
 import { api } from "@/convex/_generated/api";
 import { saveDisplayName } from "@/components/landing/display-name-store";

@@ -5,7 +5,7 @@ import { useMutation } from "convex/react";
 import { Check, ChevronDown, ChevronUp, Settings2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast-queue";
 
 import { SettingRange } from "@/components/settings/setting-range";
 import { SettingSlider } from "@/components/settings/setting-slider";

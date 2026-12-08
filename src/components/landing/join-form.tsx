@@ -36,11 +36,11 @@ export function JoinForm({
         <div className="flex w-full items-center justify-center">
           <InputOTP
             className="w-full"
-            containerClassName="w-full"
             id="joinCode"
             inputMode="text"
             maxLength={6}
-            onChange={onCodeChange}
+            onValueChange={onCodeChange}
+            pattern="alphanumeric"
             value={joinCode}
           >
             <InputOTPGroup className="w-full">

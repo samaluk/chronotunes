@@ -3,7 +3,7 @@
 import { useSessionId, useSessionMutation } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast-queue";
 
 import { api } from "@/convex/_generated/api";
 import { useRouter } from "@/i18n/routing";

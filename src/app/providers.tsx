@@ -5,7 +5,7 @@ import { ConvexProvider, ConvexReactClient } from "convex/react";
 import type { Locale } from "next-intl";
 import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
-import { Toaster } from "sonner";
+import { Toaster } from "@/components/ui/toast";
 import { useLocalStorage } from "usehooks-ts";
 
 import { ConnectionBanner } from "@/components/ui/network-status";
@@ -43,7 +43,7 @@ export function Providers({
             {children}
           </LocaleActionProvider>
           <ConnectionBanner />
-          <Toaster closeButton position="bottom-right" richColors />
+          <Toaster />
         </ThemeProvider>
       </SessionProvider>
     </ConvexProvider>
