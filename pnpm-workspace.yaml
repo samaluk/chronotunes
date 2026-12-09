@@ -22,7 +22,7 @@ ignoredBuiltDependencies:
   - unrs-resolver
 patchedDependencies:
   # Remove once Next.js preserves client navigation from app/not-found.tsx.
-  next@16.5.0: patches/next@16.5.0.patch
+  next@16.5.1: patches/next@16.5.1.patch
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
   vitest: 5.1.2
