@@ -4,7 +4,7 @@ idiomatic_version_file_disable_files = []
 
 [tools]
 actionlint = "1.7.12"
-hk = "2.15.0"
+hk = "2.16.0"
 pitchfork = "2.37.0"
 shellcheck = "0.12.0"
 
