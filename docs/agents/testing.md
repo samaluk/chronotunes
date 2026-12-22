@@ -99,7 +99,7 @@ Before adding a new test, ask:
 Oxlint registers the unified `@interfere/landmines` plugin and explicitly enables
 the six `landmines/` rules listed below as errors. No Landmines preset is enabled.
 Playwright runs without retries locally and in CI, so a passing rerun cannot
-hide a failure.
+hide a failure. The CI browser-test step enforces a five-minute suite limit.
 
 The original adoption backlog was **128 violations across 26 files**:
 
@@ -118,8 +118,9 @@ Rules with per-file exact-count allowlists (`strict-msw`, `no-fixed-sleep`, `no-
 and `no-flake-masking`) start clean, so no allowances are needed. When violations
 fall below an allowance, the rule reports a stale count until the config is updated.
 
-`no-test-doubles` does not support allowlists: existing sites use narrow
-`oxlint-disable-next-line` directives marked `TODO(landmines)`. Remove each
-directive when replacing that test double with real behavior. The filename rule
-starts clean after renaming the browser fixture to `e2e/convex.fixture.ts`; it
-has no suppressions.
+`no-test-doubles` supports per-file exact-count allowlists as of Landmines
+0.5.0. This repo uses narrow `oxlint-disable-next-line` directives marked
+`TODO(landmines)` to identify individual test doubles. Remove each directive
+when replacing that test double with real behavior. The filename rule starts
+clean after renaming the browser fixture to `e2e/convex.fixture.ts`; it has no
+suppressions.
