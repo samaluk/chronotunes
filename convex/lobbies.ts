@@ -180,16 +180,24 @@ export const get = query({
   },
 });
 
+const assertWhole = (value: number | undefined, message: string) => {
+  if (value !== undefined && !Number.isInteger(value)) {
+    throw new ConvexError(message);
+  }
+};
+
 const validateTargetTimelineSize = (value?: number) => {
-  if (value && (value < 5 || value > 15)) {
+  if (value !== undefined && (value < 5 || value > 15)) {
     throw new ConvexError("Target timeline size must be between 5 and 15");
   }
+  assertWhole(value, "Target timeline size must be a whole number");
 };
 
 const validateStartingCoins = (value?: number) => {
   if (value !== undefined && (value < 1 || value > 10)) {
     throw new ConvexError("Starting coins must be between 1 and 10");
   }
+  assertWhole(value, "Starting coins must be a whole number");
 };
 
 const validateTurnSeconds = (value?: number) => {

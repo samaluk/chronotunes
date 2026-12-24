@@ -11,16 +11,17 @@ export function BettingPhaseContent(): React.ReactNode {
   const { state } = useGame();
   const { lobby, me, players, currentRound, track, turnPlayer } = state;
 
-  if (lobby && me && track && players) {
+  if (lobby && me && track && players && currentRound) {
     return (
       <BettingPanel
         lobbyId={lobby._id}
         me={me}
         players={players}
         revealedTracks={state.revealedTracks}
+        roundId={currentRound._id}
         track={track}
-        turnPlayerId={currentRound?.turnPlayerId ?? null}
-        turnPlayerPlacementIndex={currentRound?.placement?.proposedIndex ?? null}
+        turnPlayerId={currentRound.turnPlayerId}
+        turnPlayerPlacementIndex={currentRound.placement?.proposedIndex ?? null}
         turnPlayerTimeline={turnPlayer?.timeline ?? []}
       />
     );

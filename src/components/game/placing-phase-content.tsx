@@ -11,19 +11,20 @@ import { TurnPlayerTimeline } from "./turn-player-timeline";
 
 /** When it is my turn, render the placement interface; otherwise nothing. */
 function MyTurnPlacer({ state }: { state: GameContextValue["state"] }): ReactNode | null {
-  const { isMyTurn, lobby, me, track, revealedTracks } = state;
+  const { currentRound, isMyTurn, lobby, me, track, revealedTracks } = state;
 
-  if (!(isMyTurn && lobby && me && track)) {
+  if (!(isMyTurn && lobby && me && track && currentRound)) {
     return null;
   }
 
   return (
     <TimelinePlacer
       currentTrack={track}
-      existingPreviewIndex={state.currentRound?.placementPreview?.proposedIndex ?? null}
+      existingPreviewIndex={currentRound.placementPreview?.proposedIndex ?? null}
       lobbyId={lobby._id}
       player={me}
       revealedTracks={revealedTracks}
+      roundId={currentRound._id}
     />
   );
 }

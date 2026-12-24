@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 
-import { baseTrackImportFields, validateTrackItem } from "./lib/track_validation";
+import { baseTrackImportFields, validateTrackItem, withWholeYear } from "./lib/track_validation";
 
 import { mutation, query } from "./_generated/server";
 
@@ -11,7 +11,7 @@ export const get = query({
 
     const tracks = await Promise.all(trackIds.map((trackId) => ctx.db.get(trackId)));
 
-    return tracks;
+    return tracks.map((track) => track && withWholeYear(track));
   },
 });
 
@@ -35,7 +35,7 @@ export const getPublicByIds = query({
           artist: track.artist,
           title: track.title,
           trackId: track._id,
-          year: track.year,
+          year: withWholeYear(track).year,
           youtubeVideoId: track.externalIds.youtubeVideoId ?? undefined,
         };
       }),
@@ -101,7 +101,7 @@ export const getForRound = query({
       source: track.source,
       title: track.title,
       trackId: track._id,
-      year: track.year,
+      year: withWholeYear(track).year,
     };
   },
 });
@@ -131,7 +131,7 @@ export const getPublic = query({
       artist: track.artist,
       title: track.title,
       trackId: track._id,
-      year: track.year,
+      year: withWholeYear(track).year,
       youtubeVideoId: track.externalIds.youtubeVideoId ?? null,
     };
   },

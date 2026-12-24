@@ -44,8 +44,8 @@ const guess = v.object({
   submittedAt: v.number(),
 });
 
-// Round resolution object
-const resolution = v.object({
+// What resolving a round decides. The rules engine returns exactly these fields.
+export const roundOutcome = {
   awardedPlayerIds: v.array(v.id("players")),
   coinDeltas: v.array(
     v.object({
@@ -53,11 +53,13 @@ const resolution = v.object({
       playerId: v.id("players"),
     }),
   ),
-  resolvedAt: v.number(),
   turnPlayerWasCorrect: v.boolean(),
   validIndexMax: v.number(),
   validIndexMin: v.number(),
-});
+};
+
+// Round resolution object
+const resolution = v.object({ ...roundOutcome, resolvedAt: v.number() });
 
 // External IDs for tracks (Spotify, YouTube, Deezer)
 const externalIds = v.object({

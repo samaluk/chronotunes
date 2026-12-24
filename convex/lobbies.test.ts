@@ -697,6 +697,14 @@ describe("lobbies", () => {
         settings: { targetTimelineSize: 4 },
       }),
     ).rejects.toThrow("Target timeline size must be between 5 and 15");
+
+    await expect(
+      t.mutation(api.lobbies.updateSettings, {
+        code,
+        sessionId: asSessionId("min-target-host"),
+        settings: { targetTimelineSize: 0 },
+      }),
+    ).rejects.toThrow("Target timeline size must be between 5 and 15");
   });
 
   test("updateSettings rejects targetTimelineSize above 15", async () => {

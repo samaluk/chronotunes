@@ -216,6 +216,7 @@
   },
   "gameOver": {
     "title": "Game Over!",
+    "winnerLeft": "The winner has left the lobby.",
     "congratulations": "Congratulations to the winner",
     "winner": "Winner",
     "finalStandings": "Final Standings",

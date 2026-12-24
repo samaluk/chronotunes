@@ -1,0 +1,942 @@
+[
+  {
+    "start": {
+      "startingCoins": 3,
+      "tracks": [
+        { "trackId": "t11", "year": 1981 },
+        { "trackId": "t4", "year": 1982 },
+        { "trackId": "t0", "year": 1981 },
+        { "trackId": "t7", "year": 1981 },
+        { "trackId": "t10", "year": 1980 }
+      ],
+      "turnOrder": ["p0", "p2", "p1", "p3"]
+    },
+    "players": 4,
+    "target": 1000,
+    "moves": [
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p0" } } },
+      {
+        "command": { "nextRound": { "track": null } },
+        "rejected": "Can only start next round when round is resolved"
+      },
+      {
+        "command": { "submitPlacement": { "playerId": "p3" } },
+        "rejected": "Only the turn player can submit placement"
+      },
+      {
+        "command": { "nextRound": { "track": null } },
+        "rejected": "Can only start next round when round is resolved"
+      },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p0" } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      {
+        "command": { "declineBet": { "playerId": "p0" } },
+        "rejected": "Turn player cannot decline to bet"
+      },
+      { "command": { "previewBet": { "index": 1, "playerId": "p1" } } },
+      { "command": { "lockBet": { "playerId": "p1" } } },
+      { "command": { "declineBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p2" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t8", "year": 1981 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p2" } } },
+      { "command": { "submitPlacement": { "playerId": "p2" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p0" } } },
+      { "command": { "cancelBet": { "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p1" } } },
+      { "command": { "lockBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "declineBet": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t2", "year": 1980 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p1" } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p0" } } },
+      { "command": { "lockBet": { "playerId": "p0" } } },
+      { "command": { "declineBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p2" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t9", "year": 1980 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p3" } } },
+      { "command": { "submitPlacement": { "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p2" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p0" } } },
+      { "command": { "lockBet": { "playerId": "p2" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "declineBet": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      {
+        "command": { "previewBet": { "index": 1, "playerId": "p2" } },
+        "rejected": "Can only place bets after placement is locked in"
+      },
+      { "command": { "nextRound": { "track": { "trackId": "t6", "year": 1980 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p3" } } },
+      { "command": { "lockBet": { "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p2" } } },
+      { "command": { "lockBet": { "playerId": "p2" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t3", "year": 1982 } } } },
+      {
+        "command": { "previewPlacement": { "index": 0, "playerId": "p0" } },
+        "rejected": "Only the turn player can preview placement"
+      },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p2" } } },
+      { "command": { "submitPlacement": { "playerId": "p2" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p0" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      {
+        "command": { "resolveRound": {} },
+        "rejected": "Not all players have placed bets or declined"
+      },
+      { "command": { "lockBet": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p3" } } },
+      { "command": { "lockBet": { "playerId": "p3" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t1", "year": 1980 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p0" } } },
+      { "command": { "lockBet": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p2" } } },
+      { "command": { "lockBet": { "playerId": "p2" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t5", "year": 1982 } } } },
+      {
+        "command": { "cancelBet": { "playerId": "p1" } },
+        "rejected": "Can only cancel bets during betting phase"
+      },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p3" } } },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p3" } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p3" } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p3" } } },
+      { "command": { "submitPlacement": { "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p1" } } },
+      { "command": { "cancelBet": { "playerId": "p1" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": null } } },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" }
+    ],
+    "end": {
+      "game": {
+        "currentRoundNumber": 8,
+        "status": "finished",
+        "turnOrder": ["p0", "p2", "p1", "p3"],
+        "turnPlayerId": "p3",
+        "winnerPlayerId": null
+      },
+      "players": [
+        {
+          "coins": 0,
+          "playerId": "p0",
+          "timeline": [
+            { "earnedAtRoundNumber": 1, "earnedBy": "placement", "trackId": "t10", "year": 1980 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t11", "year": 1981 },
+            { "earnedAtRoundNumber": 6, "earnedBy": "bet", "trackId": "t3", "year": 1982 }
+          ]
+        },
+        {
+          "coins": 2,
+          "playerId": "p1",
+          "timeline": [
+            { "earnedAtRoundNumber": 7, "earnedBy": "placement", "trackId": "t1", "year": 1980 },
+            { "earnedAtRoundNumber": 3, "earnedBy": "placement", "trackId": "t2", "year": 1980 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t4", "year": 1982 }
+          ]
+        },
+        {
+          "coins": 0,
+          "playerId": "p2",
+          "timeline": [
+            { "earnedAtRoundNumber": 2, "earnedBy": "placement", "trackId": "t8", "year": 1981 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t0", "year": 1981 }
+          ]
+        },
+        {
+          "coins": 0,
+          "playerId": "p3",
+          "timeline": [
+            { "earnedAtRoundNumber": 4, "earnedBy": "placement", "trackId": "t9", "year": 1980 },
+            { "earnedAtRoundNumber": 5, "earnedBy": "bet", "trackId": "t6", "year": 1980 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t7", "year": 1981 }
+          ]
+        }
+      ],
+      "round": {
+        "bets": [
+          {
+            "betId": null,
+            "declinedToBet": true,
+            "lockedIn": false,
+            "playerId": "p0",
+            "proposedIndex": 0,
+            "status": "lost"
+          },
+          {
+            "betId": null,
+            "declinedToBet": true,
+            "lockedIn": false,
+            "playerId": "p2",
+            "proposedIndex": 0,
+            "status": "lost"
+          },
+          {
+            "betId": null,
+            "declinedToBet": true,
+            "lockedIn": false,
+            "playerId": "p1",
+            "proposedIndex": 0,
+            "status": "lost"
+          }
+        ],
+        "phase": "resolved",
+        "placement": 0,
+        "placementPreview": 0,
+        "resolution": {
+          "awardedPlayerIds": [],
+          "coinDeltas": [],
+          "turnPlayerWasCorrect": false,
+          "validIndexMax": 3,
+          "validIndexMin": 3
+        },
+        "roundId": null,
+        "roundNumber": 8,
+        "track": { "trackId": "t5", "year": 1982 },
+        "turnPlayerId": "p3"
+      },
+      "targetTimelineSize": 1000
+    }
+  },
+  {
+    "start": {
+      "startingCoins": 2,
+      "tracks": [
+        { "trackId": "t4", "year": 1982 },
+        { "trackId": "t8", "year": 1982 },
+        { "trackId": "t6", "year": 1982 }
+      ],
+      "turnOrder": ["p1", "p0"]
+    },
+    "players": 2,
+    "target": 1000,
+    "moves": [
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p0" } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t0", "year": 1983 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p1" } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "declineBet": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t18", "year": 1983 } } } },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p0" } } },
+      {
+        "command": { "previewPlacement": { "index": 1, "playerId": "p1" } },
+        "rejected": "Only the turn player can preview placement"
+      },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t12", "year": 1983 } } } },
+      {
+        "command": { "lockBet": { "playerId": "p0" } },
+        "rejected": "Can only lock in bets during betting phase"
+      },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p0" } } },
+      { "command": { "cancelBet": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p0" } } },
+      { "command": { "cancelBet": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p0" } } },
+      { "command": { "lockBet": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t17", "year": 1984 } } } },
+      {
+        "command": { "previewBet": { "index": 1, "playerId": "p0" } },
+        "rejected": "Can only place bets after placement is locked in"
+      },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 3, "playerId": "p1" } } },
+      { "command": { "lockBet": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t1", "year": 1980 } } } },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p1" } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p0" } } },
+      { "command": { "cancelBet": { "playerId": "p1" } }, "rejected": "No bet to cancel" },
+      { "command": { "lockBet": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t15", "year": 1984 } } } },
+      { "command": { "previewPlacement": { "index": 3, "playerId": "p0" } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 4, "playerId": "p1" } } },
+      { "command": { "lockBet": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t9", "year": 1984 } } } },
+      {
+        "command": { "submitPlacement": { "playerId": "p0" } },
+        "rejected": "Only the turn player can submit placement"
+      },
+      {
+        "command": { "cancelBet": { "playerId": "p1" } },
+        "rejected": "Can only cancel bets during betting phase"
+      },
+      { "command": { "previewPlacement": { "index": 3, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t16", "year": 1985 } } } },
+      { "command": { "previewPlacement": { "index": 4, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t2", "year": 1983 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t3", "year": 1982 } } } },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t10", "year": 1985 } } } },
+      {
+        "command": { "previewPlacement": { "index": 2, "playerId": null } },
+        "rejected": "Player not found in this lobby"
+      },
+      { "command": { "previewPlacement": { "index": 3, "playerId": "p1" } } },
+      {
+        "command": { "previewPlacement": { "index": 1, "playerId": null } },
+        "rejected": "Player not found in this lobby"
+      },
+      { "command": { "resolveRound": {} }, "rejected": "Cannot resolve round" },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t13", "year": 1983 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t7", "year": 1981 } } } },
+      { "command": { "previewPlacement": { "index": 3, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      {
+        "command": { "previewBet": { "index": 5, "playerId": "p0" } },
+        "rejected": "Can only place bets after placement is locked in"
+      },
+      { "command": { "nextRound": { "track": { "trackId": "t5", "year": 1983 } } } },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p0" } } },
+      { "command": { "previewPlacement": { "index": 3, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "cancelBet": { "playerId": "p0" } }, "rejected": "No bet to cancel" },
+      {
+        "command": { "submitPlacement": { "playerId": "p0" } },
+        "rejected": "Placement has already been submitted"
+      },
+      { "command": { "lockBet": { "playerId": "p0" } }, "rejected": "No bet to lock in" },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t11", "year": 1980 } } } },
+      { "command": { "previewPlacement": { "index": 3, "playerId": "p1" } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t14", "year": 1981 } } } },
+      { "command": { "previewPlacement": { "index": 5, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": null } } },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" }
+    ],
+    "end": {
+      "game": {
+        "currentRoundNumber": 17,
+        "status": "finished",
+        "turnOrder": ["p1", "p0"],
+        "turnPlayerId": "p0",
+        "winnerPlayerId": null
+      },
+      "players": [
+        {
+          "coins": 0,
+          "playerId": "p0",
+          "timeline": [
+            { "earnedAtRoundNumber": 1, "earnedBy": "placement", "trackId": "t6", "year": 1982 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t4", "year": 1982 },
+            { "earnedAtRoundNumber": 11, "earnedBy": "placement", "trackId": "t3", "year": 1982 },
+            { "earnedAtRoundNumber": 15, "earnedBy": "placement", "trackId": "t5", "year": 1983 },
+            { "earnedAtRoundNumber": 3, "earnedBy": "placement", "trackId": "t18", "year": 1983 },
+            { "earnedAtRoundNumber": 4, "earnedBy": "bet", "trackId": "t12", "year": 1983 },
+            { "earnedAtRoundNumber": 9, "earnedBy": "placement", "trackId": "t16", "year": 1985 }
+          ]
+        },
+        {
+          "coins": 0,
+          "playerId": "p1",
+          "timeline": [
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t8", "year": 1982 },
+            { "earnedAtRoundNumber": 2, "earnedBy": "placement", "trackId": "t0", "year": 1983 },
+            { "earnedAtRoundNumber": 7, "earnedBy": "bet", "trackId": "t15", "year": 1984 },
+            { "earnedAtRoundNumber": 12, "earnedBy": "placement", "trackId": "t10", "year": 1985 }
+          ]
+        }
+      ],
+      "round": {
+        "bets": [
+          {
+            "betId": null,
+            "declinedToBet": true,
+            "lockedIn": false,
+            "playerId": "p1",
+            "proposedIndex": 0,
+            "status": "lost"
+          }
+        ],
+        "phase": "resolved",
+        "placement": 5,
+        "placementPreview": 5,
+        "resolution": {
+          "awardedPlayerIds": [],
+          "coinDeltas": [],
+          "turnPlayerWasCorrect": false,
+          "validIndexMax": 0,
+          "validIndexMin": 0
+        },
+        "roundId": null,
+        "roundNumber": 17,
+        "track": { "trackId": "t14", "year": 1981 },
+        "turnPlayerId": "p0"
+      },
+      "targetTimelineSize": 1000
+    }
+  },
+  {
+    "start": {
+      "startingCoins": 2,
+      "tracks": [
+        { "trackId": "t10", "year": 1980 },
+        { "trackId": "t2", "year": 1984 },
+        { "trackId": "t4", "year": 1981 },
+        { "trackId": "t1", "year": 1988 },
+        { "trackId": "t15", "year": 1989 }
+      ],
+      "turnOrder": ["p0", "p3", "p1", "p2"]
+    },
+    "players": 4,
+    "target": 1000,
+    "moves": [
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p2" } } },
+      { "command": { "cancelBet": { "playerId": "p2" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p2" } } },
+      { "command": { "lockBet": { "playerId": "p2" } } },
+      { "command": { "declineBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t11", "year": 1987 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p3" } } },
+      { "command": { "skipTurn": { "track": { "trackId": "t19", "year": 1980 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p2" } } },
+      { "command": { "cancelBet": { "playerId": "p3" } } },
+      { "command": { "lockBet": { "playerId": "p2" } } },
+      { "command": { "declineBet": { "playerId": "p0" } } },
+      {
+        "command": { "previewPlacement": { "index": 0, "playerId": "p0" } },
+        "rejected": "Can only preview placement during placing phase"
+      },
+      { "command": { "declineBet": { "playerId": "p3" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t16", "year": 1982 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p2" } } },
+      { "command": { "submitPlacement": { "playerId": "p2" } } },
+      { "command": { "lockBet": { "playerId": "p2" } }, "rejected": "No bet to lock in" },
+      { "command": { "previewBet": { "index": 2, "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "lockBet": { "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p0" } } },
+      { "command": { "lockBet": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t12", "year": 1982 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p0" } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p3" } } },
+      { "command": { "lockBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t9", "year": 1981 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p3" } } },
+      { "command": { "submitPlacement": { "playerId": "p3" } } },
+      {
+        "command": { "nextRound": { "track": null } },
+        "rejected": "Can only start next round when round is resolved"
+      },
+      { "command": { "previewBet": { "index": 1, "playerId": "p0" } } },
+      { "command": { "lockBet": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p1" } } },
+      { "command": { "lockBet": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      {
+        "command": { "cancelBet": { "playerId": null } },
+        "rejected": "Can only cancel bets during betting phase"
+      },
+      { "command": { "nextRound": { "track": { "trackId": "t18", "year": 1981 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t3", "year": 1986 } } } },
+      { "command": { "previewPlacement": { "index": 3, "playerId": "p2" } } },
+      { "command": { "submitPlacement": { "playerId": "p2" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p1" } } },
+      { "command": { "lockBet": { "playerId": "p1" } } },
+      {
+        "command": { "previewPlacement": { "index": 2, "playerId": "p2" } },
+        "rejected": "Can only preview placement during placing phase"
+      },
+      { "command": { "lockBet": { "playerId": "p1" } }, "rejected": "Bet is already locked in" },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t13", "year": 1981 } } } },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t8", "year": 1989 } } } },
+      { "command": { "previewPlacement": { "index": 3, "playerId": "p3" } } },
+      { "command": { "submitPlacement": { "playerId": "p3" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t5", "year": 1983 } } } },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p1" } } },
+      { "command": { "skipTurn": { "track": { "trackId": "t0", "year": 1985 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p2" } } },
+      { "command": { "submitPlacement": { "playerId": "p2" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t20", "year": 1982 } } } },
+      {
+        "command": { "previewPlacement": { "index": 2, "playerId": "p2" } },
+        "rejected": "Only the turn player can preview placement"
+      },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t6", "year": 1980 } } } },
+      { "command": { "previewPlacement": { "index": 4, "playerId": "p3" } } },
+      { "command": { "submitPlacement": { "playerId": "p3" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t14", "year": 1988 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t7", "year": 1987 } } } },
+      { "command": { "previewPlacement": { "index": 2, "playerId": "p2" } } },
+      { "command": { "submitPlacement": { "playerId": "p2" } } },
+      { "command": { "resolveRound": {} } },
+      {
+        "command": { "declineBet": { "playerId": "p2" } },
+        "rejected": "Can only decline bet during betting phase"
+      },
+      {
+        "command": { "lockBet": { "playerId": "p0" } },
+        "rejected": "Can only lock in bets during betting phase"
+      },
+      { "command": { "nextRound": { "track": { "trackId": "t17", "year": 1990 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      {
+        "command": { "nextRound": { "track": null } },
+        "rejected": "Can only start next round when round is resolved"
+      },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": null } } },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" }
+    ],
+    "end": {
+      "game": {
+        "currentRoundNumber": 17,
+        "status": "finished",
+        "turnOrder": ["p0", "p3", "p1", "p2"],
+        "turnPlayerId": "p0",
+        "winnerPlayerId": null
+      },
+      "players": [
+        {
+          "coins": 0,
+          "playerId": "p0",
+          "timeline": [
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t10", "year": 1980 },
+            { "earnedAtRoundNumber": 5, "earnedBy": "placement", "trackId": "t12", "year": 1982 }
+          ]
+        },
+        {
+          "coins": 0,
+          "playerId": "p1",
+          "timeline": [
+            { "earnedAtRoundNumber": 7, "earnedBy": "placement", "trackId": "t18", "year": 1981 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t2", "year": 1984 },
+            { "earnedAtRoundNumber": 8, "earnedBy": "bet", "trackId": "t3", "year": 1986 }
+          ]
+        },
+        {
+          "coins": 0,
+          "playerId": "p2",
+          "timeline": [
+            { "earnedAtRoundNumber": 3, "earnedBy": "bet", "trackId": "t19", "year": 1980 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t4", "year": 1981 },
+            { "earnedAtRoundNumber": 16, "earnedBy": "placement", "trackId": "t7", "year": 1987 },
+            { "earnedAtRoundNumber": 1, "earnedBy": "bet", "trackId": "t15", "year": 1989 }
+          ]
+        },
+        {
+          "coins": 0,
+          "playerId": "p3",
+          "timeline": [
+            { "earnedAtRoundNumber": 6, "earnedBy": "placement", "trackId": "t9", "year": 1981 },
+            { "earnedAtRoundNumber": 4, "earnedBy": "bet", "trackId": "t16", "year": 1982 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t1", "year": 1988 },
+            { "earnedAtRoundNumber": 10, "earnedBy": "placement", "trackId": "t8", "year": 1989 }
+          ]
+        }
+      ],
+      "round": {
+        "bets": [
+          {
+            "betId": null,
+            "declinedToBet": true,
+            "lockedIn": false,
+            "playerId": "p1",
+            "proposedIndex": 0,
+            "status": "lost"
+          },
+          {
+            "betId": null,
+            "declinedToBet": true,
+            "lockedIn": false,
+            "playerId": "p2",
+            "proposedIndex": 0,
+            "status": "lost"
+          },
+          {
+            "betId": null,
+            "declinedToBet": true,
+            "lockedIn": false,
+            "playerId": "p3",
+            "proposedIndex": 0,
+            "status": "lost"
+          }
+        ],
+        "phase": "resolved",
+        "placement": 1,
+        "placementPreview": 1,
+        "resolution": {
+          "awardedPlayerIds": [],
+          "coinDeltas": [],
+          "turnPlayerWasCorrect": false,
+          "validIndexMax": 2,
+          "validIndexMin": 2
+        },
+        "roundId": null,
+        "roundNumber": 17,
+        "track": { "trackId": "t17", "year": 1990 },
+        "turnPlayerId": "p0"
+      },
+      "targetTimelineSize": 1000
+    }
+  },
+  {
+    "start": {
+      "startingCoins": 3,
+      "tracks": [
+        { "trackId": "t12", "year": 1982 },
+        { "trackId": "t9", "year": 1981 },
+        { "trackId": "t4", "year": 1986 },
+        { "trackId": "t3", "year": 1986 },
+        { "trackId": "t11", "year": 1984 },
+        { "trackId": "t5", "year": 1985 }
+      ],
+      "turnOrder": ["p2", "p4", "p3", "p1", "p0"]
+    },
+    "players": 5,
+    "target": 1000,
+    "moves": [
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p2" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p0" } } },
+      { "command": { "lockBet": { "playerId": "p2" } } },
+      { "command": { "declineBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p4" } } },
+      { "command": { "declineBet": { "playerId": "p0" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t2", "year": 1985 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p2" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "lockBet": { "playerId": "p2" } } },
+      { "command": { "declineBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p4" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t7", "year": 1984 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p2" } } },
+      { "command": { "submitPlacement": { "playerId": "p2" } } },
+      {
+        "command": { "submitPlacement": { "playerId": null } },
+        "rejected": "Placement has already been submitted"
+      },
+      { "command": { "previewBet": { "index": 2, "playerId": "p1" } } },
+      { "command": { "cancelBet": { "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p4" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p0" } } },
+      { "command": { "lockBet": { "playerId": "p0" } } },
+      { "command": { "declineBet": { "playerId": "p3" } } },
+      { "command": { "cancelBet": { "playerId": "p4" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p4" } } },
+      { "command": { "lockBet": { "playerId": "p4" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t6", "year": 1982 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p4" } } },
+      {
+        "command": { "previewBet": { "index": 0, "playerId": "p3" } },
+        "rejected": "Can only place bets after placement is locked in"
+      },
+      {
+        "command": { "lockBet": { "playerId": "p3" } },
+        "rejected": "Can only lock in bets during betting phase"
+      },
+      { "command": { "submitPlacement": { "playerId": "p4" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p0" } } },
+      {
+        "command": { "resolveRound": {} },
+        "rejected": "Not all players have placed bets or declined"
+      },
+      { "command": { "cancelBet": { "playerId": "p3" } } },
+      { "command": { "lockBet": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p2" } } },
+      { "command": { "lockBet": { "playerId": "p1" } } },
+      { "command": { "declineBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p2" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t10", "year": 1980 } } } },
+      {
+        "command": { "submitPlacement": { "playerId": "p3" } },
+        "rejected": "Please preview your placement first"
+      },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p3" } } },
+      {
+        "command": { "lockBet": { "playerId": "p3" } },
+        "rejected": "Can only lock in bets during betting phase"
+      },
+      { "command": { "submitPlacement": { "playerId": "p3" } } },
+      { "command": { "lockBet": { "playerId": "p4" } }, "rejected": "No bet to lock in" },
+      {
+        "command": { "nextRound": { "track": null } },
+        "rejected": "Can only start next round when round is resolved"
+      },
+      { "command": { "declineBet": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p4" } } },
+      { "command": { "lockBet": { "playerId": "p4" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "declineBet": { "playerId": "p2" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t1", "year": 1982 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p1" } } },
+      {
+        "command": { "submitPlacement": { "playerId": "p4" } },
+        "rejected": "Only the turn player can submit placement"
+      },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p1" } } },
+      { "command": { "submitPlacement": { "playerId": "p1" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p3" } } },
+      { "command": { "lockBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p0" } } },
+      { "command": { "declineBet": { "playerId": "p2" } } },
+      { "command": { "lockBet": { "playerId": "p1" } }, "rejected": "No bet to lock in" },
+      { "command": { "declineBet": { "playerId": "p4" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t0", "year": 1981 } } } },
+      { "command": { "previewPlacement": { "index": 0, "playerId": "p0" } } },
+      { "command": { "submitPlacement": { "playerId": "p0" } } },
+      { "command": { "declineBet": { "playerId": "p2" } } },
+      {
+        "command": { "resolveRound": {} },
+        "rejected": "Not all players have placed bets or declined"
+      },
+      { "command": { "previewBet": { "index": 2, "playerId": "p3" } } },
+      { "command": { "previewBet": { "index": 1, "playerId": "p4" } } },
+      { "command": { "lockBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "lockBet": { "playerId": "p4" } } },
+      {
+        "command": { "nextRound": { "track": null } },
+        "rejected": "Can only start next round when round is resolved"
+      },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": { "trackId": "t8", "year": 1986 } } } },
+      { "command": { "previewPlacement": { "index": 1, "playerId": "p2" } } },
+      { "command": { "submitPlacement": { "playerId": "p2" } } },
+      { "command": { "previewBet": { "index": 0, "playerId": "p0" } } },
+      { "command": { "lockBet": { "playerId": "p0" } } },
+      { "command": { "previewBet": { "index": 2, "playerId": "p3" } } },
+      {
+        "command": { "resolveRound": {} },
+        "rejected": "Not all players have placed bets or declined"
+      },
+      { "command": { "previewBet": { "index": 2, "playerId": "p1" } } },
+      { "command": { "lockBet": { "playerId": "p3" } } },
+      { "command": { "declineBet": { "playerId": "p1" } } },
+      { "command": { "resolveRound": {} } },
+      { "command": { "nextRound": { "track": null } } },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "resolveRound": {} }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" },
+      { "command": { "nextRound": { "track": null } }, "rejected": "Game is not active" }
+    ],
+    "end": {
+      "game": {
+        "currentRoundNumber": 8,
+        "status": "finished",
+        "turnOrder": ["p2", "p4", "p3", "p1", "p0"],
+        "turnPlayerId": "p2",
+        "winnerPlayerId": null
+      },
+      "players": [
+        {
+          "coins": 0,
+          "playerId": "p0",
+          "timeline": [
+            { "earnedAtRoundNumber": 7, "earnedBy": "placement", "trackId": "t0", "year": 1981 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t12", "year": 1982 },
+            { "earnedAtRoundNumber": 2, "earnedBy": "placement", "trackId": "t2", "year": 1985 }
+          ]
+        },
+        {
+          "coins": 2,
+          "playerId": "p1",
+          "timeline": [
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t9", "year": 1981 }
+          ]
+        },
+        {
+          "coins": 1,
+          "playerId": "p2",
+          "timeline": [
+            { "earnedAtRoundNumber": 1, "earnedBy": "bet", "trackId": "t5", "year": 1985 },
+            { "earnedAtRoundNumber": 8, "earnedBy": "placement", "trackId": "t8", "year": 1986 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t4", "year": 1986 }
+          ]
+        },
+        {
+          "coins": 0,
+          "playerId": "p3",
+          "timeline": [
+            { "earnedAtRoundNumber": 5, "earnedBy": "placement", "trackId": "t10", "year": 1980 },
+            { "earnedAtRoundNumber": 6, "earnedBy": "bet", "trackId": "t1", "year": 1982 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t3", "year": 1986 }
+          ]
+        },
+        {
+          "coins": 0,
+          "playerId": "p4",
+          "timeline": [
+            { "earnedAtRoundNumber": 4, "earnedBy": "placement", "trackId": "t6", "year": 1982 },
+            { "earnedAtRoundNumber": 0, "earnedBy": "placement", "trackId": "t11", "year": 1984 },
+            { "earnedAtRoundNumber": 3, "earnedBy": "bet", "trackId": "t7", "year": 1984 }
+          ]
+        }
+      ],
+      "round": {
+        "bets": [
+          {
+            "betId": null,
+            "declinedToBet": true,
+            "lockedIn": false,
+            "playerId": "p4",
+            "proposedIndex": 0,
+            "status": "lost"
+          },
+          {
+            "betId": null,
+            "declinedToBet": false,
+            "lockedIn": true,
+            "playerId": "p0",
+            "proposedIndex": 0,
+            "status": "lost"
+          },
+          {
+            "betId": null,
+            "declinedToBet": false,
+            "lockedIn": true,
+            "playerId": "p3",
+            "proposedIndex": 2,
+            "status": "lost"
+          },
+          {
+            "betId": null,
+            "declinedToBet": true,
+            "lockedIn": false,
+            "playerId": "p1",
+            "proposedIndex": 0,
+            "status": "lost"
+          }
+        ],
+        "phase": "resolved",
+        "placement": 1,
+        "placementPreview": 1,
+        "resolution": {
+          "awardedPlayerIds": ["p2"],
+          "coinDeltas": [
+            { "delta": 0, "playerId": "p0" },
+            { "delta": 0, "playerId": "p3" }
+          ],
+          "turnPlayerWasCorrect": true,
+          "validIndexMax": 1,
+          "validIndexMin": 1
+        },
+        "roundId": null,
+        "roundNumber": 8,
+        "track": { "trackId": "t8", "year": 1986 },
+        "turnPlayerId": "p2"
+      },
+      "targetTimelineSize": 1000
+    }
+  }
+]

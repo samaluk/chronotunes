@@ -61,6 +61,8 @@ const mockTrack = {
 
 // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Convex transport fixtures use serialized branded IDs.
 const keyboardLobbyId = "lobby123" as GenericId<"lobbies">;
+// oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Convex transport fixtures use serialized branded IDs.
+const roundId = "round123" as GenericId<"rounds">;
 
 const renderKeyboardPanel = (overrides: Partial<ComponentProps<typeof BettingPanel>> = {}) =>
   render(
@@ -70,6 +72,7 @@ const renderKeyboardPanel = (overrides: Partial<ComponentProps<typeof BettingPan
           lobbyId={keyboardLobbyId}
           me={createMockPlayer()}
           players={[]}
+          roundId={roundId}
           revealedTracks={[]}
           track={mockTrack}
           turnPlayerId={null}
@@ -112,13 +115,16 @@ describe("BettingPanel", () => {
     const panel = renderKeyboardPanel();
     expect(await pressKey("ArrowDown")).toBe(true);
     expect(transport.calls).toStrictEqual([
-      { name: "bets:preview", args: { lobbyId: "lobby123", proposedIndex: 2 } },
+      {
+        name: "bets:preview",
+        args: { lobbyId: "lobby123", proposedIndex: 2, roundId: "round123" },
+      },
     ]);
     expect(await pressKey("ArrowUp")).toBe(true);
     expect(transport.calls).toHaveLength(2);
     expect(transport.calls[1]).toStrictEqual({
       name: "bets:preview",
-      args: { lobbyId: "lobby123", proposedIndex: 1 },
+      args: { lobbyId: "lobby123", proposedIndex: 1, roundId: "round123" },
     });
     expect(await pressKey("Enter")).toBe(false);
     expect(transport.calls).toHaveLength(2);
@@ -126,7 +132,7 @@ describe("BettingPanel", () => {
     expect(transport.calls).toHaveLength(3);
     expect(transport.calls[2]).toStrictEqual({
       name: "bets:cancel",
-      args: { lobbyId: "lobby123" },
+      args: { expectedIndex: 1, lobbyId: "lobby123", roundId: "round123" },
     });
     panel.unmount();
     expect(await pressKey("ArrowDown")).toBe(false);
@@ -137,13 +143,15 @@ describe("BettingPanel", () => {
     expect(transport.calls).toHaveLength(4);
   });
 
-  it.each(["no coins", "turn player", "locked bet", "declined bet", "spectator"])(
+  it.each(["no selection", "no coins", "turn player", "locked bet", "declined bet", "spectator"])(
     "ignores keyboard actions for %s",
     async (restriction) => {
-      selectServerSlot(1, {
-        lockedIn: restriction === "locked bet",
-        declinedToBet: restriction === "declined bet",
-      });
+      if (restriction !== "no selection") {
+        selectServerSlot(1, {
+          lockedIn: restriction === "locked bet",
+          declinedToBet: restriction === "declined bet",
+        });
+      }
       renderKeyboardPanel({
         me:
           restriction === "spectator"
@@ -158,6 +166,18 @@ describe("BettingPanel", () => {
     },
   );
 
+  it("can cancel an invalid legacy preview", async () => {
+    selectServerSlot(Number.NaN);
+    renderKeyboardPanel();
+    await pressKey("Escape");
+    expect(transport.calls).toStrictEqual([
+      {
+        name: "bets:cancel",
+        args: { lobbyId: keyboardLobbyId, roundId, expectedIndex: Number.NaN },
+      },
+    ]);
+  });
+
   it("skips the turn player's slot and stops at timeline boundaries", async () => {
     selectServerSlot(0);
     renderKeyboardPanel({ turnPlayerPlacementIndex: 1 });
@@ -165,14 +185,17 @@ describe("BettingPanel", () => {
     expect(transport.calls).toStrictEqual([]);
     await pressKey("ArrowDown");
     expect(transport.calls).toStrictEqual([
-      { name: "bets:preview", args: { lobbyId: "lobby123", proposedIndex: 2 } },
+      {
+        name: "bets:preview",
+        args: { lobbyId: "lobby123", proposedIndex: 2, roundId: "round123" },
+      },
     ]);
     await pressKey("ArrowDown");
     expect(transport.calls).toHaveLength(1);
     await pressKey("ArrowUp");
     expect(transport.calls[1]).toStrictEqual({
       name: "bets:preview",
-      args: { lobbyId: "lobby123", proposedIndex: 0 },
+      args: { lobbyId: "lobby123", proposedIndex: 0, roundId: "round123" },
     });
   });
 
@@ -202,6 +225,7 @@ describe("BettingPanel", () => {
           lobbyId={keyboardLobbyId}
           me={player}
           players={[]}
+          roundId={roundId}
           revealedTracks={[]}
           track={mockTrack}
           turnPlayerId={null}
@@ -223,6 +247,7 @@ describe("BettingPanel", () => {
           lobbyId={keyboardLobbyId}
           me={player}
           players={[]}
+          roundId={roundId}
           revealedTracks={[]}
           track={mockTrack}
           turnPlayerId={null}
@@ -244,6 +269,7 @@ describe("BettingPanel", () => {
           lobbyId={keyboardLobbyId}
           me={player}
           players={[]}
+          roundId={roundId}
           revealedTracks={[]}
           track={null}
           turnPlayerId={null}
@@ -265,6 +291,7 @@ describe("BettingPanel", () => {
           lobbyId={keyboardLobbyId}
           me={player}
           players={[]}
+          roundId={roundId}
           revealedTracks={[]}
           track={mockTrack}
           turnPlayerId={null}
@@ -292,6 +319,7 @@ describe("BettingPanel", () => {
           lobbyId={keyboardLobbyId}
           me={player}
           players={[]}
+          roundId={roundId}
           revealedTracks={[]}
           track={mockTrack}
           turnPlayerId={null}
@@ -308,33 +336,6 @@ describe("BettingPanel", () => {
     expect(button).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("runs the keyboard navigation guard on arrow keys", () => {
-    const player = createMockPlayer({ coins: 5 });
-
-    render(
-      <NextIntlClientProvider locale="en" messages={messages}>
-        <BettingPanel
-          lobbyId={keyboardLobbyId}
-          me={player}
-          players={[]}
-          revealedTracks={[]}
-          track={mockTrack}
-          turnPlayerId={null}
-          turnPlayerTimeline={[]}
-        />
-      </NextIntlClientProvider>,
-    );
-
-    // No selection yet: the handler bails without changing the header.
-    fireEvent.keyDown(window, { key: "ArrowDown" });
-    // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("5 coins")).toBeInTheDocument();
-
-    fireEvent.keyDown(window, { key: "Escape" });
-    // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("5 coins")).toBeInTheDocument();
-  });
-
   it("previews a bet when an open slot is clicked", async () => {
     const player = createMockPlayer({ coins: 5 });
 
@@ -344,6 +345,7 @@ describe("BettingPanel", () => {
           lobbyId={keyboardLobbyId}
           me={player}
           players={[]}
+          roundId={roundId}
           revealedTracks={[]}
           track={mockTrack}
           turnPlayerId={null}

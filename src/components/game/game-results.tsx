@@ -3,6 +3,7 @@
 import { useSessionMutation, useSessionQuery } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
 import { Music, Play, Repeat, Trophy } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -148,12 +149,12 @@ function StandingRow({
 function StandingsList({
   meId,
   players,
+  winnerLeft,
 }: {
   meId: Id<"players"> | undefined;
   players: ResultsPlayer[];
+  winnerLeft: boolean;
 }): React.ReactNode {
-  const sortedPlayers = [...players].toSorted((a, b) => b.timelineSize - a.timelineSize);
-
   return (
     <Card>
       <CardHeader>
@@ -164,8 +165,13 @@ function StandingsList({
       </CardHeader>
       <CardContent>
         <div className="space-y-3">
-          {sortedPlayers.map((player, index) => (
-            <StandingRow index={index} key={player._id} meId={meId} player={player} />
+          {players.map((player, index) => (
+            <StandingRow
+              index={winnerLeft ? index + 1 : index}
+              key={player._id}
+              meId={meId}
+              player={player}
+            />
           ))}
         </div>
       </CardContent>
@@ -200,6 +206,7 @@ function SongHistoryRow({
 }
 
 export function GameResults({ lobbyId }: GameResultsProps): React.ReactNode {
+  const t = useTranslations("gameOver");
   const [isPlayingAgain, setIsPlayingAgain] = useState(false);
 
   const results = useQuery(api.games.getResults, lobbyId ? { lobbyId } : "skip");
@@ -224,7 +231,11 @@ export function GameResults({ lobbyId }: GameResultsProps): React.ReactNode {
 
   const { game, players, rounds } = results;
   const meId = me?._id;
-  const winner = [...players].toSorted((a, b) => b.timelineSize - a.timelineSize)[0];
+  const standings = players.toSorted((a, b) => b.timelineSize - a.timelineSize);
+  const winner = game.winnerPlayerId
+    ? standings.find((player) => player._id === game.winnerPlayerId)
+    : standings[0];
+  const winnerLeft = Boolean(game.winnerPlayerId && !winner);
   const songHistory = rounds
     .filter((round) => round.track)
     .toSorted((a, b) => a.roundNumber - b.roundNumber);
@@ -236,14 +247,16 @@ export function GameResults({ lobbyId }: GameResultsProps): React.ReactNode {
           <Trophy className="h-10 w-10 text-warning dark:text-warning" />
         </div>
         <div>
-          <h1 className="font-bold text-3xl">Game Over!</h1>
-          <p className="mt-2 text-muted-foreground">Congratulations to the winner</p>
+          <h1 className="font-bold text-3xl">{t("title")}</h1>
+          <p className="mt-2 text-muted-foreground">
+            {winnerLeft ? t("winnerLeft") : t("congratulations")}
+          </p>
         </div>
       </div>
 
       {winner && <WinnerCard meId={meId} winner={winner} />}
 
-      <StandingsList meId={meId} players={players} />
+      <StandingsList meId={meId} players={standings} winnerLeft={winnerLeft} />
 
       <Card>
         <CardHeader>
@@ -274,19 +287,21 @@ export function GameResults({ lobbyId }: GameResultsProps): React.ReactNode {
           <p>Game lasted {game.endedAt ? formatDuration(game.startedAt, game.endedAt) : "N/A"}</p>
           <p>{game.currentRoundNumber} rounds played</p>
         </div>
-        <Button disabled={isPlayingAgain} onClick={handlePlayAgain} size="lg">
-          {isPlayingAgain ? (
-            <>
-              <Repeat className="mr-2 h-4 w-4 animate-spin" />
-              Starting new game...
-            </>
-          ) : (
-            <>
-              <Play className="mr-2 h-4 w-4" />
-              Play Again
-            </>
-          )}
-        </Button>
+        {me?.isHost && (
+          <Button disabled={isPlayingAgain} onClick={handlePlayAgain} size="lg">
+            {isPlayingAgain ? (
+              <>
+                <Repeat className="mr-2 h-4 w-4 animate-spin" />
+                Starting new game...
+              </>
+            ) : (
+              <>
+                <Play className="mr-2 h-4 w-4" />
+                Play Again
+              </>
+            )}
+          </Button>
+        )}
       </div>
     </div>
   );

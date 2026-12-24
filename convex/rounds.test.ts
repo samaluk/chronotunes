@@ -520,7 +520,7 @@ test("setPlacementPreview updates existing preview", async () => {
   await t.mutation(api.rounds.setPlacementPreview, {
     // oxlint-disable-next-line typescript/no-non-null-assertion
     lobbyId: lobby!._id,
-    proposedIndex: 2,
+    proposedIndex: 0,
     // oxlint-disable-next-line typescript/no-non-null-assertion
     sessionId: turnPlayerSessionId!,
   });
@@ -531,7 +531,7 @@ test("setPlacementPreview updates existing preview", async () => {
     sessionId: asSessionId("host-session-upd"),
   });
 
-  expect(updatedRound?.placementPreview?.proposedIndex).toBe(2);
+  expect(updatedRound?.placementPreview?.proposedIndex).toBe(0);
 });
 
 test("submitPlacement allows turn player to finalize placement", async () => {

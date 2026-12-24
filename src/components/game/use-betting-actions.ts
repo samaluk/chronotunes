@@ -51,6 +51,7 @@ export interface UseBettingActionsArgs {
   onPreviewStarted: (index: number) => void;
   /** Currently highlighted slot (optimistic or echoed), used for arrow moves. */
   rawSelection: number | null;
+  roundId: Id<"rounds">;
   slotBets: Map<number, SlotBetInfo[]>;
   slotCount: number;
   t: ReturnType<typeof useTranslations>;
@@ -90,6 +91,7 @@ export function useBettingActions({
   onSelectionCleared,
   onPreviewStarted,
   rawSelection,
+  roundId,
   slotBets,
   slotCount,
   t,
@@ -111,7 +113,7 @@ export function useBettingActions({
   const handleResolveRound = async (): Promise<void> => {
     await runTrackedMutation({
       errorLabel: "Failed to resolve round:",
-      mutation: () => resolveRound({ lobbyId }),
+      mutation: () => resolveRound({ lobbyId, roundId }),
       setLoading: setIsResolving,
     });
   };
@@ -138,7 +140,7 @@ export function useBettingActions({
 
     const succeeded = await runWithLoading(
       setIsPreviewing,
-      () => previewBet({ lobbyId, proposedIndex: index }),
+      () => previewBet({ lobbyId, proposedIndex: index, roundId }),
       (error: unknown) => {
         console.error(t("failedToPreview"), error);
       },
@@ -178,6 +180,7 @@ export function useBettingActions({
       action.setActive(false);
     };
 
+  const selection = { expectedIndex: rawSelection ?? myBet?.proposedIndex, lobbyId, roundId };
   const handleConfirm = makeBetAction({
     errorMessage: t("failedToLockIn"),
     guard: (): boolean => {
@@ -186,7 +189,7 @@ export function useBettingActions({
       }
       return !hasLockedBet && !hasDeclinedBet;
     },
-    mutation: () => lockInBet({ lobbyId }),
+    mutation: () => lockInBet(selection),
     setActive: setIsLockingIn,
   });
 
@@ -198,14 +201,14 @@ export function useBettingActions({
       }
       return !myBet.lockedIn && !myBet.declinedToBet;
     },
-    mutation: () => cancelBet({ lobbyId }),
+    mutation: () => cancelBet(selection),
     setActive: setIsCancelling,
   });
 
   const handleDecline = makeBetAction({
     errorMessage: t("failedToDecline"),
     guard: (): boolean => Boolean(lobbyId && canDecline),
-    mutation: () => declineBet({ lobbyId }),
+    mutation: () => declineBet({ expectedIndex: rawSelection, lobbyId, roundId }),
     setActive: setIsDeclining,
   });
 

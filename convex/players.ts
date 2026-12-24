@@ -1,7 +1,14 @@
 import { v } from "convex/values";
 
+import type { Doc } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import { queryWithSession } from "./lib/sessions";
+import { withWholeYear } from "./lib/track_validation";
+
+const withTimelineYears = (player: Doc<"players">): Doc<"players"> => ({
+  ...player,
+  timeline: player.timeline.map(withWholeYear),
+});
 
 export const list = query({
   args: { lobbyId: v.id("lobbies") },
@@ -13,7 +20,7 @@ export const list = query({
       .filter((q) => q.eq(q.field("lobbyId"), lobbyId))
       .collect();
 
-    return players;
+    return players.map(withTimelineYears);
   },
 });
 
@@ -28,6 +35,6 @@ export const getMe = queryWithSession({
       .withIndex("by_lobby_and_session", (q) => q.eq("lobbyId", lobbyId).eq("sessionId", sessionId))
       .unique();
 
-    return player;
+    return player && withTimelineYears(player);
   },
 });

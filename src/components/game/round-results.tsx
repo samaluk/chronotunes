@@ -392,7 +392,7 @@ function useResolvedRound() {
   const handleNextRound = async (): Promise<void> => {
     await runTrackedMutation({
       errorLabel: "Failed to advance to next round:",
-      mutation: () => resolveAndNext({ lobbyId }),
+      mutation: () => resolveAndNext({ lobbyId, roundId: currentRound?._id }),
       setLoading: setIsResolving,
     });
   };

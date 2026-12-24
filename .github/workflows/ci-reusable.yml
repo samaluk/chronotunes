@@ -50,6 +50,37 @@ jobs:
       - name: Build
         run: pnpm exec vp run build
 
+  engine:
+    name: Rules engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # mise verifies the toolchain's attestations through the GitHub API.
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-toolchain
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install: false
+
+      - name: Cache engine toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/chronotunes/engine-toolchain
+          key: ${{ runner.os }}-engine-${{ hashFiles('engine/toolchain/mise.lock') }}
+
+      - name: Check the rules
+        run: pnpm exec vp run engine:test
+
+      - name: Test the app on a fresh build
+        run: |
+          pnpm exec vp run engine:build
+          pnpm exec vp test run --project convex --project scripts
+
   e2e:
     name: Instant navigation and offline recovery
     runs-on: ubuntu-latest

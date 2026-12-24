@@ -38,30 +38,13 @@ export async function getGameContext(
   return { game, lobby, round };
 }
 
-export async function getPlayerBySession(
-  ctx: QueryCtx | MutationCtx,
-  lobbyId: Id<"lobbies">,
-  sessionId: string,
-): Promise<Doc<"players">> {
-  const player = await ctx.db
-    .query("players")
-    .withIndex("by_lobby_and_session", (q) => q.eq("lobbyId", lobbyId).eq("sessionId", sessionId))
-    .unique();
-
-  if (!player) {
-    throw new ConvexError("Player not found in this lobby");
-  }
-
-  return player;
-}
-
 export async function getLobbyPlayers(
   ctx: QueryCtx | MutationCtx,
   lobbyId: Id<"lobbies">,
 ): Promise<Doc<"players">[]> {
   return await ctx.db
     .query("players")
-    .filter((q) => q.eq(q.field("lobbyId"), lobbyId))
+    .withIndex("by_lobby", (q) => q.eq("lobbyId", lobbyId))
     .collect();
 }
 

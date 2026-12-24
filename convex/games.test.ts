@@ -1,11 +1,12 @@
 import { convexTest, type TestConvex } from "convex-test";
-import { expect, test } from "vite-plus/test";
+import { assert, expect, test } from "vite-plus/test";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { asSessionId } from "./lib/sessions";
 import schema from "./schema";
 import { modules } from "./test.setup";
+import { factories } from "./test/factories";
 
 async function seedTestTracks(t: ReturnType<typeof convexTest>) {
   await t.run(async (ctx) => {
@@ -882,4 +883,235 @@ test("start ignores settings changes and uses final lobby startingCoins", async 
   for (const player of players) {
     expect(player.coins).toBe(4);
   }
+});
+
+/** A game in its betting phase, where the host is on turn and guessed wrong on purpose. */
+async function setupWrongPlacement(options: { guests?: number; targetTimelineSize?: number } = {}) {
+  const t = convexTest(schema, modules);
+  const years = [1980, 1990, 2000, 1970, 2010, 1985, 2005];
+  const tracks = await Promise.all(years.map((year) => factories.tracks.createWithYear(t, year)));
+  const entry = (index: number) => {
+    const track = tracks[index];
+    assert(track);
+    return {
+      earnedAtRoundNumber: 0,
+      earnedBy: "placement" as const,
+      trackId: track.id,
+      year: track.record.year,
+    };
+  };
+  const guests = options.guests ?? 1;
+  const lobby = await factories.lobbies.createWithGame(t, "host", guests, {
+    playerOverrides: Array.from({ length: guests }, () => ({ timeline: [entry(3), entry(4)] })),
+    settings: { targetTimelineSize: options.targetTimelineSize ?? 10 },
+  });
+  const [hostId] = lobby.playerIds;
+  assert(hostId);
+  await t.run(async (ctx) => {
+    await ctx.db.patch(hostId, { timeline: [entry(1), entry(2)], timelineSize: 2 });
+    await ctx.db.patch(lobby.roundId, {
+      phase: "betting",
+      placement: { proposedIndex: 2, submittedAt: 0 },
+      trackId: entry(0).trackId,
+    });
+  });
+  const host = { lobbyId: lobby.id, sessionId: asSessionId("host") };
+  const guest = (index: number) => ({
+    lobbyId: lobby.id,
+    sessionId: asSessionId(`player-${index}-session`),
+  });
+  return { guest, host, lobby, t };
+}
+
+test("a won bet joins the bettor's timeline in order and can win the game", async () => {
+  const { guest, host, lobby, t } = await setupWrongPlacement({ targetTimelineSize: 3 });
+  const winnerId = lobby.playerIds[1];
+  assert(winnerId);
+
+  await t.mutation(api.bets.preview, { ...guest(1), proposedIndex: 0 });
+  await t.mutation(api.bets.lockIn, guest(1));
+  // The old rules left both flags set when someone declined, changed their mind and locked a bet.
+  await t.run(async (ctx) => {
+    const bet = await ctx.db.query("roundBets").unique();
+    assert(bet);
+    await ctx.db.patch(bet._id, { declinedToBet: true });
+  });
+  await t.mutation(api.games.resolveRound, host);
+  expect(await t.run(async (ctx) => ctx.db.query("roundBets").unique())).toMatchObject({
+    declinedToBet: false,
+    lockedIn: true,
+    status: "won",
+  });
+
+  const winner = await t.run(async (ctx) => ctx.db.get(winnerId));
+  expect(winner).toMatchObject({ coins: 2, timelineSize: 3 });
+  expect(winner?.timeline.map(({ year }) => year)).toStrictEqual([1970, 1980, 2010]);
+  // Everyone sees the round's result before the game ends.
+  expect(await t.query(api.games.getCurrent, { lobbyId: lobby.id })).toMatchObject({
+    status: "active",
+  });
+
+  expect(await t.mutation(api.games.resolveAndNext, host)).toStrictEqual({
+    gameEnded: true,
+    nextRoundId: null,
+    nextTurnPlayerId: null,
+    noTracksAvailable: false,
+    winnerPlayerId: winnerId,
+  });
+  expect(await t.query(api.games.getResults, { lobbyId: lobby.id })).toMatchObject({
+    game: { status: "finished", winnerPlayerId: winnerId },
+  });
+  expect(await t.run(async (ctx) => ctx.db.get(lobby.id))).toMatchObject({ status: "finished" });
+  await expect(t.mutation(api.games.skipTurn, host)).rejects.toThrow("Game is not active");
+});
+
+test("a departing bettor releases the slot and is skipped in turn order", async () => {
+  const { guest, host, lobby, t } = await setupWrongPlacement({ guests: 2 });
+  await t.mutation(api.bets.preview, { ...guest(1), proposedIndex: 0 });
+  await t.mutation(api.bets.lockIn, guest(1));
+  await t.mutation(api.lobbies.leave, { code: lobby.record.code, sessionId: guest(1).sessionId });
+  await t.mutation(api.bets.preview, { ...guest(2), proposedIndex: 0 });
+  await t.mutation(api.bets.lockIn, guest(2));
+  expect(await t.mutation(api.games.resolveRound, host)).toMatchObject({
+    awardedPlayerIds: [lobby.playerIds[2]],
+  });
+  expect(await t.mutation(api.games.resolveAndNext, host)).toMatchObject({
+    nextTurnPlayerId: lobby.playerIds[2],
+  });
+  expect(await t.mutation(api.games.skipTurn, host)).toMatchObject({
+    nextTurnPlayerId: lobby.playerIds[0],
+  });
+});
+
+test("moves made for an earlier round are rejected", async () => {
+  const { guest, host, lobby, t } = await setupWrongPlacement();
+  const { roundId } = lobby;
+  await t.mutation(api.rounds.declineBet, { ...guest(1), expectedIndex: null, roundId });
+  await expect(t.mutation(api.bets.cancel, guest(1))).rejects.toThrow("No bet to cancel");
+  await t.mutation(api.games.resolveRound, { ...host, roundId });
+  await t.mutation(api.games.resolveAndNext, { ...host, roundId });
+  const { nextRoundId, ...skipped } = await t.mutation(api.games.skipTurn, host);
+  assert(nextRoundId);
+  expect(skipped).toMatchObject({ gameEnded: false, nextTurnPlayerId: lobby.playerIds[0] });
+
+  const stale = "This round is already over";
+  await expect(t.mutation(api.games.skipTurn, { ...host, roundId })).rejects.toThrow(stale);
+  const placement = { ...host, proposedIndex: 0 };
+  await expect(
+    t.mutation(api.rounds.setPlacementPreview, { ...placement, roundId }),
+  ).rejects.toThrow(stale);
+  await t.mutation(api.rounds.setPlacementPreview, { ...placement, roundId: nextRoundId });
+});
+
+test("confirming an old selection cannot submit a different placement or charge for another bet", async () => {
+  const { guest, host, lobby, t } = await setupWrongPlacement();
+  const { roundId } = lobby;
+  await t.run(async (ctx) => ctx.db.patch(roundId, { phase: "placing", placement: undefined }));
+  const initial = { ...host, initializeOnly: true, proposedIndex: 0, roundId };
+  await t.mutation(api.rounds.setPlacementPreview, initial);
+  await t.mutation(api.rounds.setPlacementPreview, { ...host, proposedIndex: 2, roundId });
+  // A second tab initialized before seeing the first tab's selection.
+  await t.mutation(api.rounds.setPlacementPreview, initial);
+  const stale = "Your selection has changed";
+  await expect(
+    t.mutation(api.rounds.submitPlacement, { ...host, expectedIndex: 0, roundId }),
+  ).rejects.toThrow(stale);
+  await t.mutation(api.rounds.submitPlacement, { ...host, expectedIndex: 2, roundId });
+
+  await t.mutation(api.bets.preview, { ...guest(1), proposedIndex: 0, roundId });
+  await expect(
+    t.mutation(api.bets.lockIn, { ...guest(1), expectedIndex: 1, roundId }),
+  ).rejects.toThrow(stale);
+  await expect(
+    t.mutation(api.bets.cancel, { ...guest(1), expectedIndex: 1, roundId }),
+  ).rejects.toThrow(stale);
+  for (const expectedIndex of [null, 1]) {
+    await expect(
+      t.mutation(api.rounds.declineBet, { ...guest(1), expectedIndex, roundId }),
+    ).rejects.toThrow(stale);
+  }
+  await t.mutation(api.bets.lockIn, { ...guest(1), expectedIndex: 0, roundId });
+  const guestId = lobby.playerIds[1];
+  assert(guestId);
+  expect(await t.run(async (ctx) => ctx.db.get(guestId))).toMatchObject({ coins: 2 });
+});
+
+test("a slot takes one locked bet, and a player can bet after declining", async () => {
+  const { guest, host, t } = await setupWrongPlacement({ guests: 2 });
+  await t.mutation(api.bets.preview, { ...guest(1), proposedIndex: 0 });
+  await t.mutation(api.bets.preview, { ...guest(2), proposedIndex: 0 });
+  await t.mutation(api.bets.lockIn, guest(1));
+  await expect(t.mutation(api.bets.lockIn, guest(2))).rejects.toThrow(
+    "That placement slot is already taken",
+  );
+
+  await t.mutation(api.rounds.declineBet, guest(2));
+  await expect(t.mutation(api.bets.lockIn, guest(2))).rejects.toThrow("No bet to lock in");
+  await t.mutation(api.bets.preview, { ...guest(2), proposedIndex: 1 });
+  await expect(t.mutation(api.games.resolveRound, host)).rejects.toThrow(
+    "Not all players have placed bets or declined",
+  );
+  await t.mutation(api.bets.lockIn, guest(2));
+
+  await t.mutation(api.games.resolveRound, host);
+  const bets = await t.query(api.bets.listForRound, { lobbyId: host.lobbyId });
+  expect(bets.map(({ status }) => status)).toStrictEqual(["won", "lost"]);
+});
+
+test("a game stored by the old rules carries on", async () => {
+  const { guest, host, lobby, t } = await setupWrongPlacement();
+  const [hostId, guestId] = lobby.playerIds;
+  assert(hostId);
+  await t.run(async (ctx) => {
+    const player = await ctx.db.get(hostId);
+    assert(player);
+    // Cards could be stored out of order, and settings and slots did not have to be whole numbers.
+    const round = await ctx.db.get(lobby.roundId);
+    assert(round);
+    await ctx.db.patch(round.trackId, { year: 1980.5 });
+    await ctx.db.patch(hostId, { coins: 2.5, timeline: [...player.timeline].reverse() });
+    await ctx.db.patch(lobby.roundId, { placement: { proposedIndex: 0, submittedAt: 0 } });
+    await ctx.db.patch(lobby.id, {
+      settings: { ...lobby.record.settings, targetTimelineSize: 2.5 },
+    });
+    await ctx.db.patch(lobby.gameId, { status: "paused" });
+    assert(guestId);
+    await ctx.db.insert("roundBets", {
+      lockedIn: false,
+      placedAt: 0,
+      playerId: guestId,
+      proposedIndex: 0.5,
+      roundId: lobby.roundId,
+      status: "pending",
+    });
+  });
+
+  await expect(t.mutation(api.bets.preview, { ...guest(1), proposedIndex: 0.5 })).rejects.toThrow(
+    "Proposed index must be a whole number",
+  );
+  await expect(t.mutation(api.bets.lockIn, guest(1))).rejects.toThrow(
+    "Proposed index is out of range",
+  );
+  await t.mutation(api.rounds.declineBet, { ...guest(1), expectedIndex: 0.5 });
+  await expect(t.mutation(api.games.resolveRound, host)).rejects.toThrow("Game is not active");
+  await t.run(async (ctx) => {
+    await ctx.db.patch(lobby.gameId, { status: "active" });
+    const bet = await ctx.db.query("roundBets").unique();
+    assert(bet);
+    await ctx.db.patch(bet._id, { lockedIn: true, proposedIndex: 0.5 });
+  });
+  expect(await t.mutation(api.games.resolveRound, host)).toMatchObject({
+    turnPlayerWasCorrect: true,
+  });
+  expect(await t.run(async (ctx) => ctx.db.query("roundBets").unique())).toMatchObject({
+    proposedIndex: 0.5,
+    status: "lost",
+    declinedToBet: false,
+  });
+  expect(await t.query(api.rounds.getCurrent, host)).toMatchObject({ track: { year: 1980 } });
+  const player = await t.run(async (ctx) => ctx.db.get(hostId));
+  expect(player?.timeline.map(({ year }) => year)).toStrictEqual([1980, 1990, 2000]);
+  expect(await t.mutation(api.games.resolveAndNext, host)).toMatchObject({
+    winnerPlayerId: hostId,
+  });
 });

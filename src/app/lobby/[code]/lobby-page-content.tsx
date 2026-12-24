@@ -66,7 +66,7 @@ export function LobbyPageContent({ code }: LobbyPageContentProps): ReactNode {
 
       <LobbyRoom
         code={code}
-        isInGame={lobby.status === "in_game"}
+        isInGame={lobby.status !== "lobby"}
         isHost={me?.isHost ?? false}
         lobbyId={lobby._id}
         playerCount={players.length}

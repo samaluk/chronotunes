@@ -4,6 +4,8 @@
 
 - Mutations and queries live in `convex/*.ts`.
 - Pure logic lives in `convex/lib/*.ts`.
+- Game rules live in `engine/rules`. Mutations check the session, then call `convex/lib/game_moves.ts`.
+  Never decide in TypeScript whether a move is legal or who scores. Time and randomness stay in Convex.
 - Use `convex-helpers` sessionWrapper for auth.
 
 ```typescript

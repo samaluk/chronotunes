@@ -1,0 +1,37 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Request {
+    @std.Json(rename_all: "camelCase") position: Position,
+    command: Command,
+    expected_round_id: Option<str>,
+}
+
+@derive(std.Json)
+priv enum Response {
+    @std.Json(rename_all: "camelCase") Accepted { position: Position },
+    Rejected { reason: Rejection },
+    Malformed { offset: u64, expected: str },
+}
+
+priv fn answer(request: [u8]) -> Response fails { std.json.Bad } {
+    let asked = std.json.decode_bytes<Request>(request)?
+    match move (try execute(asked.position, asked.command, asked.expected_round_id)) {
+        .Ok(position) => .Accepted { position }
+        .Err(reason) => .Rejected { reason }
+    }
+}
+
+/// Answers a JSON request. A result longer than `response` was not written: retry with that much room.
+@export("chronotunes_engine")
+pub fn engine(request: [u8], mut response: [u8]) -> u64 {
+    let reply = try { answer(request)? } catch {
+        std.json.Bad { at, expected, .. } => Response.Malformed { offset: at, expected },
+    }
+    let text = std.json.encode<Response>(reply)
+    let bytes: [u8] = text
+    if bytes.len() <= response.len() { let _ = std.slice.copy_bytes(mut response, bytes) }
+    bytes.len()
+}
+
+pub fn root() -> u64 { 0 }

@@ -216,6 +216,7 @@
   },
   "gameOver": {
     "title": "¡Juego terminado!",
+    "winnerLeft": "La persona que ganó salió de la sala.",
     "congratulations": "Felicidades al ganador",
     "winner": "Ganador",
     "finalStandings": "Clasificación final",
