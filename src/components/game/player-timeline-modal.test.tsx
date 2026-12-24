@@ -27,7 +27,7 @@ vi.mock(import("convex-helpers/react/sessions"), () => ({
 
 // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
 vi.mock(import("usehooks-ts"), () => ({
-  useIsMounted: () => () => true,
+  useIsClient: () => true,
 }));
 
 /* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion */

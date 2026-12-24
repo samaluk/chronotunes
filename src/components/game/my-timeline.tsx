@@ -2,7 +2,7 @@
 
 import { useQuery } from "convex/react";
 import { Music } from "lucide-react";
-import { useIsMounted } from "usehooks-ts";
+import { useIsClient } from "usehooks-ts";
 
 import { api } from "@/convex/_generated/api";
 import { buildTrackMap, sortTimelineByYear } from "@/lib/timeline";
@@ -32,17 +32,14 @@ export function MyTimeline(): React.ReactNode {
   const { state } = useGame();
   const { me: player } = state;
 
-  const isMounted = useIsMounted();
+  const mounted = useIsClient();
 
   const trackIds = player?.timeline.map((entry) => entry.trackId) ?? [];
-  const tracks = useQuery(
-    api.tracks.get,
-    isMounted() && trackIds.length > 0 ? { trackIds } : "skip",
-  );
+  const tracks = useQuery(api.tracks.get, mounted && trackIds.length > 0 ? { trackIds } : "skip");
 
   const trackMap = buildTrackMap(tracks);
 
-  if (!isMounted()) {
+  if (!mounted) {
     return (
       <div className="w-full space-y-3">
         <div className="h-6 w-32 animate-pulse rounded bg-muted" />

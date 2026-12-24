@@ -55,7 +55,7 @@ vi.mock(import("convex/react"), () => ({
 
 // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
 vi.mock(import("usehooks-ts"), () => ({
-  useIsMounted: () => () => true,
+  useIsClient: () => true,
 }));
 
 // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.

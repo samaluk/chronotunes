@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react";
 import { Music } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useIsMounted } from "usehooks-ts";
+import { useIsClient } from "usehooks-ts";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/convex/_generated/api";
@@ -24,13 +24,10 @@ export function PlayerTimelineModal({
   onOpenChange,
 }: PlayerTimelineModalProps): React.ReactNode {
   const t = useTranslations("playerTimeline");
-  const isMounted = useIsMounted();
+  const mounted = useIsClient();
 
   const trackIds = player.timeline.map((entry) => entry.trackId);
-  const tracks = useQuery(
-    api.tracks.get,
-    isMounted() && trackIds.length > 0 ? { trackIds } : "skip",
-  );
+  const tracks = useQuery(api.tracks.get, mounted && trackIds.length > 0 ? { trackIds } : "skip");
 
   const trackMap = buildTrackMap(tracks);
   const sortedTimeline = sortTimelineByYear(player.timeline);
