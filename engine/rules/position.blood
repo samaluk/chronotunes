@@ -1,0 +1,142 @@
+namespace chronotunes
+
+@derive(std.Json, Copy, Eq, Hash, Show)
+pub enum GameStatus {
+    @std.Json(rename_all: "snake_case") Active,
+    Paused,
+    Finished,
+}
+
+@derive(std.Json, Copy, Eq, Hash, Show)
+pub enum Phase {
+    @std.Json(rename_all: "snake_case") Placing,
+    Betting,
+    Resolved,
+}
+
+@derive(std.Json, Copy, Eq, Hash, Show)
+pub enum BetStatus {
+    @std.Json(rename_all: "snake_case") Pending,
+    Won,
+    Lost,
+}
+
+@derive(std.Json, Copy, Eq, Hash, Show)
+pub enum EarnedBy {
+    @std.Json(rename_all: "snake_case") Placement,
+    Bet,
+    Initial,
+}
+
+/// A track a player has won, on their timeline.
+@derive(std.Json, Eq, Hash, Show)
+pub struct Card {
+    @std.Json(rename_all: "camelCase") pub track_id: str,
+    pub year: i64,
+    pub earned_at_round_number: i64,
+    pub earned_by: EarnedBy,
+}
+
+@derive(std.Json, Eq, Hash, Show)
+pub struct Player {
+    @std.Json(rename_all: "camelCase") pub player_id: str,
+    pub coins: i64,
+    pub timeline: Vec<Card>,
+}
+
+/// The year is missing when the catalog no longer has the track.
+@derive(std.Json, Eq, Hash, Show)
+pub struct Track {
+    @std.Json(rename_all: "camelCase") pub track_id: str,
+    pub year: Option<i64>,
+}
+
+/// A slot chosen in the turn player's timeline, or a refusal to bet. New bets have no id yet.
+@derive(std.Json, Eq, Hash, Show)
+pub struct Bet {
+    @std.Json(rename_all: "camelCase") pub bet_id: Option<str>,
+    pub player_id: str,
+    pub proposed_index: i64,
+    pub locked_in: bool,
+    pub declined_to_bet: bool,
+    pub status: BetStatus,
+}
+
+@derive(std.Json, Eq, Hash, Show)
+pub struct CoinDelta {
+    @std.Json(rename_all: "camelCase") pub player_id: str,
+    pub delta: i64,
+}
+
+@derive(std.Json, Eq, Hash, Show)
+pub struct Resolution {
+    @std.Json(rename_all: "camelCase") pub awarded_player_ids: Vec<str>,
+    pub coin_deltas: Vec<CoinDelta>,
+    pub turn_player_was_correct: bool,
+    pub valid_index_max: i64,
+    pub valid_index_min: i64,
+}
+
+/// A round that was just opened has no id yet.
+@derive(std.Json, Eq, Hash, Show)
+pub struct Round {
+    @std.Json(rename_all: "camelCase") pub round_id: Option<str>,
+    pub round_number: i64,
+    pub phase: Phase,
+    pub turn_player_id: str,
+    pub track: Track,
+    pub placement_preview: Option<i64>,
+    pub placement: Option<i64>,
+    pub resolution: Option<Resolution>,
+    pub bets: Vec<Bet>,
+}
+
+@derive(std.Json, Eq, Hash, Show)
+pub struct Game {
+    @std.Json(rename_all: "camelCase") pub status: GameStatus,
+    pub turn_order: Vec<str>,
+    pub turn_player_id: Option<str>,
+    pub current_round_number: i64,
+    pub winner_player_id: Option<str>,
+}
+
+/// Everything the rules look at. Players are in the order they joined the lobby.
+@derive(std.Json, Eq, Hash, Show)
+pub struct Position {
+    @std.Json(rename_all: "camelCase") pub target_timeline_size: i64,
+    pub game: Option<Game>,
+    pub players: Vec<Player>,
+    pub round: Option<Round>,
+}
+
+@derive(std.Json, Copy, Eq, Hash, Show)
+pub enum Rejection {
+    @std.Json(rename_all: "camelCase") GameNotActive,
+    GameAlreadyStarted,
+    NotEnoughPlayers,
+    NotEnoughTracks,
+    InvalidDeal,
+    RoundMissing,
+    StalePreview,
+    StaleRound,
+    WrongPhase,
+    PlayerMissing,
+    NotTurnPlayer,
+    IsTurnPlayer,
+    TurnPlayerMissing,
+    TrackMissing,
+    PreviewMissing,
+    AlreadyPlaced,
+    IndexNegative,
+    IndexOutOfRange,
+    SlotIsPlacement,
+    SlotTaken,
+    NotEnoughCoins,
+    BetMissing,
+    BetLocked,
+    BetsMissing,
+}
+
+pub fn Position.player_index(at: Position, player_id: str) -> Option<u64> {
+    at.players.find_index({ player => player.player_id == player_id })
+}

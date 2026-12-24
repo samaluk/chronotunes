@@ -1562,7 +1562,7 @@ test("listForRound returns all bets when showLiveBets is true", async () => {
   expect(bets[0].playerDisplayName).toBeDefined();
 });
 
-test("listForRound returns only locked bets when showLiveBets is false", async () => {
+test("listForRound includes previews and declines during betting even when showLiveBets is false", async () => {
   const t = convexTest(schema, modules);
 
   await seedTestData(t);
@@ -1659,9 +1659,10 @@ test("listForRound returns only locked bets when showLiveBets is false", async (
   expect(betsBeforeLock).toHaveLength(nonTurnSessions.length);
   expect(betsBeforeLock?.every((bet) => bet.lockedIn === false)).toBe(true);
 
+  // Only one slot is open, so the first player locks it and the others sit out.
   await Promise.all(
-    nonTurnSessions.map((sessionId) =>
-      t.mutation(api.bets.lockIn, {
+    nonTurnSessions.map((sessionId, index) =>
+      t.mutation(index === 0 ? api.bets.lockIn : api.rounds.declineBet, {
         // oxlint-disable-next-line typescript/no-non-null-assertion
         lobbyId: lobby!._id,
         sessionId,
@@ -1675,7 +1676,8 @@ test("listForRound returns only locked bets when showLiveBets is false", async (
   });
 
   expect(betsAfterLock).toHaveLength(nonTurnSessions.length);
-  expect(betsAfterLock?.every((bet) => bet.lockedIn === true)).toBe(true);
+  expect(betsAfterLock.filter((bet) => bet.lockedIn)).toHaveLength(1);
+  expect(betsAfterLock.every((bet) => bet.lockedIn || bet.declinedToBet)).toBe(true);
   expect(betsAfterLock?.every((bet) => bet.playerDisplayName)).toBe(true);
 });
 

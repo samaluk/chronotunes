@@ -30,7 +30,7 @@ Tests live alongside source files:
 
 ```text
 convex/lobbies.ts         -> convex/lobbies.test.ts
-convex/lib/gameLogic.ts   -> convex/lib/gameLogic.test.ts
+engine/rules/*.blood      -> engine/rules/rules_tests.blood
 components/game/Timer.tsx -> components/game/Timer.test.tsx
 ```
 

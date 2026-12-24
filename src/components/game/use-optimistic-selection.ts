@@ -9,7 +9,7 @@ export function useOptimisticSelection(serverSelection: number | null): {
 } {
   const [optimisticIndex, setOptimisticIndex] = useState<number | null>(null);
   const [lastServerSelection, setLastServerSelection] = useState(serverSelection);
-  if (serverSelection !== lastServerSelection) {
+  if (!Object.is(serverSelection, lastServerSelection)) {
     setLastServerSelection(serverSelection);
     setOptimisticIndex(null);
   }

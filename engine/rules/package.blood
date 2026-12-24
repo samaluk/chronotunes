@@ -1,0 +1,8 @@
+/// `chronotunes`: the deterministic game rules, built to `convex/lib/engine_wasm.ts`.
+Package {
+    name: "chronotunes"
+    entry: "chronotunes.root"
+    caps: []
+    test_deps: [Dep { name: "verify", source: .Blood }]
+    ffi: Ffi { symbols: ["chronotunes_*"] }
+}

@@ -21,6 +21,8 @@
     "convex:seed": "node scripts/seed-local.ts",
     "convex:dashboard": "convex dashboard",
     "import:spotify": "node --experimental-strip-types scripts/import-spotify.ts",
+    "engine:build": "bash scripts/engine.sh build",
+    "engine:test": "bash scripts/engine.sh test",
     "friction:check": "pnpm dlx --yes frog@1.0.15 list",
     "fallow": "fallow",
     "fallow:staged": "fallow audit --base HEAD --gate all --quiet",

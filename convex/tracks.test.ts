@@ -143,6 +143,11 @@ test("importTracks validates required artist", async () => {
 test("importTracks validates year range", async () => {
   const t = convexTest(schema, modules);
 
+  await expect(
+    t.mutation(api.tracks.importTracks, {
+      tracks: [{ artist: "Artist", title: "Song", year: 1990.5 }],
+    }),
+  ).rejects.toThrow("Track year");
   const tracksTooEarly = [{ artist: "Artist", title: "Song", year: 1800 }];
   const tracksTooLate = [{ artist: "Artist", title: "Song", year: 2050 }];
 

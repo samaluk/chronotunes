@@ -19,6 +19,21 @@ stop the local stack with `pitchfork stop --group dev`, then run `vp run convex:
 To switch from Convex Cloud to a local deployment, run `vp exec convex deployment select local`
 before starting the daemons.
 
+## Rules engine
+
+The game rules are written in [Blood](https://github.com/anomalyco/blood) and compiled to a
+committed WebAssembly module, so installing, testing and deploying the app need no Blood toolchain.
+Both commands need [mise](https://mise.jdx.dev). They install the toolchain pinned in
+`engine/toolchain/mise.lock` into `~/.cache/chronotunes`, apart from your other tools.
+
+```bash
+vp run engine:test          # Check the rules and explore every line of play in small games
+vp run engine:build         # Rebuild convex/lib/engine_wasm.ts after changing engine/rules
+```
+
+A test fails when the committed module is older than its sources. macOS and Linux builds differ by a
+few bytes, so CI rebuilds the module and reruns the Convex tests instead of comparing files.
+
 ## Linting and formatting
 
 ```bash

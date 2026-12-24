@@ -21,9 +21,15 @@ src/
     session.ts            # Client sessionId (localStorage)
     hooks/                # Custom React hooks
 
+engine/
+  rules/                  # Game rules in Blood: the only implementation
+  toolchain/              # Pinned Blood and WebAssembly toolchain
+
 convex/
   schema.ts               # Database schema
-  lib/                    # Pure logic (sessionWrapper, gameLogic)
+  lib/                    # Shared helpers (sessionWrapper, track selection)
+    rules_engine.ts       # Calls the compiled rules: position + command -> next position or rejection
+    game_moves.ts         # Loads a position, runs a command, saves what changed
   lobbies.ts              # Lobby mutations/queries
   players.ts              # Player mutations/queries
   games.ts                # Game mutations/queries

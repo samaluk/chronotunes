@@ -21,42 +21,7 @@ export interface TimelinePlacerProps {
   lobbyId: Id<"lobbies">;
   player: Doc<"players">;
   revealedTracks: RevealedTrack[];
-}
-
-/** Owns selection state that defers to server-echoed previews when they change. */
-function usePlacementSelection(existingPreviewIndex: number | null): {
-  moveSelection: (direction: "up" | "down", maxPosition: number) => void;
-  selectIndex: (index: number) => void;
-  selectedIndex: number;
-} {
-  const [selectedIndex, setSelectedIndex] = useState<number>(existingPreviewIndex ?? 0);
-  const [previousPreviewIndex, setPreviousPreviewIndex] = useState(existingPreviewIndex);
-
-  // The server echoes back every preview mutation through placementPreview.
-  // Adopt external changes synchronously during render (no effect, no flash):
-  // local clicks already match the echo, so this only fires when the server
-  // state diverges from local selection (e.g. a clamped or reset preview).
-  if (existingPreviewIndex !== previousPreviewIndex) {
-    setPreviousPreviewIndex(existingPreviewIndex);
-    if (existingPreviewIndex !== null) {
-      setSelectedIndex(existingPreviewIndex);
-    }
-  }
-
-  const selectIndex = (index: number): void => {
-    setSelectedIndex(index);
-  };
-
-  const moveSelection = (direction: "up" | "down", maxPosition: number): void => {
-    setSelectedIndex((prev) => {
-      if (direction === "up") {
-        return Math.max(0, prev - 1);
-      }
-      return Math.min(maxPosition, prev + 1);
-    });
-  };
-
-  return { moveSelection, selectIndex, selectedIndex };
+  roundId: Id<"rounds">;
 }
 
 export function TimelinePlacer({
@@ -65,10 +30,12 @@ export function TimelinePlacer({
   currentTrack,
   existingPreviewIndex,
   revealedTracks,
+  roundId,
 }: TimelinePlacerProps): React.ReactNode {
   const t = useTranslations("placing");
 
-  const placement = usePlacementSelection(existingPreviewIndex);
+  const [pending, setPending] = useState<{ index: number } | null>(null);
+  const selectedIndex = pending?.index ?? existingPreviewIndex ?? 0;
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const setPlacementPreview = useSessionMutation(api.rounds.setPlacementPreview);
@@ -77,14 +44,28 @@ export function TimelinePlacer({
   const sortedTimeline = sortTimelineByYear(player.timeline);
   const maxPosition = sortedTimeline.length;
 
+  const preview = async (index: number): Promise<void> => {
+    const request = { index };
+    setPending(request);
+    try {
+      await setPlacementPreview({ lobbyId, proposedIndex: index, roundId });
+    } catch (error) {
+      console.error("Failed to update placement preview:", error);
+    }
+    // Earlier responses must not replace a more recent local selection.
+    setPending((latest) => (latest === request ? null : latest));
+  };
+
   const handleSlotClick = (index: number): void => {
-    placement.selectIndex(index);
+    if (!isSubmitting && index !== selectedIndex) {
+      void preview(index);
+    }
   };
 
   const handleSubmit = async (): Promise<void> => {
     await runWithLoading(
       setIsSubmitting,
-      () => submitPlacement({ lobbyId }),
+      () => submitPlacement({ expectedIndex: selectedIndex, lobbyId, roundId }),
       (error: unknown) => {
         console.error("Failed to submit placement:", error);
       },
@@ -92,7 +73,8 @@ export function TimelinePlacer({
   };
 
   const moveSelection = (direction: "up" | "down"): void => {
-    placement.moveSelection(direction, maxPosition);
+    const step = direction === "up" ? -1 : 1;
+    handleSlotClick(Math.max(0, Math.min(maxPosition, selectedIndex + step)));
   };
 
   const handleKeyDown = (event: KeyboardEvent): void => {
@@ -126,14 +108,17 @@ export function TimelinePlacer({
   }, []);
 
   useEffect(() => {
-    const updatePreview = async (): Promise<void> => {
-      await setPlacementPreview({ lobbyId, proposedIndex: placement.selectedIndex });
+    if (existingPreviewIndex !== null) {
+      return;
+    }
+    const previewDefault = async (): Promise<void> => {
+      await setPlacementPreview({ initializeOnly: true, lobbyId, proposedIndex: 0, roundId });
     };
 
-    updatePreview().catch((error: unknown) => {
+    previewDefault().catch((error: unknown) => {
       console.error("Failed to update placement preview:", error);
     });
-  }, [lobbyId, placement.selectedIndex, setPlacementPreview]);
+  }, [existingPreviewIndex, lobbyId, roundId, setPlacementPreview]);
 
   if (!currentTrack) {
     return (
@@ -158,14 +143,12 @@ export function TimelinePlacer({
         isDisabled={isSubmitting}
         onSlotClick={handleSlotClick}
         revealedTracks={revealedTracks}
-        selectedIndex={placement.selectedIndex}
+        selectedIndex={selectedIndex}
         timeline={player.timeline}
       />
 
       <div className="flex items-center justify-between border-t pt-4">
-        <p className="font-medium text-foreground text-sm">
-          {getPositionLabel(placement.selectedIndex)}
-        </p>
+        <p className="font-medium text-foreground text-sm">{getPositionLabel(selectedIndex)}</p>
         <div className="text-right">
           <p className="hidden text-muted-foreground text-xs sm:block">{t("useArrowsToMove")}</p>
           <p className="hidden text-muted-foreground text-xs sm:block">

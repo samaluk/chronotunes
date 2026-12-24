@@ -2,7 +2,7 @@
 
 import { useSessionId, useSessionQuery } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
-import { useIsMounted } from "usehooks-ts";
+import { useIsClient } from "usehooks-ts";
 
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { api } from "@/convex/_generated/api";
@@ -163,7 +163,7 @@ type ViewPhase =
   | { phase: "loading" }
   | { phase: "missing" }
   | {
-      currentRound: NonNullable<GameQueries["currentRound"]>;
+      currentRound: Exclude<GameQueries["currentRound"], undefined>;
       game: NonNullable<GameQueries["game"]>;
       lobby: NonNullable<GameQueries["lobby"]>;
       phase: "ready";
@@ -183,7 +183,7 @@ const resolveViewPhase = (mounted: boolean, data: GameViewData): ViewPhase => {
   if (isPending) {
     return { phase: "loading" };
   }
-  if (!(lobby && currentRound && game)) {
+  if (!lobby || !game || (!currentRound && game.status !== "finished")) {
     return { phase: "missing" };
   }
   return { currentRound, game, lobby, phase: "ready", players };
@@ -217,8 +217,7 @@ function useGameViewModel(code: string, lobbyId: Id<"lobbies">, mounted: boolean
 }
 
 export function GameView({ lobbyId, code }: GameViewProps): React.ReactNode {
-  const isMounted = useIsMounted();
-  const mounted = isMounted();
+  const mounted = useIsClient();
 
   const view = useGameViewModel(code, lobbyId, mounted);
 

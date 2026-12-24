@@ -1,0 +1,198 @@
+namespace chronotunes
+
+/// The current round, if it is in `phase` and the game is not over. A paused game still takes moves.
+priv fn round_in(at: Position, phase: Phase) -> Round fails { Rejection } {
+    let .Some(round) = at.round else { fail .RoundMissing }
+    if round.phase != phase { fail .WrongPhase }
+    let .Some(game) = at.game else { fail .GameNotActive }
+    if game.status == .Finished { fail .GameNotActive }
+    round.clone()
+}
+
+priv fn seat(at: Position, player_id: Option<str>) -> u64 fails { Rejection } {
+    let .Some(id) = player_id else { fail .PlayerMissing }
+    let .Some(player) = at.player_index(id) else { fail .PlayerMissing }
+    player
+}
+
+priv fn find_bet(round: Round, player_id: str) -> Option<u64> {
+    round.bets.find_index({ bet => bet.player_id == player_id })
+}
+
+priv fn is_taken(at: Position, round: Round, index: i64, player_id: str) -> bool {
+    round.bets.any({ bet =>
+        bet.locked_in && bet.proposed_index == index && bet.player_id != player_id && at.player_index(bet.player_id).is_some()
+    })
+}
+
+priv fn no_bet(player_id: str) -> Bet {
+    Bet {
+        bet_id: .None,
+        player_id: player_id.clone(),
+        proposed_index: 0,
+        locked_in: false,
+        declined_to_bet: true,
+        status: .Pending,
+    }
+}
+
+/// A legacy client omits the selection. An empty selection means no preview was visible.
+priv fn require_selection(expected: Option<Selection>, current: Option<i64>) fails { Rejection } {
+    if expected is .Some(selection) { if current != selection.index { fail .StalePreview } }
+}
+
+priv fn require_slot(index: i64, timeline: Vec<Card>) fails { Rejection } {
+    if index < 0 { fail .IndexNegative }
+    if index > timeline.len().to_i64() { fail .IndexOutOfRange }
+}
+
+priv fn preview_placement(mut at: Position, player_id: Option<str>, index: i64, initialize_only: bool) fails { Rejection } {
+    let round = round_in(at, .Placing)?
+    let player = seat(at, player_id)?
+    if at.players[player].player_id != round.turn_player_id { fail .NotTurnPlayer }
+    require_slot(index, at.players[player].timeline)?
+    if initialize_only && round.placement_preview.is_some() { return }
+    round.placement_preview = .Some(index)
+    at.round = .Some(move round)
+}
+
+/// Opens the betting. Players who cannot afford a bet sit it out.
+priv fn submit_placement(mut at: Position, player_id: Option<str>, expected: Option<Selection>) fails { Rejection } {
+    if at.round is .Some(open) { if open.placement.is_some() { fail .AlreadyPlaced } }
+    let round = round_in(at, .Placing)?
+    let player = seat(at, player_id)?
+    if at.players[player].player_id != round.turn_player_id { fail .NotTurnPlayer }
+    let .Some(index) = round.placement_preview else { fail .PreviewMissing }
+    require_slot(index, at.players[player].timeline)?
+    require_selection(expected, .Some(index))?
+    round.placement = .Some(index)
+    round.phase = .Betting
+    for other in at.players {
+        let is_out = other.coins < BET_COST && find_bet(round, other.player_id).is_none()
+        if is_out && other.player_id != round.turn_player_id { round.bets.push(no_bet(other.player_id)) }
+    }
+    at.round = .Some(move round)
+}
+
+priv fn decline_bet(mut at: Position, player_id: Option<str>, expected: Option<Selection>) fails { Rejection } {
+    let round = round_in(at, .Betting)?
+    let id = at.players[seat(at, player_id)?].player_id.clone()
+    if id == round.turn_player_id { fail .IsTurnPlayer }
+    let own = find_bet(round, id)
+    if own is .Some(bet) {
+        if round.bets[bet].locked_in { fail .BetLocked }
+        let current: Option<i64> = if round.bets[bet].declined_to_bet { .None } else { .Some(round.bets[bet].proposed_index) }
+        require_selection(expected, current)?
+        round.bets[bet].declined_to_bet = true
+        round.bets[bet].proposed_index = 0
+    } else {
+        require_selection(expected, .None)?
+        round.bets.push(no_bet(id))
+    }
+    at.round = .Some(move round)
+}
+
+/// Previewing after declining takes the refusal back.
+priv fn preview_bet(mut at: Position, player_id: Option<str>, index: i64) fails { Rejection } {
+    let round = round_in(at, .Betting)?
+    let player = seat(at, player_id)?
+    let id = at.players[player].player_id.clone()
+    if id == round.turn_player_id { fail .IsTurnPlayer }
+    if at.players[player].coins < BET_COST { fail .NotEnoughCoins }
+    let .Some(turn_player) = at.player_index(round.turn_player_id) else { fail .TurnPlayerMissing }
+    require_slot(index, at.players[turn_player].timeline)?
+    if round.placement == .Some(index) { fail .SlotIsPlacement }
+    let own = find_bet(round, id)
+    if own is .Some(bet) { if round.bets[bet].locked_in { fail .BetLocked } }
+    if is_taken(at, round, index, id) { fail .SlotTaken }
+    let bet = own ?? round.bets.len()
+    if own.is_none() { round.bets.push(no_bet(id)) }
+    round.bets[bet].declined_to_bet = false
+    round.bets[bet].proposed_index = index
+    at.round = .Some(move round)
+}
+
+/// Locking a bet costs a coin, whatever the outcome. Each slot takes one locked bet.
+priv fn lock_bet(mut at: Position, player_id: Option<str>, expected: Option<Selection>) fails { Rejection } {
+    let round = round_in(at, .Betting)?
+    let player = seat(at, player_id)?
+    let id = at.players[player].player_id.clone()
+    let .Some(bet) = find_bet(round, id) else { fail .BetMissing }
+    if round.bets[bet].locked_in { fail .BetLocked }
+    if round.bets[bet].declined_to_bet { fail .BetMissing }
+    let index = round.bets[bet].proposed_index
+    if round.placement == .Some(index) { fail .SlotIsPlacement }
+    if is_taken(at, round, index, id) { fail .SlotTaken }
+    if at.players[player].coins < BET_COST { fail .NotEnoughCoins }
+    let .Some(turn_player) = at.player_index(round.turn_player_id) else { fail .TurnPlayerMissing }
+    require_slot(index, at.players[turn_player].timeline)?
+    require_selection(expected, .Some(index))?
+    round.bets[bet].locked_in = true
+    at.players[player].coins -= BET_COST
+    at.round = .Some(move round)
+}
+
+priv fn cancel_bet(mut at: Position, player_id: Option<str>, expected: Option<Selection>) fails { Rejection } {
+    let round = round_in(at, .Betting)?
+    let id = at.players[seat(at, player_id)?].player_id.clone()
+    let .Some(bet) = find_bet(round, id) else { fail .BetMissing }
+    if round.bets[bet].locked_in { fail .BetLocked }
+    if round.bets[bet].declined_to_bet { fail .BetMissing }
+    require_selection(expected, .Some(round.bets[bet].proposed_index))?
+    let _ = round.bets.try_remove(bet)
+    at.round = .Some(move round)
+}
+
+/// A correct placement wins the card. Otherwise every bettor in a correct slot wins a copy.
+priv fn resolve_round(mut at: Position) fails { Rejection } {
+    require_active(at)?
+    let round = round_in(at, .Betting)?
+    let .Some(placement) = round.placement else { fail .WrongPhase }
+    let .Some(year) = round.track.year else { fail .TrackMissing }
+    let .Some(turn_player) = at.player_index(round.turn_player_id) else { fail .TurnPlayerMissing }
+    for player in at.players {
+        if player.player_id == round.turn_player_id { continue }
+        let acted = round.bets.any({ bet => bet.player_id == player.player_id && (bet.locked_in || bet.declined_to_bet) })
+        if !acted { fail .BetsMissing }
+    }
+
+    for player in mut at.players { sort_timeline(mut player.timeline) }
+    let slots = valid_slots(at.players[turn_player].timeline, year)
+    let was_correct = slots.contains(placement)
+    let result = Resolution {
+        awarded_player_ids: [],
+        coin_deltas: [],
+        turn_player_was_correct: was_correct,
+        valid_index_max: slots.max,
+        valid_index_min: slots.min,
+    }
+    if was_correct {
+        at.players[turn_player].timeline.insert(placement.to_u64(), won_card(round, year, .Placement)) catch {
+            std.NotFound => fail .IndexOutOfRange
+        }
+        result.awarded_player_ids.push(round.turn_player_id.clone())
+    }
+    for i in 0..round.bets.len() {
+        let bet = round.bets[i].clone()
+        if !bet.locked_in {
+            if bet.declined_to_bet { round.bets[i].status = .Lost }
+            continue
+        }
+        // Older games could keep the refusal flag when a player changed their mind.
+        round.bets[i].declined_to_bet = false
+        result.coin_deltas.push(CoinDelta { player_id: bet.player_id.clone(), delta: 0 })
+        round.bets[i].status = .Lost
+        if was_correct || !slots.contains(bet.proposed_index) { continue }
+        let .Some(bettor) = at.player_index(bet.player_id) else { continue }
+        insert_in_order(mut at.players[bettor].timeline, won_card(round, year, .Bet))
+        result.awarded_player_ids.push(bet.player_id.clone())
+        round.bets[i].status = .Won
+    }
+    round.phase = .Resolved
+    round.resolution = .Some(move result)
+    at.round = .Some(move round)
+}
+
+priv fn won_card(round: Round, year: i64, earned_by: EarnedBy) -> Card {
+    Card { track_id: round.track.track_id.clone(), year, earned_at_round_number: round.round_number, earned_by }
+}

@@ -1,0 +1,36 @@
+namespace chronotunes
+
+@derive(Copy, Eq, Show)
+pub struct Slots {
+    pub min: i64,
+    pub max: i64,
+}
+
+pub fn Slots.contains(s: Slots, index: i64) -> bool { index >= s.min && index <= s.max }
+
+/// The slots where a track from `year` belongs in a chronological timeline. It can go on either side
+/// of its equals. The one exception is a single equal card at either end of a longer timeline, where
+/// only the slot before that card counts.
+pub fn valid_slots(timeline: Vec<Card>, year: i64) -> Slots {
+    let earlier: i64 = 0
+    let equal: i64 = 0
+    for card in timeline {
+        if card.year < year { earlier += 1 } else if card.year == year { equal += 1 }
+    }
+    let size = timeline.len().to_i64()
+    let at_an_end = earlier == 0 || earlier + equal == size
+    if equal == 1 && size > 1 && at_an_end { return Slots { min: earlier, max: earlier } }
+    Slots { min: earlier, max: earlier + equal }
+}
+
+/// Games stored before the engine can hold bet cards out of order. Players always saw them sorted, so
+/// their slots refer to the sorted timeline.
+pub fn sort_timeline(mut timeline: Vec<Card>) {
+    timeline.sort_by { a, b => a.year.cmp(b.year) }
+}
+
+/// Adds a card after every card that is not newer.
+pub fn insert_in_order(mut timeline: Vec<Card>, move card: Card) {
+    timeline.push(move card)
+    sort_timeline(mut timeline)
+}

@@ -3,6 +3,10 @@ import { ConvexError, v } from "convex/values";
 export const MIN_YEAR = 1900;
 export const MAX_YEAR = 2030;
 
+/** Apply the same whole year to legacy catalog entries in game queries and scoring. */
+export const withWholeYear = <T extends { year: number }>(entry: T): T =>
+  Number.isInteger(entry.year) ? entry : { ...entry, year: Math.floor(entry.year) };
+
 export const baseTrackImportFields = {
   artist: v.string(),
   durationMs: v.optional(v.number()),
@@ -35,7 +39,7 @@ export function validateTrackItem(item: TrackValidationInput): void {
     throw new ConvexError("Track artist is required");
   }
 
-  if (item.year < MIN_YEAR || item.year > MAX_YEAR) {
+  if (!Number.isInteger(item.year) || item.year < MIN_YEAR || item.year > MAX_YEAR) {
     throw new ConvexError(`Track year must be between ${MIN_YEAR} and ${MAX_YEAR}`);
   }
 

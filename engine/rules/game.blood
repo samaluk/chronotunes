@@ -1,0 +1,185 @@
+namespace chronotunes
+
+const MIN_PLAYERS: u64 = 2
+const BET_COST: i64 = 1
+
+@derive(std.Json, Eq, Hash, Show)
+pub struct Selection { pub index: Option<i64> }
+
+@derive(std.Json, Eq, Hash, Show)
+pub enum Command {
+    /// The caller shuffles. `tracks` has one for each player, in lobby order, then the first to guess.
+    @std.Json(rename_all: "camelCase") StartGame {
+        @std.Json(rename: "turnOrder") turn_order: Vec<str>,
+        tracks: Vec<Track>,
+        @std.Json(rename: "startingCoins") starting_coins: i64,
+    },
+    PreviewPlacement {
+        @std.Json(rename: "playerId") player_id: Option<str>,
+        index: i64,
+        @std.Json(rename: "initializeOnly") initialize_only: Option<bool>,
+    },
+    SubmitPlacement {
+        @std.Json(rename: "playerId") player_id: Option<str>,
+        expected: Option<Selection>,
+    },
+    DeclineBet { @std.Json(rename: "playerId") player_id: Option<str>, expected: Option<Selection> },
+    PreviewBet { @std.Json(rename: "playerId") player_id: Option<str>, index: i64 },
+    LockBet {
+        @std.Json(rename: "playerId") player_id: Option<str>,
+        expected: Option<Selection>,
+    },
+    CancelBet {
+        @std.Json(rename: "playerId") player_id: Option<str>,
+        expected: Option<Selection>,
+    },
+    ResolveRound,
+    /// `track` is the next track to guess, or nothing when the catalog has run out.
+    NextRound { track: Option<Track> },
+    SkipTurn { track: Option<Track> },
+}
+
+/// Applies one command. `expected_round` is the round the caller was looking at, when known.
+pub fn execute(move at: Position, command: Command, expected_round: Option<str>) -> Position fails { Rejection } {
+    if expected_round.is_some() {
+        let current: Option<str> = if at.round is .Some(round) { round.round_id.clone() } else { .None }
+        if current != expected_round { fail .StaleRound }
+    }
+    match command {
+        .StartGame { turn_order, tracks, starting_coins } => start_game(mut at, turn_order, tracks, starting_coins)?,
+        .ResolveRound => {
+            resolve_round(mut at)?
+            // The winner can leave while everyone is viewing the round results.
+            let .Some(game) = at.game.clone() else { fail .GameNotActive }
+            game.winner_player_id = winner(at, at.target_timeline_size)
+            at.game = .Some(move game)
+        }
+        .NextRound { track } => next_round(mut at, track)?,
+        .SkipTurn { track } => {
+            require_active(at)?
+            advance(mut at, track)?
+        }
+        .PreviewPlacement { player_id, index, initialize_only } => preview_placement(mut at, player_id, index, initialize_only ?? false)?,
+        .SubmitPlacement { player_id, expected } => submit_placement(mut at, player_id, expected)?,
+        .DeclineBet { player_id, expected } => decline_bet(mut at, player_id, expected)?,
+        .PreviewBet { player_id, index } => preview_bet(mut at, player_id, index)?,
+        .LockBet { player_id, expected } => lock_bet(mut at, player_id, expected)?,
+        .CancelBet { player_id, expected } => cancel_bet(mut at, player_id, expected)?,
+    }
+    at
+}
+
+priv fn require_active(at: Position) fails { Rejection } {
+    let .Some(game) = at.game else { fail .GameNotActive }
+    if game.status != .Active { fail .GameNotActive }
+}
+
+priv fn is_distinct(ids: Vec<str>) -> bool {
+    for i in 0..ids.len() {
+        for j in 0..i {
+            if ids[i] == ids[j] { return false }
+        }
+    }
+    true
+}
+
+priv fn open_round(number: i64, turn_player_id: str, track: Track) -> Round fails { Rejection } {
+    if track.year.is_none() { fail .TrackMissing }
+    Round {
+        round_id: .None,
+        round_number: number,
+        phase: .Placing,
+        turn_player_id: turn_player_id.clone(),
+        track: track.clone(),
+        placement_preview: .None,
+        placement: .None,
+        resolution: .None,
+        bets: [],
+    }
+}
+
+/// Everyone starts with one track. Whoever holds the oldest goes first, the earliest to join on a tie.
+priv fn start_game(mut at: Position, turn_order: Vec<str>, tracks: Vec<Track>, starting_coins: i64) fails { Rejection } {
+    if at.game.is_some() { fail .GameAlreadyStarted }
+    if at.players.len() < MIN_PLAYERS { fail .NotEnoughPlayers }
+
+    if tracks.len() <= at.players.len() { fail .NotEnoughTracks }
+    let seated = turn_order.len() == at.players.len() && is_distinct(turn_order)
+        && !at.players.any({ player => !turn_order.contains(player.player_id) })
+    if !seated || !is_distinct([track.track_id.clone() for track in tracks]) { fail .InvalidDeal }
+
+    let starter: u64 = 0
+    let oldest: i64 = std.i64.MAX
+    for i in 0..at.players.len() {
+        let .Some(year) = tracks[i].year else { fail .TrackMissing }
+        at.players[i].coins = starting_coins
+        at.players[i].timeline = [
+            Card { track_id: tracks[i].track_id.clone(), year, earned_at_round_number: 0, earned_by: .Placement },
+        ]
+        if year < oldest {
+            oldest = year
+            starter = i
+        }
+    }
+    let turn_player_id = at.players[starter].player_id.clone()
+    at.round = .Some(open_round(1, turn_player_id, tracks[at.players.len()])?)
+    at.game = .Some(Game {
+        status: .Active,
+        turn_order: turn_order.clone(),
+        turn_player_id: .Some(turn_player_id),
+        current_round_number: 1,
+        winner_player_id: .None,
+    })
+}
+
+/// The longest qualifying timeline wins. The earliest to join wins a tie.
+priv fn winner(at: Position, minimum: i64) -> Option<str> {
+    let best: Option<str> = .None
+    let longest: i64 = -1
+    for i in 0..at.players.len() {
+        let size = at.players[i].timeline.len().to_i64()
+        if size >= minimum && size > longest {
+            best = .Some(at.players[i].player_id.clone())
+            longest = size
+        }
+    }
+    best
+}
+
+priv fn next_round(mut at: Position, track: Option<Track>) fails { Rejection } {
+    require_active(at)?
+    let .Some(round) = at.round else { fail .RoundMissing }
+    if round.phase != .Resolved || round.resolution.is_none() { fail .WrongPhase }
+    advance(mut at, track)?
+}
+
+/// The original order can still contain players who left the lobby.
+priv fn next_seated_player(at: Position, order: Vec<str>, turn: u64) -> str fails { Rejection } {
+    for step in 1..=order.len() {
+        let id = order[(turn + step) % order.len()]
+        if at.player_index(id).is_some() { return id.clone() }
+    }
+    fail .TurnPlayerMissing
+}
+
+/// Ends the game when someone has won or no track is left. Otherwise the next player gets a round.
+priv fn advance(mut at: Position, track: Option<Track>) fails { Rejection } {
+    let .Some(game) = at.game.clone() else { fail .GameNotActive }
+    let .Some(turn_player) = game.turn_player_id else { fail .TurnPlayerMissing }
+    let .Some(turn) = game.turn_order.find_index({ id => id == turn_player }) else { fail .TurnPlayerMissing }
+    // Games resolved before the cutover do not have a recorded winner.
+    if game.winner_player_id.is_none() { game.winner_player_id = winner(at, at.target_timeline_size) }
+    if game.winner_player_id.is_some() {
+        game.status = .Finished
+    } else if track is .Some(next) {
+        let next_player = next_seated_player(at, game.turn_order, turn)?
+        game.current_round_number += 1
+        game.turn_player_id = .Some(next_player.clone())
+        at.round = .Some(open_round(game.current_round_number, next_player, next)?)
+    } else {
+        // No more tracks. Keep the winner even if they later leave the lobby.
+        game.winner_player_id = winner(at, 0)
+        game.status = .Finished
+    }
+    at.game = .Some(move game)
+}

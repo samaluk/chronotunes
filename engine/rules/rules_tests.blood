@@ -1,0 +1,183 @@
+namespace chronotunes
+
+const STARTING_COINS: i64 = 2
+
+@derive(Eq, Hash, Show)
+priv struct Play {
+    at: Position,
+    coins_spent: i64,
+}
+
+priv fn track(number: i64, year: i64) -> Track { Track { track_id: "t$number", year: .Some(year) } }
+
+priv fn opening(years: Vec<i64>, target: i64) -> Position fails { Rejection } {
+    let players: Vec<Player> = [Player { player_id: "p$i", coins: 0, timeline: [] } for i in 0..years.len() - 1]
+    let turn_order: Vec<str> = [player.player_id.clone() for player in players]
+    let tracks: Vec<Track> = [track(i.to_i64() - years.len().to_i64(), years[i]) for i in 0..years.len()]
+    let lobby = Position { target_timeline_size: target, game: .None, players, round: .None }
+    execute(move lobby, .StartGame { turn_order, tracks, starting_coins: STARTING_COINS }, .None)?
+}
+
+priv fn is_chronological(timeline: Vec<Card>) -> bool {
+    for i in 1..timeline.len() {
+        if timeline[i - 1].year > timeline[i].year { return false }
+    }
+    true
+}
+
+priv fn broken_bet(round: Round) -> Option<str> {
+    for i in 0..round.bets.len() {
+        let bet = round.bets[i]
+        if bet.player_id == round.turn_player_id { return .Some("the turn player never bets") }
+        if bet.locked_in && bet.declined_to_bet { return .Some("a locked bet is not a refusal") }
+        if bet.locked_in && round.placement == .Some(bet.proposed_index) { return .Some("nobody bets on the placement") }
+        for j in 0..i {
+            let other = round.bets[j]
+            if other.player_id == bet.player_id { return .Some("each player has one bet") }
+            if bet.locked_in && other.locked_in && other.proposed_index == bet.proposed_index {
+                return .Some("each slot takes one locked bet")
+            }
+        }
+        let paid_out = round.resolution is .Some(result) && result.awarded_player_ids.contains(bet.player_id)
+        if (bet.status == .Won) != paid_out { return .Some("a won bet is an award") }
+        if round.phase == .Resolved && bet.status == .Pending { return .Some("resolving settles every bet") }
+    }
+    .None
+}
+
+priv fn broken_award(at: Position, round: Round) -> Option<str> {
+    let .Some(result) = round.resolution else {
+        return if round.phase == .Resolved { .Some("a resolved round has a result") } else { .None }
+    }
+    if result.turn_player_was_correct && result.awarded_player_ids != [round.turn_player_id.clone()] {
+        return .Some("a correct placement is the only award")
+    }
+    for player in at.players {
+        let has_card = player.timeline.any({ card => card.track_id == round.track.track_id })
+        if has_card != result.awarded_player_ids.contains(player.player_id) { return .Some("awards are the cards won") }
+    }
+    .None
+}
+
+priv fn broken_rule(p: Play) -> Option<str> {
+    let .Some(game) = p.at.game else { return .Some("a started game stays") }
+    let .Some(round) = p.at.round else { return .Some("a started game has a round") }
+    let coins: i64 = p.coins_spent
+    for player in p.at.players {
+        coins += player.coins
+        if player.coins < 0 { return .Some("nobody owes coins") }
+        if !is_chronological(player.timeline) { return .Some("timelines stay chronological") }
+        if !is_distinct([card.track_id.clone() for card in player.timeline]) { return .Some("a card is won once") }
+        if player.timeline.is_empty() { return .Some("nobody loses a card") }
+    }
+    if coins != STARTING_COINS * p.at.players.len().to_i64() { return .Some("a coin only leaves for a locked bet") }
+    if game.turn_player_id != .Some(round.turn_player_id.clone()) || game.current_round_number != round.round_number {
+        return .Some("the game follows its round")
+    }
+    let at_target = p.at.players.any({ player => player.timeline.len().to_i64() >= p.at.target_timeline_size })
+    if game.winner_player_id.is_some() != (at_target || game.status == .Finished) {
+        return .Some("scoring or exhausting the catalog records a winner")
+    }
+    if at_target && round.phase != .Resolved { return .Some("a winning round is the last round") }
+    if game.winner_player_id is .Some(id) {
+        for player in p.at.players {
+            let .Some(best) = p.at.player_index(id) else { return .Some("the winner played") }
+            let longest = p.at.players[best].timeline.len()
+            if player.timeline.len() > longest {
+                return .Some("the winner has the longest timeline")
+            }
+        }
+    }
+    if broken_bet(round) is .Some(rule) { return .Some(rule) }
+    broken_award(p.at, round)
+}
+
+priv fn commands(at: Position, years: i64, rounds: i64) -> Vec<Command> {
+    let list: Vec<Command> = [.ResolveRound]
+    let .Some(game) = at.game else { return list }
+    if game.current_round_number >= rounds {
+        list.push(.NextRound { track: .None })
+        list.push(.SkipTurn { track: .None })
+    } else {
+        for year in 1..=years {
+            list.push(.NextRound { track: .Some(track(game.current_round_number, year)) })
+            list.push(.SkipTurn { track: .Some(track(game.current_round_number, year)) })
+        }
+    }
+    for player in at.players {
+        let id: Option<str> = .Some(player.player_id.clone())
+        list.push(.SubmitPlacement { player_id: id.clone(), expected: .None })
+        list.push(.DeclineBet { player_id: id.clone(), expected: .None })
+        list.push(.LockBet { player_id: id.clone(), expected: .None })
+        list.push(.CancelBet { player_id: id.clone(), expected: .None })
+        for index in -1..=2i64 {
+            list.push(.PreviewPlacement { player_id: id.clone(), index, initialize_only: .None })
+            list.push(.PreviewBet { player_id: id.clone(), index })
+        }
+    }
+    list
+}
+
+/// Every line of play, legal or not, from every deal of `years` different years.
+@derive(Copy)
+priv struct Games { players: u64, years: i64, rounds: i64, target: i64 }
+
+impl verify.Model<Play, Command> for Games {
+    fn init(m: Self, mut out: Vec<Play>) {
+        let deals: i64 = 1
+        for _ in 0..m.players + 1 { deals *= m.years }
+        for code in 0..deals {
+            let rest: i64 = code
+            let years: Vec<i64> = []
+            for _ in 0..m.players + 1 {
+                years.push(1 + rest % m.years)
+                rest /= m.years
+            }
+            let .Ok(at) = try opening(years, m.target) else { return }
+            out.push(Play { at, coins_spent: 0 })
+        }
+    }
+    fn actions(m: Self, s: Play, mut out: Vec<Command>) {
+        for command in commands(s.at, m.years, m.rounds) { out.push(command.clone()) }
+    }
+    fn step(_m: Self, s: Play, a: Command) -> Option<Play> {
+        let .Ok(next) = try execute(s.at.clone(), a, .None) else { return .None }
+        let spent: i64 = if a is .LockBet { .. } { 1 } else { 0 }
+        .Some(Play { at: next, coins_spent: s.coins_spent + spent })
+    }
+    fn check(_m: Self, s: Play, mut broken: Vec<verify.FailureId>) {
+        if broken_rule(s) is .Some(rule) { broken.push(verify.FailureId.invariant("state", .Custom(rule))) }
+    }
+}
+
+impl verify.Named<Command> for Games {
+    fn action_name(_m: Self, a: Command) -> str { std.text.show(a) }
+}
+
+test "every line of play keeps the rules" {
+    let spec = verify.spec<Games, Play, Command>(Games { players: 3, years: 3, rounds: 2, target: 3 })
+    let space = spec.explore(.{ name: "three_players" })
+    assert space.states_len() > 100_000
+}
+
+test "a slot is valid when the timeline stays chronological" (seed: u64) {
+    verify.property(.{ name: "slots", seed, trials: 400 }) { mut t =>
+        let timeline: Vec<Card> = []
+        for i in 0..t.pick(7) {
+            timeline.push(Card { track_id: "t$i", year: t.pick(4).to_i64(), earned_at_round_number: 0, earned_by: .Bet })
+        }
+        sort_timeline(mut timeline)
+        let year = t.pick(4).to_i64()
+        let slots = valid_slots(timeline, year)
+        let equals: u64 = 0
+        for card in timeline { if card.year == year { equals += 1 } }
+        for slot in 0..=timeline.len() {
+            let fits = (slot == 0 || timeline[slot - 1].year <= year) && (slot == timeline.len() || timeline[slot].year >= year)
+            // The slot after a lone equal card is refused when that card is first or last.
+            let after_lone_equal = equals == 1 && timeline.len() > 1 && slot > 0 && timeline[slot - 1].year == year
+                && (slot == 1 || slot == timeline.len())
+            if slots.contains(slot.to_i64()) != (fits && !after_lone_equal) { return false }
+        }
+        true
+    }
+}

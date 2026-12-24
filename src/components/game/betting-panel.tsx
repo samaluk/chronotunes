@@ -33,6 +33,7 @@ export interface BettingPanelProps {
   me: Player | null;
   players?: Player[];
   revealedTracks: RevealedTrack[];
+  roundId: Id<"rounds">;
   track: TrackInfo | null;
   turnPlayerId?: Id<"players"> | null;
   turnPlayerPlacementIndex?: number | null;
@@ -143,10 +144,6 @@ const allBetsSettled = (
   }
 
   const nonTurnPlayers = players.filter((p) => p._id !== turnPlayerId);
-  if (nonTurnPlayers.length === 0) {
-    return false;
-  }
-
   const lockedBets = safeBets.filter((bet) => bet.lockedIn);
   const declinedBets = safeBets.filter((bet) => bet.declinedToBet);
 
@@ -276,6 +273,7 @@ function useBettingPanelModel(
   me: Player | null,
   players: Player[] | undefined,
   revealedTracks: RevealedTrack[],
+  roundId: Id<"rounds">,
   track: TrackInfo | null,
   turnPlayerId: Id<"players"> | null | undefined,
   turnPlayerPlacementIndex: number | null | undefined,
@@ -332,6 +330,7 @@ function useBettingPanelModel(
       setOptimisticIndex(null);
     },
     rawSelection,
+    roundId,
     slotBets,
     slotCount: slots.length,
     t,
@@ -424,6 +423,7 @@ export function BettingPanel({
   me,
   players,
   revealedTracks,
+  roundId,
   track,
   turnPlayerId,
   turnPlayerPlacementIndex,
@@ -434,6 +434,7 @@ export function BettingPanel({
     me,
     players,
     revealedTracks,
+    roundId,
     track,
     turnPlayerId,
     turnPlayerPlacementIndex,

@@ -48,7 +48,7 @@ let mounted = true;
 
 // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
 vi.mock(import("usehooks-ts"), () => ({
-  useIsMounted: () => () => mounted,
+  useIsClient: () => mounted,
 }));
 
 const now = Date.now();

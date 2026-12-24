@@ -79,6 +79,13 @@ ChronoTunes is a multiplayer music guessing game inspired by Hitster. Players li
 - Placement bets: Any incorrect placement bet loses its coin
 - Title/artist guesses: Only guesses before the first correct guess lose a coin
 
+## Winning
+
+- The first player whose timeline reaches the target size wins. The host sets the target in the lobby (10 songs by default).
+- The round's results are shown first. The game ends when the host moves on.
+- If several players reach the target in the same round, the longest timeline wins, then whoever joined the lobby first.
+- If the catalog runs out of songs, the game ends and the longest timeline is shown as the winner.
+
 ## Controls
 
 ### Placing Phase

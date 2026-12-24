@@ -140,14 +140,14 @@ function SongCard({
 
 function AwardedPlayer({
   isMe,
-  player,
-  turnPlayerId,
+  displayName,
+  viaPlacement,
 }: {
   isMe: boolean;
-  player: Doc<"players">;
-  turnPlayerId: Id<"players">;
+  displayName: string;
+  viaPlacement: boolean;
 }): React.ReactNode {
-  const viaLabel = player._id === turnPlayerId ? "placement" : "betting";
+  const viaLabel = viaPlacement ? "placement" : "betting";
 
   return (
     <div
@@ -162,7 +162,7 @@ function AwardedPlayer({
         </div>
         <div>
           <p className="font-medium">
-            {player.displayName}
+            {displayName}
             {isMe && <span className="ml-1 text-primary text-xs">(You)</span>}
           </p>
           <p className="text-muted-foreground text-xs">Got the card via {viaLabel}</p>
@@ -186,20 +186,15 @@ function CardAwards({
   >;
   turnPlayerId: Id<"players">;
 }): React.ReactNode {
-  const awarded = resolution.awardedPlayerIds.flatMap((playerId) => {
-    const player = playersById.get(playerId);
-    if (!player) {
-      return [];
-    }
-    return [
-      <AwardedPlayer
-        isMe={playerId === meId}
-        key={playerId}
-        player={player}
-        turnPlayerId={turnPlayerId}
-      />,
-    ];
-  });
+  const t = useTranslations("results");
+  const awarded = resolution.awardedPlayerIds.map((playerId) => (
+    <AwardedPlayer
+      displayName={playersById.get(playerId)?.displayName ?? t("departedPlayer")}
+      isMe={playerId === meId}
+      key={playerId}
+      viaPlacement={playerId === turnPlayerId}
+    />
+  ));
 
   return (
     <div className="fade-in slide-in-from-bottom-4 animate-in space-y-3">
@@ -392,7 +387,7 @@ function useResolvedRound() {
   const handleNextRound = async (): Promise<void> => {
     await runTrackedMutation({
       errorLabel: "Failed to advance to next round:",
-      mutation: () => resolveAndNext({ lobbyId }),
+      mutation: () => resolveAndNext({ lobbyId, roundId: currentRound?._id }),
       setLoading: setIsResolving,
     });
   };
@@ -407,7 +402,7 @@ function useResolvedRound() {
   const correctnessStyles = getCorrectnessStyles(showCorrectness, isTurnPlayerCorrect);
   const placementResultText = getPlacementResultText({
     isCorrect: isTurnPlayerCorrect,
-    name: turnPlayer?.displayName ?? "Player",
+    name: turnPlayer?.displayName ?? t("departedPlayer"),
     t,
   });
 
@@ -421,11 +416,10 @@ function useResolvedRound() {
     meId: me?._id,
     placementResultText,
     playersById,
-    ready: Boolean(resolution && track && turnPlayer),
     resolution,
     showCorrectness,
     track,
-    turnPlayer,
+    turnPlayerId: currentRound?.turnPlayerId,
   };
 }
 
@@ -442,18 +436,13 @@ export function RoundResults(): React.ReactNode {
     meId,
     placementResultText,
     playersById,
-    ready,
     resolution,
     showCorrectness,
     track,
-    turnPlayer,
+    turnPlayerId,
   } = data;
 
-  if (!ready) {
-    return <RoundRevealPlaceholder t={t} />;
-  }
-
-  if (!resolution || !track || !turnPlayer) {
+  if (!resolution || !track || !turnPlayerId) {
     return <RoundRevealPlaceholder t={t} />;
   }
 
@@ -466,7 +455,7 @@ export function RoundResults(): React.ReactNode {
           meId={meId}
           playersById={playersById}
           resolution={resolution}
-          turnPlayerId={turnPlayer._id}
+          turnPlayerId={turnPlayerId}
         />
       )}
       {bettingBets.length > 0 && (

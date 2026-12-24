@@ -122,6 +122,8 @@ const createMockTrack = (
 
 // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion
 const lobbyId = "lobby123" as GenericId<"lobbies">;
+// oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion
+const roundId = "round123" as GenericId<"rounds">;
 const placeSongHeadingText = "Place the Song";
 const placeOnTimelineText = /Place on timeline/i;
 const confirmPlacementText = "Confirm Placement";
@@ -136,6 +138,7 @@ describe("TimelinePlacer", () => {
           currentTrack={null}
           existingPreviewIndex={null}
           lobbyId={lobbyId}
+          roundId={roundId}
           player={mockPlayer}
           revealedTracks={[]}
         />
@@ -156,6 +159,7 @@ describe("TimelinePlacer", () => {
           currentTrack={mockTrack}
           existingPreviewIndex={null}
           lobbyId={lobbyId}
+          roundId={roundId}
           player={mockPlayer}
           revealedTracks={[]}
         />
@@ -199,6 +203,7 @@ describe("TimelinePlacer", () => {
           currentTrack={mockTrack}
           existingPreviewIndex={null}
           lobbyId={lobbyId}
+          roundId={roundId}
           player={mockPlayer}
           revealedTracks={[]}
         />
@@ -229,6 +234,7 @@ describe("TimelinePlacer", () => {
           currentTrack={mockTrack}
           existingPreviewIndex={null}
           lobbyId={lobbyId}
+          roundId={roundId}
           player={mockPlayer}
           revealedTracks={[]}
         />
