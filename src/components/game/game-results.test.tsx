@@ -59,6 +59,6 @@ describe("GameResults", () => {
     renderResults();
     expect(screen.queryByText(messages.gameOver.winnerLeft)).not.toBeNull();
     expect(screen.queryByText(messages.gameOver.winner)).toBeNull();
-    expect(screen.getAllByText("Sam")).toHaveLength(1);
+    expect(screen.getByText("2")).not.toBeNull();
   });
 });

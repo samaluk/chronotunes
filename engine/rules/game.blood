@@ -47,7 +47,13 @@ pub fn execute(move at: Position, command: Command, expected_round: Option<str>)
     }
     match command {
         .StartGame { turn_order, tracks, starting_coins } => start_game(mut at, turn_order, tracks, starting_coins)?,
-        .ResolveRound => resolve_round(mut at)?,
+        .ResolveRound => {
+            resolve_round(mut at)?
+            // The winner can leave while everyone is viewing the round results.
+            let .Some(game) = at.game.clone() else { fail .GameNotActive }
+            game.winner_player_id = winner(at, at.target_timeline_size)
+            at.game = .Some(move game)
+        }
         .NextRound { track } => next_round(mut at, track)?,
         .SkipTurn { track } => {
             require_active(at)?
@@ -126,14 +132,14 @@ priv fn start_game(mut at: Position, turn_order: Vec<str>, tracks: Vec<Track>, s
     })
 }
 
-/// The longest timeline at or past the target wins. The earliest to join wins a tie.
-pub fn winner(at: Position) -> Option<u64> {
-    let best: Option<u64> = .None
-    let longest: i64 = 0
+/// The longest qualifying timeline wins. The earliest to join wins a tie.
+priv fn winner(at: Position, minimum: i64) -> Option<str> {
+    let best: Option<str> = .None
+    let longest: i64 = -1
     for i in 0..at.players.len() {
         let size = at.players[i].timeline.len().to_i64()
-        if size >= at.target_timeline_size && size > longest {
-            best = .Some(i)
+        if size >= minimum && size > longest {
+            best = .Some(at.players[i].player_id.clone())
             longest = size
         }
     }
@@ -161,15 +167,18 @@ priv fn advance(mut at: Position, track: Option<Track>) fails { Rejection } {
     let .Some(game) = at.game.clone() else { fail .GameNotActive }
     let .Some(turn_player) = game.turn_player_id else { fail .TurnPlayerMissing }
     let .Some(turn) = game.turn_order.find_index({ id => id == turn_player }) else { fail .TurnPlayerMissing }
-    if winner(at) is .Some(i) {
+    // Games resolved before the cutover do not have a recorded winner.
+    if game.winner_player_id.is_none() { game.winner_player_id = winner(at, at.target_timeline_size) }
+    if game.winner_player_id.is_some() {
         game.status = .Finished
-        game.winner_player_id = .Some(at.players[i].player_id.clone())
     } else if track is .Some(next) {
         let next_player = next_seated_player(at, game.turn_order, turn)?
         game.current_round_number += 1
         game.turn_player_id = .Some(next_player.clone())
         at.round = .Some(open_round(game.current_round_number, next_player, next)?)
     } else {
+        // No more tracks. Keep the winner even if they later leave the lobby.
+        game.winner_player_id = winner(at, 0)
         game.status = .Finished
     }
     at.game = .Some(move game)

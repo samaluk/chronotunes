@@ -212,7 +212,8 @@
     "waitingForHost": "Esperando a que el anfitrión inicie la siguiente ronda...",
     "songWas": "La canción era",
     "roundResults": "Resultados de ronda",
-    "songRevealed": "¡La canción ha sido revelada y los resultados están aquí!"
+    "songRevealed": "¡La canción ha sido revelada y los resultados están aquí!",
+    "departedPlayer": "El jugador que salió"
   },
   "gameOver": {
     "title": "¡Juego terminado!",
@@ -221,14 +222,19 @@
     "winner": "Ganador",
     "finalStandings": "Clasificación final",
     "songHistory": "Historial de canciones",
-    "songsCollected": "canciones收集adas",
+    "songsCollected": "{count, plural, one {# canción recopilada} other {# canciones recopiladas}}",
     "yearLabel": "año",
     "noSongsPlayed": "No se jugaron canciones",
     "gameDuration": "El juego duró {duration}",
-    "roundsPlayed": "{count} rondas jugadas",
+    "roundsPlayed": "{count, plural, one {# ronda jugada} other {# rondas jugadas}}",
     "playAgain": "Jugar de nuevo",
     "startingNewGame": "Iniciando nuevo juego...",
-    "failedToPlayAgain": "No se pudo jugar de nuevo"
+    "failedToPlayAgain": "No se pudo jugar de nuevo",
+    "loading": "Cargando resultados del juego...",
+    "notFound": "No se encontraron resultados del juego",
+    "songsOnTimeline": "{count, plural, one {# canción en la línea de tiempo} other {# canciones en la línea de tiempo}}",
+    "songs": "{count, plural, one {canción} other {canciones}}",
+    "unknownDuration": "Sin datos"
   },
   "network": {
     "offline": "Sin conexión. Las solicitudes pendientes se reintentarán cuando vuelvas a estar conectado.",

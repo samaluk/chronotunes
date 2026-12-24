@@ -31,21 +31,23 @@ interface ResultsPlayer {
 }
 
 function ResultsLoading(): React.ReactNode {
+  const t = useTranslations("gameOver");
   return (
     <div className="flex min-h-100 items-center justify-center">
       <div className="text-center">
         <div className="mx-auto h-8 w-8 animate-spin rounded-full border-primary border-b-2" />
-        <p className="mt-4 text-muted-foreground">Loading game results...</p>
+        <p className="mt-4 text-muted-foreground">{t("loading")}</p>
       </div>
     </div>
   );
 }
 
 function ResultsNotFound(): React.ReactNode {
+  const t = useTranslations("gameOver");
   return (
     <div className="flex min-h-100 items-center justify-center">
       <div className="text-center">
-        <p className="text-muted-foreground">No game results found</p>
+        <p className="text-muted-foreground">{t("notFound")}</p>
       </div>
     </div>
   );
@@ -74,6 +76,8 @@ function WinnerCard({
   meId: Id<"players"> | undefined;
   winner: ResultsPlayer;
 }): React.ReactNode {
+  const t = useTranslations("gameOver");
+  const common = useTranslations("common");
   return (
     <Card className="overflow-hidden border-warning/40 bg-gradient-to-br from-warning/10 to-warning/15 dark:from-warning/20 dark:to-warning/20">
       <CardContent className="p-8">
@@ -82,13 +86,13 @@ function WinnerCard({
             <Trophy className="h-8 w-8 text-warning dark:text-warning" />
           </div>
           <div className="text-center">
-            <p className="text-muted-foreground text-sm uppercase tracking-wider">Winner</p>
+            <p className="text-muted-foreground text-sm uppercase tracking-wider">{t("winner")}</p>
             <p className="font-bold text-2xl text-warning dark:text-warning">
               {winner.displayName}
-              {winner._id === meId && <span className="ml-2 text-sm">(You)</span>}
+              {winner._id === meId && <span className="ml-2 text-sm">{common("you")}</span>}
             </p>
             <p className="mt-1 text-warning text-sm dark:text-warning">
-              {winner.timelineSize} songs on timeline
+              {t("songsOnTimeline", { count: winner.timelineSize })}
             </p>
           </div>
         </div>
@@ -116,6 +120,8 @@ function StandingRow({
   meId: Id<"players"> | undefined;
   player: ResultsPlayer;
 }): React.ReactNode {
+  const t = useTranslations("gameOver");
+  const common = useTranslations("common");
   const isMe = player._id === meId;
 
   return (
@@ -132,15 +138,19 @@ function StandingRow({
         <div>
           <p className="font-medium">
             {player.displayName}
-            {isMe && <span className="ml-2 text-primary text-xs">(You)</span>}
+            {isMe && <span className="ml-2 text-primary text-xs">{common("you")}</span>}
             {index === 0 && <Trophy className="ml-2 inline h-4 w-4 text-warning" />}
           </p>
-          <p className="text-muted-foreground text-sm">{player.timeline.length} songs collected</p>
+          <p className="text-muted-foreground text-sm">
+            {t("songsCollected", { count: player.timeline.length })}
+          </p>
         </div>
       </div>
       <div className="text-right">
         <p className="font-bold text-lg">{player.timelineSize}</p>
-        <p className="text-muted-foreground text-xs">songs</p>
+        <p className="text-muted-foreground text-xs">
+          {t("songs", { count: player.timelineSize })}
+        </p>
       </div>
     </div>
   );
@@ -155,12 +165,13 @@ function StandingsList({
   players: ResultsPlayer[];
   winnerLeft: boolean;
 }): React.ReactNode {
+  const t = useTranslations("gameOver");
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Trophy className="h-5 w-5" />
-          Final Standings
+          {t("finalStandings")}
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -186,6 +197,7 @@ function SongHistoryRow({
   roundNumber: number;
   track: { artist?: string; title?: string; year?: number };
 }): React.ReactNode {
+  const t = useTranslations("gameOver");
   return (
     <div className="flex items-center justify-between rounded-lg border bg-muted/30 p-3">
       <div className="flex items-center gap-3">
@@ -199,7 +211,7 @@ function SongHistoryRow({
       </div>
       <div className="text-right">
         <p className="font-bold text-lg">{track.year}</p>
-        <p className="text-muted-foreground text-xs">year</p>
+        <p className="text-muted-foreground text-xs">{t("yearLabel")}</p>
       </div>
     </div>
   );
@@ -213,14 +225,6 @@ export function GameResults({ lobbyId }: GameResultsProps): React.ReactNode {
   const me = useSessionQuery(api.players.getMe, lobbyId ? { lobbyId } : "skip");
   const playAgain = useSessionMutation(api.games.playAgain);
 
-  const handlePlayAgain = async (): Promise<void> => {
-    await runTrackedMutation({
-      errorLabel: "Failed to play again:",
-      mutation: () => playAgain({ lobbyId }),
-      setLoading: setIsPlayingAgain,
-    });
-  };
-
   if (results === undefined) {
     return <ResultsLoading />;
   }
@@ -230,6 +234,14 @@ export function GameResults({ lobbyId }: GameResultsProps): React.ReactNode {
   }
 
   const { game, players, rounds } = results;
+  const handlePlayAgain = async (): Promise<void> => {
+    await runTrackedMutation({
+      errorLabel: t("failedToPlayAgain"),
+      mutation: () => playAgain({ expectedGameId: game._id, lobbyId }),
+      setLoading: setIsPlayingAgain,
+    });
+  };
+
   const meId = me?._id;
   const standings = players.toSorted((a, b) => b.timelineSize - a.timelineSize);
   const winner = game.winnerPlayerId
@@ -262,7 +274,7 @@ export function GameResults({ lobbyId }: GameResultsProps): React.ReactNode {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Music className="h-5 w-5" />
-            Song History
+            {t("songHistory")}
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -277,27 +289,33 @@ export function GameResults({ lobbyId }: GameResultsProps): React.ReactNode {
               ))}
             </div>
           ) : (
-            <p className="py-8 text-center text-muted-foreground">No songs played</p>
+            <p className="py-8 text-center text-muted-foreground">{t("noSongsPlayed")}</p>
           )}
         </CardContent>
       </Card>
 
       <div className="flex flex-col items-center justify-between gap-4 rounded-xl bg-muted/50 p-6 sm:flex-row">
         <div className="text-muted-foreground text-sm">
-          <p>Game lasted {game.endedAt ? formatDuration(game.startedAt, game.endedAt) : "N/A"}</p>
-          <p>{game.currentRoundNumber} rounds played</p>
+          <p>
+            {t("gameDuration", {
+              duration: game.endedAt
+                ? formatDuration(game.startedAt, game.endedAt)
+                : t("unknownDuration"),
+            })}
+          </p>
+          <p>{t("roundsPlayed", { count: game.currentRoundNumber })}</p>
         </div>
         {me?.isHost && (
           <Button disabled={isPlayingAgain} onClick={handlePlayAgain} size="lg">
             {isPlayingAgain ? (
               <>
                 <Repeat className="mr-2 h-4 w-4 animate-spin" />
-                Starting new game...
+                {t("startingNewGame")}
               </>
             ) : (
               <>
                 <Play className="mr-2 h-4 w-4" />
-                Play Again
+                {t("playAgain")}
               </>
             )}
           </Button>

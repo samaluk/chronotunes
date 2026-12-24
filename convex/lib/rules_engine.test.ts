@@ -95,8 +95,8 @@ interface RecordedGame {
   target: number;
 }
 
-/* Games played on the TypeScript rules that the engine replaced, with legal and illegal moves. One
-   edit was made: cards won by bets are in chronological order, which the old rules got wrong. */
+/* Games played on the TypeScript rules that the engine replaced, with legal and illegal moves. The
+   expected outcomes correct bet card order and record the leader when the catalog runs out. */
 test("replays games recorded before the engine", () => {
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion
   const games = recordedGames as unknown as RecordedGame[];

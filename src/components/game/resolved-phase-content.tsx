@@ -15,9 +15,9 @@ export function ResolvedPhaseContent(): React.ReactNode {
   // open; the player can dismiss it for the rest of the phase.
   const [showResultsModal, setShowResultsModal] = useState(true);
   const { state } = useGame();
-  const { lobby, players, currentRound, track, turnPlayer } = state;
+  const { lobby, players, currentRound, track } = state;
 
-  if (!(lobby && track && currentRound?.resolution && players && turnPlayer)) {
+  if (!(lobby && track && currentRound?.resolution && players)) {
     return (
       <div className="flex flex-col items-center justify-center space-y-4 py-12">
         <div className="flex h-16 w-16 items-center justify-center rounded-full bg-success/15 dark:bg-success/30">

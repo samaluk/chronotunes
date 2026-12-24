@@ -191,7 +191,7 @@ export const getResults = query({
 });
 
 export const playAgain = mutationWithSession({
-  args: { lobbyId: v.id("lobbies") },
+  args: { lobbyId: v.id("lobbies"), expectedGameId: v.optional(v.id("games")) },
   handler: async (ctx, args) => {
     const { lobbyId } = args;
     const { sessionId } = ctx;
@@ -204,6 +204,10 @@ export const playAgain = mutationWithSession({
     );
 
     assertLobbyStatus(lobby, "finished", "Game is not finished");
+    const gameId = lobby.activeGameId;
+    if (args.expectedGameId !== undefined && args.expectedGameId !== gameId) {
+      throw new ConvexError("The game has changed");
+    }
 
     await ctx.db.patch(lobbyId, {
       activeGameId: undefined,
@@ -222,15 +226,24 @@ export const playAgain = mutationWithSession({
       ),
     );
 
-    if (lobby.activeGameId) {
+    if (gameId) {
       const rounds = await ctx.db
         .query("rounds")
-        .filter((q) => q.eq(q.field("gameId"), lobby.activeGameId))
+        .withIndex("by_game", (q) => q.eq("gameId", gameId))
         .collect();
 
-      await Promise.all(rounds.map((round) => ctx.db.delete(round._id)));
+      await Promise.all(
+        rounds.map(async (round) => {
+          const bets = await ctx.db
+            .query("roundBets")
+            .withIndex("by_round", (q) => q.eq("roundId", round._id))
+            .collect();
+          await Promise.all(bets.map((bet) => ctx.db.delete(bet._id)));
+          await ctx.db.delete(round._id);
+        }),
+      );
 
-      const game = await ctx.db.get(lobby.activeGameId);
+      const game = await ctx.db.get(gameId);
 
       if (game) {
         await ctx.db.delete(game._id);

@@ -74,13 +74,17 @@ priv fn broken_rule(p: Play) -> Option<str> {
     if game.turn_player_id != .Some(round.turn_player_id.clone()) || game.current_round_number != round.round_number {
         return .Some("the game follows its round")
     }
-    if game.winner_player_id.is_some() && game.status != .Finished { return .Some("a winner ends the game") }
+    let at_target = p.at.players.any({ player => player.timeline.len().to_i64() >= p.at.target_timeline_size })
+    if game.winner_player_id.is_some() != (at_target || game.status == .Finished) {
+        return .Some("scoring or exhausting the catalog records a winner")
+    }
+    if at_target && round.phase != .Resolved { return .Some("a winning round is the last round") }
     if game.winner_player_id is .Some(id) {
         for player in p.at.players {
             let .Some(best) = p.at.player_index(id) else { return .Some("the winner played") }
             let longest = p.at.players[best].timeline.len()
-            if longest.to_i64() < p.at.target_timeline_size || player.timeline.len() > longest {
-                return .Some("the winner has the longest timeline, at the target")
+            if player.timeline.len() > longest {
+                return .Some("the winner has the longest timeline")
             }
         }
     }

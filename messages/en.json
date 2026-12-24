@@ -212,7 +212,8 @@
     "waitingForHost": "Waiting for host to start next round...",
     "songWas": "The song was",
     "roundResults": "Round Results",
-    "songRevealed": "The song has been revealed and results are in!"
+    "songRevealed": "The song has been revealed and results are in!",
+    "departedPlayer": "The player who left"
   },
   "gameOver": {
     "title": "Game Over!",
@@ -221,14 +222,19 @@
     "winner": "Winner",
     "finalStandings": "Final Standings",
     "songHistory": "Song History",
-    "songsCollected": "songs collected",
+    "songsCollected": "{count, plural, one {# song collected} other {# songs collected}}",
     "yearLabel": "year",
     "noSongsPlayed": "No songs played",
     "gameDuration": "Game lasted {duration}",
-    "roundsPlayed": "{count} rounds played",
+    "roundsPlayed": "{count, plural, one {# round played} other {# rounds played}}",
     "playAgain": "Play Again",
     "startingNewGame": "Starting new game...",
-    "failedToPlayAgain": "Failed to play again"
+    "failedToPlayAgain": "Failed to play again",
+    "loading": "Loading game results...",
+    "notFound": "No game results found",
+    "songsOnTimeline": "{count, plural, one {# song on timeline} other {# songs on timeline}}",
+    "songs": "{count, plural, one {song} other {songs}}",
+    "unknownDuration": "N/A"
   },
   "network": {
     "offline": "Offline. Pending requests will retry when you are back online.",

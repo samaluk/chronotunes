@@ -136,7 +136,7 @@
         "status": "finished",
         "turnOrder": ["p0", "p2", "p1", "p3"],
         "turnPlayerId": "p3",
-        "winnerPlayerId": null
+        "winnerPlayerId": "p0"
       },
       "players": [
         {
@@ -375,7 +375,7 @@
         "status": "finished",
         "turnOrder": ["p1", "p0"],
         "turnPlayerId": "p0",
-        "winnerPlayerId": null
+        "winnerPlayerId": "p0"
       },
       "players": [
         {
@@ -585,7 +585,7 @@
         "status": "finished",
         "turnOrder": ["p0", "p3", "p1", "p2"],
         "turnPlayerId": "p0",
-        "winnerPlayerId": null
+        "winnerPlayerId": "p2"
       },
       "players": [
         {
@@ -836,7 +836,7 @@
         "status": "finished",
         "turnOrder": ["p2", "p4", "p3", "p1", "p0"],
         "turnPlayerId": "p2",
-        "winnerPlayerId": null
+        "winnerPlayerId": "p0"
       },
       "players": [
         {

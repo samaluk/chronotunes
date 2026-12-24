@@ -233,6 +233,8 @@ async function savePosition(
     const winnerPlayerId = next.game.winnerPlayerId ?? undefined;
     await ctx.db.patch(gameId, { endedAt: Date.now(), status, winnerPlayerId });
     await ctx.db.patch(table.lobby._id, { status: "finished" });
+  } else if (next.game.winnerPlayerId && !table.game.winnerPlayerId) {
+    await ctx.db.patch(gameId, { winnerPlayerId: next.game.winnerPlayerId });
   }
   return { gameId, roundId };
 }
@@ -339,7 +341,7 @@ export async function advanceGame(
       gameEnded: true,
       nextRoundId: null,
       nextTurnPlayerId: null,
-      noTracksAvailable: winnerPlayerId === null,
+      noTracksAvailable: track === null,
       winnerPlayerId,
     };
   }

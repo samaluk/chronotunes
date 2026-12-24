@@ -716,48 +716,30 @@ test("resolveAndNext handles no tracks available", async () => {
 
   const lobby = await t.query(api.lobbies.get, { code });
 
-  await t.mutation(api.games.start, {
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    lobbyId: lobby!._id,
-    sessionId: asSessionId("host-notracks"),
-  });
-
-  // oxlint-disable-next-line typescript/no-non-null-assertion
-  const game = await t.query(api.games.getCurrent, { lobbyId: lobby!._id });
-  // oxlint-disable-next-line typescript/no-non-null-assertion
-  const roundId = game!.currentRoundId!;
-
+  assert(lobby);
+  const host = { lobbyId: lobby._id, sessionId: asSessionId("host-notracks") };
+  const { roundId } = await t.mutation(api.games.start, host);
   await t.run(async (ctx) => {
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    const round = await ctx.db.get(game!.currentRoundId!);
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    await ctx.db.patch(round!._id, {
+    await ctx.db.patch(roundId, {
       phase: "betting",
       placement: { proposedIndex: 0, submittedAt: Date.now() },
     });
   });
-
-  // oxlint-disable-next-line typescript/no-non-null-assertion
-  await placeDummyBets(t, lobby!._id);
-
-  await t.mutation(api.games.resolveRound, {
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    lobbyId: lobby!._id,
-    sessionId: asSessionId("host-notracks"),
-  });
-
-  const resolvedRound = await t.run(async (ctx) => await ctx.db.get(roundId));
-  expect(resolvedRound?.phase).toBe("resolved");
-
-  const result = await t.mutation(api.games.resolveAndNext, {
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    lobbyId: lobby!._id,
-    sessionId: asSessionId("host-notracks"),
-  });
+  await placeDummyBets(t, lobby._id);
+  await t.mutation(api.games.resolveRound, host);
+  const result = await t.mutation(api.games.resolveAndNext, host);
 
   expect(result.gameEnded).toBe(true);
-  expect(result.winnerPlayerId).toBeNull();
   expect(result.noTracksAvailable).toBe(true);
+  const players = await t.query(api.players.list, { lobbyId: lobby._id });
+  const leader = players.reduce((best, player) =>
+    player.timeline.length > best.timeline.length ? player : best,
+  );
+  expect(result.winnerPlayerId).toBe(leader._id);
+  await t.mutation(api.lobbies.leave, { code, sessionId: asSessionId(leader.sessionId) });
+  expect(await t.query(api.games.getResults, { lobbyId: lobby._id })).toMatchObject({
+    game: { status: "finished", winnerPlayerId: leader._id },
+  });
 });
 
 test("start sets all players' coins to lobby's startingCoins setting", async () => {
@@ -949,7 +931,9 @@ test("a won bet joins the bettor's timeline in order and can win the game", asyn
   // Everyone sees the round's result before the game ends.
   expect(await t.query(api.games.getCurrent, { lobbyId: lobby.id })).toMatchObject({
     status: "active",
+    winnerPlayerId: winnerId,
   });
+  await t.mutation(api.lobbies.leave, { code: lobby.record.code, sessionId: guest(1).sessionId });
 
   expect(await t.mutation(api.games.resolveAndNext, host)).toStrictEqual({
     gameEnded: true,
@@ -963,6 +947,30 @@ test("a won bet joins the bettor's timeline in order and can win the game", asyn
   });
   expect(await t.run(async (ctx) => ctx.db.get(lobby.id))).toMatchObject({ status: "finished" });
   await expect(t.mutation(api.games.skipTurn, host)).rejects.toThrow("Game is not active");
+});
+
+test("a rematch removes only the finished game's bets and declines", async () => {
+  const { guest, host, lobby, t } = await setupWrongPlacement({ guests: 2, targetTimelineSize: 3 });
+  const other = await factories.lobbies.createWithGame(t, "other", 1);
+  const bettor = other.playerIds[1];
+  assert(bettor);
+  const kept = await factories.roundBets.create(t, other.roundId, bettor);
+
+  await t.mutation(api.bets.preview, { ...guest(1), proposedIndex: 0 });
+  await t.mutation(api.bets.lockIn, guest(1));
+  await t.mutation(api.rounds.declineBet, guest(2));
+  await t.mutation(api.games.resolveRound, host);
+  await t.mutation(api.games.resolveAndNext, host);
+  await expect(
+    t.mutation(api.games.playAgain, { ...host, expectedGameId: other.gameId }),
+  ).rejects.toThrow("The game has changed");
+  expect(await factories.roundBets.findAllInRound(t, lobby.roundId)).toHaveLength(2);
+  await t.mutation(api.games.playAgain, { ...host, expectedGameId: lobby.gameId });
+
+  expect(await t.run(async (ctx) => ctx.db.get(lobby.roundId))).toBeNull();
+  expect(await t.run(async (ctx) => ctx.db.query("roundBets").collect())).toMatchObject([
+    { _id: kept.id, roundId: other.roundId },
+  ]);
 });
 
 test("a departing bettor releases the slot and is skipped in turn order", async () => {
