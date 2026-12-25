@@ -140,7 +140,7 @@ function useGameQueries(code: string, lobbyId: Id<"lobbies">, mounted: boolean) 
   const players = useQuery(api.players.list, haveLobby ? { lobbyId } : "skip");
   const me = useSessionQuery(api.players.getMe, haveLobby ? { lobbyId } : "skip");
   const game = useQuery(api.games.getCurrent, haveLobby ? { lobbyId } : "skip");
-  const currentRound = useSessionQuery(api.rounds.getCurrent, haveLobby ? { lobbyId } : "skip");
+  const currentRound = useQuery(api.rounds.getCurrent, haveLobby ? { lobbyId } : "skip");
 
   const turnPlayer = players?.find((p) => p._id === currentRound?.turnPlayerId);
   const turnPlayerTrackIds: Id<"tracks">[] = turnPlayer?.timeline
