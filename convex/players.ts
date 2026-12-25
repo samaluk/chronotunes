@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import type { Doc } from "./_generated/dataModel";
 import { query } from "./_generated/server";
+import { getLobbyPlayers } from "./lib/game_context";
 import { queryWithSession } from "./lib/sessions";
 import { withWholeYear } from "./lib/track_validation";
 
@@ -15,10 +16,7 @@ export const list = query({
   handler: async (ctx, args) => {
     const { lobbyId } = args;
 
-    const players = await ctx.db
-      .query("players")
-      .filter((q) => q.eq(q.field("lobbyId"), lobbyId))
-      .collect();
+    const players = await getLobbyPlayers(ctx, lobbyId);
 
     return players.map(withTimelineYears);
   },
