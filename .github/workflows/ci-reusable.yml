@@ -18,6 +18,8 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/setup-toolchain
+        with:
+          save-cache: "true"
 
       - name: Format and type-aware lint
         run: pnpm exec vp check
