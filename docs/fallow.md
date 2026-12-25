@@ -13,21 +13,21 @@ The guard refactor removes three lobby membership clone allowances and one
 editable-bet allowance. Lobby mutations share an optional first-match lookup;
 betting still requires unique membership. Lock-in and cancellation share the
 phase, membership, and editable-bet checks, but keep their own errors and writes.
-The sixteen retained allowances cover eleven theme/UI vocabulary groups and
-five distinct lifecycle/read-model groups, with reasons in the ledger below.
+The sixteen allowances at that point covered eleven theme/UI vocabulary groups
+and five distinct lifecycle/read-model groups, with reasons in the ledger below.
 
 ChronoTunes uses blocking Fallow audits and full-repository checks with an explicit reviewed-clone list. Every gate — pre-commit, pre-push, and pull-request CI — fails on enforced findings; there is no baseline. The migration from the adoption-era `new-only` gate was tracked in [#313](https://github.com/samaluk/chronotunes/issues/313). Generic validation is PR-first; default-branch workflows are reserved for genuinely post-merge behavior. Phase 1 aligns tooling and enforcement only; clone extraction and dead-code cleanup are separate work.
 
 ## Version and execution model
 
-- The `fallow` and `fallow-type-aware` dev dependencies are explicitly pinned to `3.52.0` in the manifest and lockfile, alongside Fallow's eight platform packages and bundled MCP server. The official Action is pinned to the matching `v3.52.0` release commit `45a4d53822246d9eaeca41e87b77a1a3698364e5`. Renovate groups both npm packages and the Action, but their release ages are evaluated separately. Verify all three pins on the PR before merging.
+- The `fallow` and `fallow-type-aware` dev dependencies are explicitly pinned to `4.0.0` in the manifest and lockfile, alongside Fallow's platform packages and bundled MCP server. The official Action is pinned to the matching `v4.0.0` release commit `3378684aca41d3248103fc624ccf29ab9953df48`. Renovate groups both npm packages and the Action, but their release ages are evaluated separately. Verify all three pins on the PR before merging.
 - pnpm's strict one-day minimum release-age and trust policies remain enabled without Fallow exceptions.
 - For a grouped upgrade, check the Action's one-day Renovate minimum release age from its official GitHub release publication time. pnpm checks the npm packages against their own registry publication times.
 - Keep `fallow` and `fallow-type-aware` pinned to exactly the same version: their wire protocol is version-coupled. Upgrade both packages and the matching Action together, then verify `pnpm fallow:status` before running the gates.
-- The reusable CI workflow keeps the lockfile-controlled `vp run fallow:full` full gate authoritative and uploads one fresh coverage report. The normal failing `ci / Fallow feedback` job consumes that artifact on `ubuntu-latest` for the official Action's pull-request summary, Check Run, and inline review feedback. Missing coverage fails the job instead of silently skipping analysis. The Action posts feedback even when its analysis gate fails; neither the job nor its steps use `continue-on-error`, and `fail-on-issues` retains its default `true` behavior.
+- The reusable CI workflow keeps the lockfile-controlled `vp run fallow:full` full gate authoritative and uploads one fresh coverage report. The normal failing `ci / Fallow feedback` job consumes that artifact on `ubuntu-latest` for the official Action's pull-request summary, Check Run, and inline review feedback. Missing coverage fails the job instead of silently skipping analysis. The Action posts feedback even when its analysis gate fails; neither the job nor its steps use `continue-on-error`, and `fail-on-findings: true` makes counted warnings blocking.
 - The repo-local MCP entry in `.opencode/opencode.json` runs `pnpm exec fallow-mcp`.
 - The committed `.agents/skills/fallow` and `.agents/skills/fallow-setup` skills are official pointers to the version-matched skills in `node_modules/fallow/skills/`, not independently maintained copies. Keep project policy here, not in the generated pointers.
-- Refresh pointers after an upgrade with `pnpm exec fallow agent install --harness codex --harness cursor --without guide --without mcp --without hooks`, then run `pnpm exec fallow agent status`. Both shared skill rows must say `installed` and `pointer skill` for the pinned version. The initial conversion used `--force` only to replace the previously unmarked vendored skill. Existing hk hooks and the repo-local MCP entry remain authoritative; other agent surfaces are deliberately not installed.
+- Refresh pointers after an upgrade with `pnpm exec fallow setup agent install --harness codex --without guide --without mcp --without hooks`, then run `pnpm exec fallow setup agent status`. Both shared skill rows must say `installed` and `pointer skill` for the pinned version. The initial conversion used `--force` only to replace the previously unmarked vendored skill. Existing hk hooks and the repo-local MCP entry remain authoritative; other agent surfaces are deliberately not installed.
 - `.fallow/` is ignored local tool state, not a committed baseline.
 
 Official references: [agent skills](https://fallow.tools/docs/integrations/agent-skills/), [Git hooks](https://fallow.tools/docs/cli/hooks/), [GitHub Action](https://fallow.tools/docs/integrations/ci-github/), and [duplication](https://fallow.tools/docs/analysis/duplication/).
@@ -189,6 +189,40 @@ still fail. A broken test project's `extends` fails the covered audit and health
 commands specifically through `type-aware-require`; a candidate-free dead-code
 scan alone does not need to start that semantic analysis.
 
+### 4.0.0 adoption
+
+The CLI and companion use protocol 21. The official Action reads
+`typeAware.require: "complete"` from the project config. The audit blocks on
+counted warnings, and the project-wide architecture command covers cycles,
+boundaries, and policy findings that v4 moved out of dead-code.
+
+The migration retains v3's duplication normalization and current file scope.
+V3 excluded `*.test.*` from duplication. V4 would additionally exclude paths
+such as `convex/test/`, so the config keeps the narrower v3 exclusion. The
+standalone duplication threshold is zero.
+
+Unfiltered runs of 3.59.1 and 4.0.0 on the same source tree matched these eight
+blocking groups by file, span, and occurrence count. The reasons are recorded
+under their v3 keys in the ledger below. The migration audit flags the new
+fingerprints as added ignore patterns because the keys changed. Each entry
+keeps the same source spans and occurrence count.
+
+| v3 key           | v4 key                   |
+| ---------------- | ------------------------ |
+| `dup:17900347:7` | `dup:342847a517900347:7` |
+| `dup:f9db1a25:2` | `dup:69324837f9db1a25:2` |
+| `dup:0ac88ddf:2` | `dup:c1b445ad0ac88ddf:2` |
+| `dup:4aec9a2c:2` | `dup:b6c523b94aec9a2c:2` |
+| `dup:74ee6e0c:2` | `dup:5655bc0474ee6e0c:2` |
+| `dup:550f178f:2` | `dup:db6e39ee550f178f:2` |
+| `dup:f90e8df4:2` | `dup:7ffb7679f90e8df4:2` |
+| `dup:1592b763:2` | `dup:97eb4ba51592b763:2` |
+
+The reviewed skeleton groups `dup:00e1ba20:2` and `dup:037cfe24:3` still match
+the same source spans. V4 reports them as advisory near clones, so they stay
+visible in the report without allowance keys. The other six v3 keys matched no
+group in either run and were removed.
+
 ## Gate semantics
 
 `.fallowrc.json` sets:
@@ -196,7 +230,7 @@ scan alone does not need to start that semantic analysis.
 ```json
 {
   "typeAware": { "enabled": true, "require": "complete" },
-  "audit": { "gate": "all", "typeAware": true }
+  "audit": { "gate": "all", "typeAware": true, "failOnFindings": true }
 }
 ```
 
@@ -211,11 +245,12 @@ There are no committed Fallow baselines, regression snapshots, freshness checks,
 vp run fallow              # Bare CLI passthrough
 vp run fallow:staged       # Pre-commit: audit scoped to the staged diff (gate all)
 vp run fallow:audit        # Covered changed-code audit (gate all)
-vp run fallow:full         # Audit + dead-code + dupes + health, all blocking
+vp run fallow:full         # Audit + dead-code + architecture + duplication + health
 
 # Standalone blocking analyzers
 vp run fallow:dead-code    # Full-repository dead-code probe
-vp run fallow:dupes        # Semantic + near-duplicate probe
+vp run fallow:architecture # Full-repository cycle, boundary, and policy probe
+vp run fallow:dupes        # Duplication gate with advisory near-clone details
 vp run fallow:health       # Coverage-aware complexity and CRAP probe
 
 # Inspection utilities
@@ -226,7 +261,7 @@ vp run fallow:security     # Unverified security candidates for human review
 vp run fallow:suppressions # Suppression and stale-suppression inventory
 ```
 
-`fallow:full` starts with the covered changed-code audit and then runs the three project-wide analyzers. The audit uses `gate: all`, so every finding in changed files blocks; each standalone analyzer also exits nonzero for its own findings. Duplication has no measurable percentage headroom: the standalone command uses the smallest positive threshold supported by the pinned CLI so every semantic or near clone must be refactored or represented by a reviewed fingerprint and occurrence count in `duplicates.ignoredClones`.
+`fallow:full` starts with the covered changed-code audit and then runs the four project-wide analyzers. The audit uses `gate: all`, so every finding in changed files blocks; each standalone analyzer also exits nonzero for its own findings. The standalone duplication command uses a zero threshold for all blocking clone groups. The reviewed `duplication.ignoredClones` entries bind a fingerprint to its occurrence count.
 
 `fallow:full` consumes fresh Istanbul coverage produced by `vp run test:coverage` in the same step chain for both audit and health — keep that ordering wherever these run.
 
@@ -253,8 +288,8 @@ The static locale catalog in `src/i18n/messages.ts` replaces a template-literal 
 
 The configuration enables:
 
-- `private-type-leaks`, stale suppressions, and missing suppression reasons as errors.
-- Semantic duplication plus near-duplicate detection with `minLines: 8`, `minTokens: 60`, `minOccurrences: 2`, import wiring ignored, and no percentage threshold. The reviewed `ignoredClones` list is keyed by fingerprint and current occurrence count, so content or count changes report again.
+- `private-type-leak`, stale suppressions, and missing suppression reasons as errors.
+- Loose duplication plus advisory near-duplicate detection with `minLines: 8`, `minTokens: 60`, `minOccurrences: 2`, and import wiring ignored. The reviewed `ignoredClones` list is keyed by fingerprint and current occurrence count, so content or count changes report again.
 - Health thresholds of cyclomatic 20, cognitive 15, CRAP 30, and unit size 60.
 - Istanbul coverage from `coverage/coverage-final.json` for CRAP and coverage-gap analysis.
 - Five explicit zones: Convex backend, app routes, components, shared library, and i18n. The generated Convex API is excluded from analysis entirely (see below), so it is no longer a zone. The rules prevent i18n from importing application code and keep backend/framework direction explicit. Boundary inspection reports zero violations.
@@ -267,7 +302,7 @@ The remaining exclusions are narrow and intentional:
 - `src/components/ui/*.tsx` exports are the generated-style shadcn component surface and are consumed by convention.
 - `@edge-runtime/vm` is a provider/runtime dependency; `tailwindcss` is consumed by the build pipeline; `react-doctor` and `shadcn` are CLI dev tools.
 
-## Current state and dispositions
+## Initial zero-debt status and dispositions
 
 Full-repository probes on the stack tip (Fallow 3.20.0, 302 tests):
 
@@ -284,13 +319,11 @@ Dispositions for the advisory surfaces named in #313's exit criterion 5:
 - Coverage gaps: the CRAP gate forces coverage wherever untested complexity breaches the health thresholds (the game hot paths decomposed in this stack all carry render suites); remaining uncovered files are UI shells, generated bindings, and config entry points where behavior is pinned by type-aware analysis. Coverage-gap findings stay `off` in rules because the CRAP gate is the enforcement surface.
 - Duplication dispositions: one genuine repeated range-normalization block was refactored; the remaining 25 stable groups are individually fingerprinted below because extraction would reduce clarity or discard intentional fixture/design-token structure. A changed clone body or occurrence count is intentionally unreviewed and blocks until reclassified.
 
-### Current reviewed-clone list (3.51.0)
+### Reviewed-clone ledger (v3)
 
 `duplicates.ignoredClones` is Fallow's official reviewed-clone list, not a baseline.
-The table below is the authoritative ledger: exactly the 16 count-locked keys
-in `.fallowrc.json`. An unfiltered semantic/near run of the pinned CLI confirms
-every key and occurrence count. Historical tables below preserve earlier review provenance, not active
-allowances. The settings-validator consolidation retired `dup:569d2cc6:2` by
+The table records the sixteen keys carried over from the v3 review. See the
+4.0.0 adoption notes above for their current dispositions. The settings-validator consolidation retired `dup:569d2cc6:2` by
 sharing one backend validator between schema and API. Changed content or
 occurrence counts must be reviewed again; do not
 regenerate this list merely to make a gate pass.
@@ -403,10 +436,10 @@ All exit criteria from #313 are green and enforced:
 
 ```bash
 vp run fallow:audit   # exit 0 (audit --gate all with fresh coverage)
-pnpm exec fallow dead-code --type-aware --fail-on-issues   # exit 0
-pnpm exec fallow dupes --mode semantic --near --threshold 5e-324 --fail-on-issues  # exit 0 (0 unreviewed groups)
-pnpm exec fallow health --type-aware \
-  --coverage coverage/coverage-final.json --coverage-root "$PWD" --fail-on-issues   # exit 0
+vp run fallow:dead-code
+vp run fallow:architecture
+vp run fallow:dupes
+vp run fallow:health
 ```
 
 Representative failure probes (exit criterion 6), run before flipping hooks/CI to strict gates:
@@ -423,7 +456,7 @@ Representative failure probes (exit criterion 6), run before flipping hooks/CI t
 
 During the migration, the standalone probes were also observed failing on the real inherited debt as each category was driven to zero (dead-code 91 → 0, health hotspots 42 → 0, duplication 102 → 0 unreviewed groups); per-PR evidence is in the #342–#348 PR descriptions.
 
-`vp run fallow:full` chains the strict changed-code audit, dead-code, duplication, and health analyses. The hk pre-commit runs the staged-diff audit (`fallow:staged`, gate all), pre-push runs the covered full scan, and reusable CI runs it once per PR. The native PR feedback is audit-based with `gate: all`.
+`vp run fallow:full` chains the strict changed-code audit, dead-code, architecture, duplication, and health analyses. The hk pre-commit runs the staged-diff audit (`fallow:staged`, gate all), pre-push runs the covered full scan, and reusable CI runs it once per PR. The native PR feedback is audit-based with `gate: all`.
 
 ### 3.44.0 reviewed clone refresh
 

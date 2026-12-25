@@ -142,7 +142,7 @@ jobs:
           command: audit
           gate: all
           type-aware: true
-          type-aware-require: complete
+          fail-on-findings: true
           coverage: coverage/coverage-final.json
           coverage-root: ${{ github.workspace }}
           comment: true

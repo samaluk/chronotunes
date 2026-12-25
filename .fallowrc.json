@@ -34,40 +34,56 @@
     ]
   },
   "rules": {
-    "duplicate-export-aliases": "error",
-    "unlisted-binaries": "error",
-    "unused-namespace-members": "error",
-    "private-type-leaks": "error",
-    "stale-suppressions": "error",
-    "require-suppression-reason": "error"
+    "duplicate-export-alias": "error",
+    "unlisted-binary": "error",
+    "unused-namespace-member": "error",
+    "private-type-leak": "error",
+    "stale-suppression": "error",
+    "missing-suppression-reason": "error",
+    "unused-enum-member": "error",
+    "unused-class-member": "error",
+    "high-cyclomatic-complexity": "error",
+    "high-cognitive-complexity": "error",
+    "high-crap-score": "error",
+    "long-file": "error",
+    "unresolved-import": "error",
+    "duplicate-export": "error",
+    "unresolved-catalog-reference": "error",
+    "misconfigured-dependency-override": "error",
+    "route-collision": "error",
+    "dynamic-segment-name-conflict": "error"
   },
   "circularDependencies": {
     "ignoreLazyImports": true
   },
-  "duplicates": {
-    "mode": "semantic",
+  "duplication": {
+    "mode": "loose",
     "near": true,
     "minLines": 8,
     "minTokens": 60,
     "minOccurrences": 2,
     "ignoreImports": true,
     "ignoredClones": [
-      "dup:00e1ba20:2",
-      "dup:17900347:7",
-      "dup:f9db1a25:2",
-      "dup:0ac88ddf:2",
-      "dup:4aec9a2c:2",
-      "dup:037cfe24:3",
-      "dup:74ee6e0c:2",
-      "dup:e19c3ce8:2",
-      "dup:550f178f:2",
-      "dup:407c8433:2",
-      "dup:7dc45697:2",
-      "dup:f90e8df4:2",
-      "dup:3f3c0fc5:2",
-      "dup:1592b763:2",
-      "dup:685b72e7:2",
-      "dup:4001ac65:2"
+      "dup:342847a517900347:7",
+      "dup:69324837f9db1a25:2",
+      "dup:c1b445ad0ac88ddf:2",
+      "dup:b6c523b94aec9a2c:2",
+      "dup:5655bc0474ee6e0c:2",
+      "dup:db6e39ee550f178f:2",
+      "dup:7ffb7679f90e8df4:2",
+      "dup:97eb4ba51592b763:2"
+    ],
+    "normalization": {
+      "ignoreStringValues": true,
+      "ignoreNumericValues": true,
+      "consistentIdentifiers": false
+    },
+    "ignoreSymlinks": false,
+    "tests": {
+      "ignore": false
+    },
+    "ignore": [
+      "**/*.test.*"
     ]
   },
   "health": {
@@ -79,7 +95,8 @@
   },
   "audit": {
     "gate": "all",
-    "typeAware": true
+    "typeAware": true,
+    "failOnFindings": true
   },
   "boundaries": {
     "zones": [
@@ -175,5 +192,11 @@
         "playwright.config.ts"
       ]
     }
+  },
+  "security": {
+    "candidates": [
+      "security-sinks",
+      "server-leaks"
+    ]
   }
 }
