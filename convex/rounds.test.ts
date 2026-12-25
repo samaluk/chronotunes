@@ -116,6 +116,32 @@ test("getCurrent returns current round for active game", async () => {
   expect(result?.startedAt).toBeDefined();
 });
 
+test("getCurrent shows the same round with a session, for clients loaded earlier, and without one", async () => {
+  const t = convexTest(schema, modules);
+
+  await seedTestData(t);
+
+  const sessionId = asSessionId("host-session-shared");
+  const { code } = await t.mutation(api.lobbies.create, { displayName: "HostShared", sessionId });
+  await t.mutation(api.lobbies.join, {
+    code,
+    displayName: "PlayerShared",
+    sessionId: asSessionId("player-session-shared"),
+  });
+  const lobby = await t.query(api.lobbies.get, { code });
+  if (!lobby) {
+    throw new Error("Lobby not found");
+  }
+  const { roundId } = await t.mutation(api.games.start, { lobbyId: lobby._id, sessionId });
+
+  const shared = await t.query(api.rounds.getCurrent, { lobbyId: lobby._id });
+
+  expect(shared).toMatchObject({ _id: roundId, phase: "placing" });
+  expect(await t.query(api.rounds.getCurrent, { lobbyId: lobby._id, sessionId })).toStrictEqual(
+    shared,
+  );
+});
+
 test("getCurrent hides track details during placing phase for non-host", async () => {
   const t = convexTest(schema, modules);
 

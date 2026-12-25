@@ -1,11 +1,16 @@
 import { v } from "convex/values";
 
+import { query } from "./_generated/server";
 import { confirmationMutation, previewSlot, slotArgs } from "./lib/game_moves";
-import { mutationWithSession, queryWithSession } from "./lib/sessions";
+import { mutationWithSession } from "./lib/sessions";
 import { withWholeYear } from "./lib/track_validation";
 
-export const getCurrent = queryWithSession({
-  args: { lobbyId: v.id("lobbies") },
+/**
+ * Everyone in the lobby shares one cached result, so nothing here may depend on the caller. Clients
+ * loaded before that still send a session.
+ */
+export const getCurrent = query({
+  args: { lobbyId: v.id("lobbies"), sessionId: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { lobbyId } = args;
 
