@@ -115,13 +115,9 @@ stage them explicitly. Keep the hk version in `mise.toml` and both package impor
 ## Before submitting (must pass)
 
 ```bash
-vp run test:coverage        # Provide coverage for the hk audit
-hk check --all
-vp run next:typegen
 vp run convex:typegen        # Requires the local Convex daemon
-vp run typecheck             # Native TypeScript check for the Next.js project
-vp test
-hk run pre-push              # Includes coverage, Fallow and React Doctor
+hk run pre-push </dev/null   # Format, lint, types, tests with coverage, Fallow and React Doctor
+hk check --all               # Also rejects lint warnings
 vp run build
 vp run test:e2e:install      # Once per Playwright browser version
 vp run test:e2e:build

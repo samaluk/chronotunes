@@ -39,9 +39,9 @@
     "fallow:fix:preview": "fallow fix --type-aware --dry-run",
     "fallow:fix": "fallow fix --type-aware",
     "react-doctor": "react-doctor --verbose",
-    "react-doctor:staged": "react-doctor --staged --yes --no-score --blocking warning",
-    "react-doctor:changed": "react-doctor --scope changed --base origin/master --yes --no-score --blocking warning",
-    "react-doctor:full": "react-doctor --scope full --yes --no-score --blocking warning"
+    "react-doctor:staged": "REACT_DOCTOR_PARALLEL=2 react-doctor --staged --yes --no-score --blocking warning",
+    "react-doctor:changed": "REACT_DOCTOR_PARALLEL=2 react-doctor --scope changed --base origin/master --yes --no-score --blocking warning",
+    "react-doctor:full": "REACT_DOCTOR_PARALLEL=2 react-doctor --scope full --yes --no-score --blocking warning"
   },
   "dependencies": {
     "@convex-dev/presence": "0.4.1",
