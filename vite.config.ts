@@ -32,6 +32,20 @@ export default defineConfig({
           "shadcn/require-static-classes": "off",
         },
       },
+      {
+        files: ["convex/**/*.ts"],
+        excludeFiles: ["convex/**/*.test.ts", "convex/test/**", "convex/host_disconnect.ts"],
+        rules: {
+          "eslint/no-restricted-properties": [
+            "error",
+            {
+              property: "field",
+              message:
+                "A database filter reads the whole table and reruns on every write to it. Use withIndex.",
+            },
+          ],
+        },
+      },
     ],
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",

@@ -363,7 +363,7 @@ export async function startGame(
   const { maxYear, minYear, startingCoins } = lobby.settings;
   const catalog = await ctx.db
     .query("tracks")
-    .filter((q) => q.and(q.gte(q.field("year"), minYear), q.lte(q.field("year"), maxYear)))
+    .withIndex("by_year", (q) => q.gte("year", minYear).lte("year", maxYear))
     .collect();
 
   const table: Table = { bets: [], game: null, lobby, players, round: null, track: null };

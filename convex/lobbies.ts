@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
+import { getLobbyPlayers } from "./lib/game_context";
 import { DEFAULT_SETTINGS, generateLobbyCode, lobbySettingsValidator } from "./lib/lobby_settings";
 import { mutationWithSession } from "./lib/sessions";
 
@@ -18,7 +19,7 @@ const assertDisplayName = (displayName: string) => {
 const getLobbyByCode = async (ctx: MutationCtx, code: string) => {
   const lobby = await ctx.db
     .query("lobbies")
-    .filter((q) => q.eq(q.field("code"), normalizeLobbyCode(code)))
+    .withIndex("by_code", (q) => q.eq("code", normalizeLobbyCode(code)))
     .first();
 
   if (!lobby) {
@@ -51,7 +52,7 @@ export const create = mutationWithSession({
       code = generateLobbyCode();
       const existing = await ctx.db
         .query("lobbies")
-        .filter((q) => q.eq(q.field("code"), code))
+        .withIndex("by_code", (q) => q.eq("code", code))
         .first();
       if (!existing) {
         break;
@@ -149,10 +150,7 @@ export const leave = mutationWithSession({
     await ctx.db.delete(player._id);
 
     if (player.isHost) {
-      const remainingPlayers = await ctx.db
-        .query("players")
-        .filter((q) => q.eq(q.field("lobbyId"), lobby._id))
-        .collect();
+      const remainingPlayers = await getLobbyPlayers(ctx, lobby._id);
 
       if (remainingPlayers.length === 0) {
         await ctx.db.delete(lobby._id);
@@ -173,7 +171,7 @@ export const get = query({
 
     const lobby = await ctx.db
       .query("lobbies")
-      .filter((q) => q.eq(q.field("code"), normalizeLobbyCode(code)))
+      .withIndex("by_code", (q) => q.eq("code", normalizeLobbyCode(code)))
       .first();
 
     return lobby;

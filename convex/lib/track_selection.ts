@@ -1,5 +1,6 @@
 import type { Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { getLobbyPlayers } from "./game_context";
 
 export interface TrackSelectionOptions {
   gameId: Id<"games">;
@@ -22,7 +23,7 @@ export async function selectTrackForRound(
 
   const allTracks = await ctx.db
     .query("tracks")
-    .filter((q) => q.and(q.gte(q.field("year"), minYear), q.lte(q.field("year"), maxYear)))
+    .withIndex("by_year", (q) => q.gte("year", minYear).lte("year", maxYear))
     .collect();
 
   if (allTracks.length === 0) {
@@ -54,7 +55,7 @@ async function getUsedTrackIds(ctx: QueryCtx, gameId: Id<"games">): Promise<Set<
 
   const rounds = await ctx.db
     .query("rounds")
-    .filter((q) => q.eq(q.field("gameId"), gameId))
+    .withIndex("by_game", (q) => q.eq("gameId", gameId))
     .collect();
 
   for (const round of rounds) {
@@ -66,10 +67,7 @@ async function getUsedTrackIds(ctx: QueryCtx, gameId: Id<"games">): Promise<Set<
     return usedTrackIds;
   }
 
-  const players = await ctx.db
-    .query("players")
-    .filter((q) => q.eq(q.field("lobbyId"), game.lobbyId))
-    .collect();
+  const players = await getLobbyPlayers(ctx, game.lobbyId);
 
   for (const player of players) {
     for (const entry of player.timeline) {
