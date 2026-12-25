@@ -1,6 +1,11 @@
 name: Setup Node and pnpm
 description: Install the package.json toolchain and frozen dependencies
 
+inputs:
+  save-cache:
+    description: Save the shared pnpm store after a cache miss
+    default: "false"
+
 runs:
   using: composite
   steps:
@@ -8,4 +13,5 @@ runs:
       with:
         dest: ~/setup-pnpm
         cache: true
+        save-cache: ${{ inputs.save-cache }}
         frozen-lockfile: true
