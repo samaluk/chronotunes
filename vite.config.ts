@@ -158,6 +158,7 @@ export default defineConfig({
     coverage: {
       reporter: ["text", "json"],
     },
+    maxWorkers: 2,
     projects: [
       // Project for React component tests (jsdom environment)
       {
@@ -171,6 +172,7 @@ export default defineConfig({
           environment: "jsdom",
           include: ["src/**/*.test.{ts,tsx}", "components/**/*.test.{ts,tsx}"],
           name: "react",
+          pool: "vmThreads",
           server: { deps: { inline: ["next-intl"] } },
           setupFiles: ["./vitest.setup.ts"],
         },
