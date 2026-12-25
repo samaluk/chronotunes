@@ -197,6 +197,7 @@ export default defineConfig({
           environment: "edge-runtime",
           include: ["convex/**/*.test.ts"],
           name: "convex",
+          pool: "threads",
           server: { deps: { inline: ["convex-test"] } },
         },
       },
