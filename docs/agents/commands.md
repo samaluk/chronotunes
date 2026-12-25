@@ -49,11 +49,12 @@ vp lint --print-config      # Print the resolved lint configuration
 vp run fallow              # Bare CLI passthrough
 vp run fallow:staged       # Audit against HEAD with gate all
 vp run fallow:audit        # Covered changed-code audit, gate all
-vp run fallow:full         # Audit + dead-code + dupes + health, all blocking
+vp run fallow:full         # Audit + dead-code + architecture + duplication + health
 
 # Standalone blocking analyzers
 vp run fallow:dead-code     # Full-repository dead-code probe
-vp run fallow:dupes         # Semantic + near-duplicate probe
+vp run fallow:architecture # Full-repository cycle, boundary, and policy probe
+vp run fallow:dupes         # Duplication gate with advisory near-clone details
 vp run fallow:health        # Complexity and coverage-aware health probe
 
 # Inspection utilities
@@ -64,7 +65,7 @@ vp run fallow:security      # Unverified security candidates for human review
 vp run fallow:suppressions  # Suppression and stale-suppression inventory
 ```
 
-See [docs/fallow.md](../fallow.md) for gate semantics, dispositions, CI workflows, and configuration. Every gate fails on any finding; there are no baselines or regression scripts. Run `vp run test:coverage` before `vp run fallow:full` so its audit and health legs consume fresh Istanbul output. The pull-request workflow feeds that same report to the official pinned Fallow Action's `audit --gate all` run for native summary, Check Run, and review-comment feedback.
+See [docs/fallow.md](../fallow.md) for gate semantics, dispositions, CI workflows, and configuration. Each gate fails on enforced findings. There are no baselines or regression scripts. Run `vp run test:coverage` before `vp run fallow:full` so its audit and health legs consume fresh Istanbul output. The pull-request workflow feeds that same report to the official pinned Fallow Action's `audit --gate all` run for native summary, Check Run, and review-comment feedback.
 
 ## Type generation
 

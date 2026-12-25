@@ -10,8 +10,8 @@ local fallow_staged = new Step {
   stomp = true
 }
 
-// Pre-push: full zero-debt scan (audit + dead-code + dupes + health) after
-// normal checks and fresh coverage; every finding blocks.
+// Pre-push: full zero-debt scan after normal checks and fresh coverage.
+// Includes audit, dead code, architecture, duplication, and health.
 local fallow_full = new Step {
   check = "pnpm exec vp check && pnpm exec vp run next:typegen && pnpm exec vp run typecheck && pnpm exec vp run test:coverage && pnpm exec vp run fallow:full"
   stomp = true
