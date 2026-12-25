@@ -137,7 +137,7 @@ jobs:
       - uses: ./.github/actions/setup-toolchain
 
       - name: Fallow (native PR feedback)
-        uses: fallow-rs/fallow@24e8f4ba29795d510fa75364f3ed530817eb8e83 # v3.59.1
+        uses: fallow-rs/fallow@3378684aca41d3248103fc624ccf29ab9953df48 # v4.0.0
         with:
           command: audit
           gate: all
