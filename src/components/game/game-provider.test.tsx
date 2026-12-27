@@ -110,6 +110,15 @@ describe("deriveRoundState", () => {
     });
   });
 
+  it("projects the selected timeline from the latest roster and drops departed seats", () => {
+    const selected = playerA._id;
+    const updated = createPlayer("a", { coins: 4 });
+    const latest = deriveRoundState({ ...baseArgs, selected, players: [playerB, updated] });
+    expect(latest.selectedPlayerForTimeline).toStrictEqual(updated);
+    const left = deriveRoundState({ ...baseArgs, selected, players: [playerB] });
+    expect(left.selectedPlayerForTimeline).toBeNull();
+  });
+
   it("marks a finished game", () => {
     const derived = deriveRoundState({
       ...baseArgs,

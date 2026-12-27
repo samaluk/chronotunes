@@ -1,8 +1,8 @@
+import { providers } from "./lib/providers";
 import { decide } from "../engine/bridge/wasm";
 import { v } from "convex/values";
 
 import {
-  createMockPlaybackResolver,
   createYouTubeApiPlaybackResolver,
   type PlaybackResolutionIssue,
   resolveCatalogPlaybackReferences,
@@ -14,7 +14,7 @@ import {
   deriveCatalogTracks,
 } from "./lib/spotify";
 import { fetchSpotifyPlaylist, type SpotifyPlaylistFetchResult } from "./lib/spotify_fetcher";
-import { baseTrackImportFields, validateBatch, validateTrackItem } from "./lib/track_validation";
+import { baseTrackImportFields, importBatch } from "./lib/track_validation";
 
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation } from "./_generated/server";
@@ -74,28 +74,13 @@ export const replaceCatalog = internalMutation({
   handler: async (ctx, args) => {
     const { tracks, source = "spotify-playlist" } = args;
 
-    validateBatch(tracks.length, true);
-
-    // Step 1: Strictly validate ALL tracks before touching the database.
-    for (const track of tracks) {
-      validateTrackItem(track);
-    }
-
-    // Step 2: Clear existing catalog tracks
-    const existingTracks = await ctx.db.query("tracks").collect();
-    await Promise.all(existingTracks.map((track) => ctx.db.delete(track._id)));
-
-    // Step 3: Insert new validated tracks
-    const now = Date.now();
-    const insertedIds = await Promise.all(
-      tracks.map((track) => ctx.db.insert("tracks", buildTrackRecord(track, source, now))),
+    const { deletedCount, importedCount, trackIds } = await importBatch(
+      ctx,
+      tracks,
+      "catalog",
+      (track, now) => buildTrackRecord(track, source, now),
     );
-
-    return {
-      deletedCount: existingTracks.length,
-      importedCount: insertedIds.length,
-      trackIds: insertedIds,
-    };
+    return { deletedCount, importedCount, trackIds };
   },
 });
 
@@ -191,9 +176,11 @@ export const importSpotifyPlaylist = internalAction({
     });
 
     const derivation = deriveCatalogTracks(fetchResult.items);
-    const playbackResolver = youtubeApiKey?.trim()
-      ? createYouTubeApiPlaybackResolver(youtubeApiKey)
-      : createMockPlaybackResolver({});
+    const { playback } = providers({ video: Boolean(youtubeApiKey?.trim()) });
+    const playbackResolver =
+      playback === "youtube"
+        ? createYouTubeApiPlaybackResolver(youtubeApiKey ?? "")
+        : async () => null;
 
     const playbackResolution = await resolveCatalogPlaybackReferences(
       derivation.validTracks,

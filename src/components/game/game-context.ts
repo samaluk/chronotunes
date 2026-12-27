@@ -82,6 +82,7 @@ export function useGame(): GameContextValue {
 
 /** Round-derived values the provider computes from its raw props. */
 export interface DerivedRoundState {
+  selectedPlayerForTimeline: GameState["selectedPlayerForTimeline"];
   isGameFinished: boolean;
   isMyTurn: boolean;
   phase: RoundPhase;
@@ -94,6 +95,7 @@ export interface DerivedRoundState {
  * rendering.
  */
 export function deriveRoundState(args: {
+  selected?: Id<"players">;
   currentRound: CurrentRound | null;
   game: Doc<"games"> | null;
   me: Omit<Doc<"players">, "sessionId"> | null;
@@ -103,12 +105,14 @@ export function deriveRoundState(args: {
 
   const {
     turn,
+    selected,
     phase,
     mine: isMyTurn,
     finished,
   } = project({
     turn: currentRound?.turnPlayerId,
     viewer: me?._id,
+    selected: args.selected,
     seats: players.map((p) => p._id),
     status: game?.status,
     phase: currentRound?.phase,
@@ -125,6 +129,7 @@ export function deriveRoundState(args: {
     : null;
 
   return {
+    selectedPlayerForTimeline: selected === null ? null : (players[selected] ?? null),
     isGameFinished: finished,
     isMyTurn,
     phase,

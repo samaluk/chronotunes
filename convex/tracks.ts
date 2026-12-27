@@ -2,12 +2,7 @@ import { findCurrentRound } from "./lib/game_context";
 import { project } from "../engine/bridge/projection";
 import { v } from "convex/values";
 
-import {
-  baseTrackImportFields,
-  validateBatch,
-  validateTrackItem,
-  withWholeYear,
-} from "./lib/track_validation";
+import { baseTrackImportFields, importBatch, withWholeYear } from "./lib/track_validation";
 
 import { internalQuery, mutation, query } from "./_generated/server";
 
@@ -140,30 +135,22 @@ export const importTracks = mutation({
   handler: async (ctx, args) => {
     const { tracks } = args;
 
-    validateBatch(tracks.length);
-
-    const importedIds: string[] = [];
-    const now = Date.now();
-
-    const trackIds = await Promise.all(
-      tracks.map((track) => {
-        validateTrackItem(track);
-
-        return ctx.db.insert("tracks", {
-          artist: track.artist.trim(),
-          createdAt: now,
-          externalIds: track.youtubeVideoId ? { youtubeVideoId: track.youtubeVideoId.trim() } : {},
-          links: {},
-          source: "import",
-          title: track.title.trim(),
-          year: track.year,
-          ...(track.mbid ? { mbid: track.mbid.trim() } : {}),
-          ...(track.durationMs === undefined ? {} : { durationMs: track.durationMs }),
-        });
+    const { importedCount, trackIds } = await importBatch(
+      ctx,
+      tracks,
+      "append",
+      (track, createdAt) => ({
+        artist: track.artist.trim(),
+        createdAt,
+        externalIds: track.youtubeVideoId ? { youtubeVideoId: track.youtubeVideoId.trim() } : {},
+        links: {},
+        source: "import",
+        title: track.title.trim(),
+        year: track.year,
+        mbid: track.mbid?.trim(),
+        durationMs: track.durationMs,
       }),
     );
-    importedIds.push(...trackIds);
-
-    return { importedCount: importedIds.length, trackIds: importedIds };
+    return { importedCount, trackIds };
   },
 });

@@ -32,16 +32,8 @@ export function GameProvider({
   revealedTracks,
   sessionId,
 }: Readonly<GameProviderProps>): React.ReactNode {
-  const [selectedPlayerForTimeline, setSelectedPlayerForTimeline] = useState<Omit<
-    Doc<"players">,
-    "sessionId"
-  > | null>(null);
-
-  const derived = deriveRoundState({ currentRound, game, me, players });
-
-  const handleModalClose = (): void => {
-    setSelectedPlayerForTimeline(null);
-  };
+  const [selected, setSelected] = useState<Id<"players">>();
+  const derived = deriveRoundState({ currentRound, game, me, players, selected });
 
   const state: GameState = {
     bettingWindowSeconds: lobby?.settings?.bettingWindowSeconds,
@@ -54,7 +46,7 @@ export function GameProvider({
     phase: derived.phase,
     players,
     revealedTracks,
-    selectedPlayerForTimeline,
+    selectedPlayerForTimeline: derived.selectedPlayerForTimeline,
     showLiveBets: lobby?.settings?.showLiveBets ?? false,
     track: derived.track,
     turnPlayer: derived.turnPlayer,
@@ -62,8 +54,8 @@ export function GameProvider({
   };
 
   const actions: GameActions = {
-    handleModalClose,
-    setSelectedPlayerForTimeline,
+    handleModalClose: () => setSelected(undefined),
+    setSelectedPlayerForTimeline: (player) => setSelected(player?._id),
   };
 
   const meta: GameMeta = { code, lobbyId, sessionId };

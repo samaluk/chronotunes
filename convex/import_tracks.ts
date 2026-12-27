@@ -1,7 +1,7 @@
 import { decide } from "../engine/bridge/wasm";
 import { ConvexError, v } from "convex/values";
 
-import { validateBatch, validateTrackItem } from "./lib/track_validation";
+import { importBatch } from "./lib/track_validation";
 
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
@@ -124,58 +124,23 @@ export const importTracksFromCsv = internalMutation({
   handler: async (ctx, args) => {
     const { tracks, clearExisting } = args;
 
-    validateBatch(tracks.length);
-
-    let deletedCount = 0;
-    if (clearExisting) {
-      const existingTracks = await ctx.db.query("tracks").collect();
-      await Promise.all(existingTracks.map((track) => ctx.db.delete(track._id)));
-      deletedCount = existingTracks.length;
-    }
-
-    const importedIds: string[] = [];
-    const now = Date.now();
-
-    const importResults = await Promise.all(
-      tracks.map(async (track) => {
-        try {
-          validateTrackItem(track);
-
-          const trackId = await ctx.db.insert("tracks", {
-            artist: track.artist.trim(),
-            createdAt: now,
-            externalIds: buildExternalIds(track),
-            links: buildLinks(track),
-            source: "import",
-            title: track.title.trim(),
-            year: track.year,
-            ...(track.mbid ? { mbid: track.mbid.trim() } : {}),
-            ...(track.durationMs === undefined ? {} : { durationMs: track.durationMs }),
-          });
-
-          return { success: true as const, trackId };
-        } catch (error) {
-          console.error(`Failed to import track "${track.title}":`, error);
-          return { success: false as const };
-        }
+    const result = await importBatch(
+      ctx,
+      tracks,
+      clearExisting ? "replaceCsv" : "csv",
+      (track, createdAt) => ({
+        artist: track.artist.trim(),
+        createdAt,
+        externalIds: buildExternalIds(track),
+        links: buildLinks(track),
+        source: "import",
+        title: track.title.trim(),
+        year: track.year,
+        mbid: track.mbid?.trim(),
+        durationMs: track.durationMs,
       }),
     );
-
-    for (const result of importResults) {
-      if (result.success) {
-        importedIds.push(result.trackId);
-      }
-    }
-    const hasErrors = importResults.some((result) => !result.success);
-
-    return {
-      deletedCount,
-      hasErrors,
-      importedCount: importedIds.length,
-      message: hasErrors ? "Import completed with some errors" : "Import completed successfully",
-      skippedCount: 0,
-      trackIds: importedIds,
-    };
+    return { ...result, skippedCount: tracks.length - result.importedCount };
   },
 });
 

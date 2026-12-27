@@ -6,6 +6,7 @@ const projection = v.object({
   phase: v.union(v.literal("placing"), v.literal("betting"), v.literal("resolved")),
   mine: v.boolean(),
   turn: v.union(v.number(), v.null()),
+  selected: v.union(v.number(), v.null()),
   reveal: v.boolean(),
   details: v.boolean(),
   finished: v.boolean(),
@@ -16,6 +17,7 @@ export function project(input: {
   status?: string;
   turn?: string;
   viewer?: string;
+  selected?: string;
   seats?: string[];
   host?: boolean;
 }) {

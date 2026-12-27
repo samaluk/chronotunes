@@ -123,3 +123,45 @@ priv fn duration(parts: Vec<Option<f64>>) -> Option<f64> {
 priv fn replace_requested(dry: bool, replace: bool, resolved: u64) -> bool {
     !dry && replace && resolved > 0
 }
+
+@derive(std.Json)
+priv struct Providers { playlist: str, playback: str }
+
+priv fn providers(token: bool, client: bool, secret: bool, video: bool) -> Providers {
+    Providers {
+        playlist: if token { "token" } else if client && secret { "client" } else { "embed" },
+        playback: if video { "youtube" } else { "unavailable" },
+    }
+}
+
+@derive(std.Json)
+priv struct ImportPlan {
+    error: str,
+    accepted: Vec<u64>,
+    clear: bool,
+    partial: bool,
+    message: str,
+}
+
+priv fn plan_import(items: Vec<ImportItem>, mode: str) -> ImportPlan {
+    let plan = ImportPlan {
+        error: batch_error(items.len(),mode == "catalog"),
+        accepted: [], clear: false, partial: false, message: "Import completed successfully",
+    }
+    if !plan.error.is_empty() { return plan }
+    for i in 0..items.len() {
+        let error = import_error(items[i])
+        if error.is_empty() {
+            plan.accepted.push(i)
+        } else if mode == "csv" {
+            plan.partial = true
+            plan.message = "Import completed with some errors"
+        } else {
+            plan.error = error
+            plan.accepted = []
+            return plan
+        }
+    }
+    plan.clear = mode == "catalog" || mode == "replaceCsv"
+    plan
+}
