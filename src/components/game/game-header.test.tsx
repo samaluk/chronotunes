@@ -31,7 +31,7 @@ describe("GameHeader", () => {
     render(<GameHeader />);
 
     // The header shows the phase label and round number for the placing phase.
-    expect(screen.getByText("t:placing")).toBeInTheDocument();
-    expect(screen.getByText(/t:round/)).toBeInTheDocument();
+    expect(screen.getByText("t:phase.placing")).toBeInTheDocument();
+    expect(screen.getByText(/t:game.round/)).toBeInTheDocument();
   });
 });

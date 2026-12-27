@@ -1,11 +1,27 @@
 "use client";
 
-import { AlertTriangle, Check, Clock, Coins, Loader2, Lock, Music, X } from "lucide-react";
+import {
+  Timer,
+  Play,
+  Repeat,
+  Trophy,
+  Users,
+  Star,
+  AlertTriangle,
+  Check,
+  Clock,
+  Coins,
+  Loader2,
+  Lock,
+  Music,
+  X,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { createElement, type ElementType, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { decide } from "@/convex/lib/wasm";
 
 interface Element {
@@ -27,6 +43,16 @@ type Translate = ReturnType<typeof useTranslations>;
 const components = new Map<string, ElementType>(
   Object.entries({
     AlertTriangle,
+    Timer,
+    Play,
+    Repeat,
+    Trophy,
+    Star,
+    Users,
+    Progress,
+    CardContent,
+    CardHeader,
+    CardTitle,
     Check,
     Clock,
     Coins,
@@ -39,15 +65,16 @@ const components = new Map<string, ElementType>(
     Card,
   }),
 );
-for (const tag of ["div", "p", "span", "button", "h3", "output"] as const) components.set(tag, tag);
+for (const tag of ["div", "p", "span", "button", "h3", "h1", "h2", "output"] as const)
+  components.set(tag, tag);
 
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function strings(value: unknown): value is Record<string, string> {
   return record(value) && Object.values(value).every((item) => typeof item === "string");
 }
-function element(value: unknown): value is Element {
+export function element(value: unknown): value is Element {
   if (!record(value) || typeof value["tag"] !== "string" || typeof value["body"] !== "string")
     return false;
   const children = value["children"];
@@ -78,11 +105,17 @@ export function controls(task: unknown): Interaction {
   return result;
 }
 
+export function view(task: unknown): Element {
+  const result = decide(task);
+  if (!element(result)) throw new Error("Invalid view response");
+  return result;
+}
+
 function translate(t: Translate, { body, props }: Element) {
   if (!props) return t(body);
   const args: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(props))
-    args[key] = key === "name" ? value : Number(value);
+    args[key] = ["count", "number", "year", "year1", "year2"].includes(key) ? Number(value) : value;
   return t(body, args);
 }
 
@@ -113,6 +146,7 @@ function renderNode(
   ]) {
     if (props[key] !== undefined) attributes[key] = props[key];
   }
+  if (props["value"]) attributes["value"] = Number(props["value"]);
   if (props["disabled"]) attributes["disabled"] = true;
   const action = props["click"];
   if (action) attributes["onClick"] = () => dispatch(action, Number(props["index"]));

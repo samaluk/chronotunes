@@ -39,6 +39,9 @@ pub fn root() -> u64 { 0 }
 @derive(std.Json)
 priv enum Task {
     @std.Json(rename_all: "camelCase") Draw { draw: Draw },
+    Clock { input: ClockInput },
+    Header { input: Header },
+    Playback { input: Media },
     Project { input: Projection },
     Replace { dry: bool, replace: bool, resolved: u64 },
     CsvYear { year: Option<i64>, placeholder: bool },
@@ -60,6 +63,9 @@ priv enum Task {
 priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
     let task = std.json.decode_bytes<Task>(request)?
     match task {
+        .Clock { input } => std.json.encode<Node>(clock_view(input)),
+        .Header { input } => std.json.encode<Node>(header(input)),
+        .Playback { input } => std.json.encode<Playback>(playback(input)),
         .Project { input } => std.json.encode<Visibility>(projection(input)),
         .Replace { dry, replace, resolved } => std.json.encode<bool>(replace_requested(dry,replace,resolved)),
         .CsvYear { year, placeholder } => std.json.encode<i64>(if placeholder { 2000 } else { year ?? 2000 }),
