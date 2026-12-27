@@ -3,6 +3,7 @@
   "entry": [
     "src/app/**/{page,layout,loading,error,not-found,route,default}.{ts,tsx}",
     "convex/**/*.ts",
+    "e2e/media.fixture.tsx",
     "src/i18n/request.ts"
   ],
   "ignorePatterns": [

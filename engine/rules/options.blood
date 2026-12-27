@@ -1,0 +1,92 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Options {
+    current: Settings,
+    patch: Settings,
+    host: bool,
+    expanded: bool,
+}
+
+priv fn option_row(label: str, move value: Node) -> Node {
+    div("flex justify-between",[
+        span("text-muted-foreground",msg("settings.$label")),span("font-medium",value)
+    ]).key(label)
+}
+
+priv fn slider(name: str, label: str, value: f64, min: i64, max: i64, step: i64, unit: str, editable: bool) -> Node {
+    let caption = msg("settings.$label")
+    let count = value.to_i64()
+    let amount = if unit.is_empty() { txt("$count") } else { msg(unit).attr("count","$count") }
+    if !editable { return option_row(label,amount) }
+    el("Field","space-y-2",[
+        div("flex justify-between text-sm",[
+            el("FieldLabel","cursor-pointer select-none whitespace-nowrap font-medium leading-none",[caption]),
+            span("whitespace-nowrap text-muted-foreground",amount)
+        ]),
+        el("Slider","h-2 w-full cursor-pointer",[]).attr("values","$value").attr("min","$min").attr("max","$max")
+            .attr("step","$step").attr("change",name)
+    ]).key(name)
+}
+
+priv fn year_range(min: f64, max: f64, editable: bool) -> Node {
+    let label = msg("settings.yearRangeValue").attr("min","$min").attr("max","$max")
+    if !editable { return option_row("yearRange",label) }
+    div("sm:col-span-2",[el("Field","space-y-2",[
+        div("flex justify-between text-sm",[
+            el("FieldLabel","cursor-pointer select-none font-medium leading-none",[msg("settings.yearRange")]),
+            span("text-muted-foreground",label)
+        ]),
+        div("flex items-center gap-4",[
+            el("Slider","h-2 w-full cursor-pointer",[]).attr("values","$min,$max").attr("min","1950").attr("max","2025")
+                .attr("step","1").attr("change","minYear,maxYear").attr("thumbs","settings.minimumYear,settings.maximumYear")
+        ])
+    ])]).key("yearRange")
+}
+
+priv fn toggle(name: str, enabled: bool, editable: bool) -> Node {
+    if !editable {
+        return option_row(name,el("span","",[
+            icon(if enabled { "Check" } else { "X" },""),
+            span("sr-only",msg(if enabled { "settings.enabled" } else { "settings.disabled" }))
+        ]))
+    }
+    let id = "toggle-$name"
+    div("flex items-center justify-between",[
+        div("space-y-0.5",[
+            el("Label","cursor-pointer",[msg("settings.$name")]).attr("htmlFor",id),
+            para("text-muted-foreground text-xs",msg("settings.${name}Desc"))
+        ]),
+        el("Switch","",[]).attr("id",id).attr("checked","$enabled").attr("change",name)
+    ]).key(name)
+}
+
+priv fn options(o: Options) -> Node {
+    let title = el("h3","flex items-center gap-2 font-semibold text-lg",[icon("Settings2","h-5 w-5"),msg("settings.title")])
+    if o.host {
+        title = button("expand","default","flex w-full items-center justify-between",[
+            title,icon(if o.expanded { "ChevronUp" } else { "ChevronDown" },"h-5 w-5")
+        ]).attr("variant","outline").attr("aria-expanded",if o.expanded { "true" } else { "false" })
+        if !o.expanded { return div("space-y-3",[title]) }
+    }
+    let s = if o.host { settings(o.current,o.patch) } else { settings(defaults(),o.current) }
+    let rows: Vec<Node> = [
+        slider("targetTimelineSize","targetTimelineSize",s.target_timeline_size ?? 10.0,5,15,1,"settings.targetCards",o.host),
+        slider("startingCoins","startingCoins",s.starting_coins ?? 3.0,1,10,1,if o.host { "players.coins" } else { "" },o.host),
+        slider("turnSeconds","turnDuration",s.turn_seconds ?? 30.0,15,120,5,"settings.turnSeconds",o.host),
+        slider("bettingWindowSeconds","bettingWindow",s.betting_window_seconds ?? 15.0,5,60,5,"settings.bettingWindowSeconds",o.host),
+        year_range(s.min_year ?? 1950.0,s.max_year ?? 2025.0,o.host)
+    ]
+    let flags: Vec<Node> = [
+        toggle("allowGuessTitleArtist",s.allow_guess_title_artist ?? true,o.host),
+        toggle("showLiveBets",s.show_live_bets ?? true,o.host),
+        toggle("allowBetRetraction",s.allow_bet_retraction ?? true,o.host)
+    ]
+    if o.host {
+        return div("space-y-3",[title,div("space-y-4 rounded-lg border bg-card p-4",[
+            div("grid gap-4 sm:grid-cols-2",move rows),div("space-y-3 border-t pt-2",move flags)
+        ])])
+    }
+    for flag in flags { rows.push(flag.clone()) }
+    div("space-y-3",[title,div("space-y-2 rounded-lg bg-muted p-4 text-sm",move rows)])
+}

@@ -92,7 +92,9 @@
     "showLiveBets": "Mostrar apuestas en vivo",
     "showLiveBetsDesc": "Mostrar las apuestas de otros jugadores durante la fase de apuestas",
     "allowBetRetraction": "Permitir retractar apuestas",
-    "allowBetRetractionDesc": "Permitir cancelar apuestas desbloqueadas antes de la confirmación"
+    "allowBetRetractionDesc": "Permitir cancelar apuestas desbloqueadas antes de la confirmación",
+    "enabled": "Activado",
+    "disabled": "Desactivado"
   },
   "game": {
     "round": "Ronda {number}",

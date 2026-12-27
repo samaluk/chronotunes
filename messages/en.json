@@ -92,7 +92,9 @@
     "showLiveBets": "Show Live Bets",
     "showLiveBetsDesc": "Display other players bets during betting phase",
     "allowBetRetraction": "Allow Bet Retraction",
-    "allowBetRetractionDesc": "Allow canceling unlocked bets before confirmation"
+    "allowBetRetractionDesc": "Allow canceling unlocked bets before confirmation",
+    "enabled": "Enabled",
+    "disabled": "Disabled"
   },
   "game": {
     "round": "Round {number}",

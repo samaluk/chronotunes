@@ -1,0 +1,109 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Entry {
+    name: str,
+    code: str,
+    joining: bool,
+    busy: bool,
+}
+@derive(std.Json)
+priv struct EntryEvent {
+    state: Entry,
+    session: bool,
+    event: str,
+    value: str,
+    length: u64,
+}
+@derive(std.Json)
+priv struct EntryView { tree: Node, state: Entry, command: str, error: str }
+
+priv fn entry_buttons(s: Entry, disabled: bool) -> Node {
+    if !s.joining {
+        return div("flex justify-between gap-4",[
+            button("create","default","h-12",[msg(if s.busy { "landing.createGameLoading" } else { "landing.createGame" })]).disabled(disabled),
+            button("show","default","h-12",[msg("landing.joinGame")]).attr("variant","outline").disabled(s.busy)
+        ])
+    }
+    let slots: Vec<Node> = []
+    for i in 0..6 {
+        slots.push(el("InputOTPSlot","aspect-square h-auto w-auto flex-1 text-3xl",[]).attr("index","$i").key("$i"))
+    }
+    div("flex flex-col gap-4",[
+        div("flex flex-col gap-2",[
+            el("Label","",[msg("landing.lobbyCodeLabel")]).attr("htmlFor","joinCode"),
+            div("flex w-full items-center justify-center",[
+                el("InputOTP","w-full",[el("InputOTPGroup","w-full",move slots)])
+                    .attr("id","joinCode").attr("inputMode","text").attr("pattern","alphanumeric")
+                    .attr("maxLength","6").attr("change","code").attr("text",s.code)
+            ])
+        ]),
+        div("flex justify-between gap-4",[
+            button("cancel","default","h-12 flex-1",[msg("common.cancel")]).attr("variant","outline").disabled(s.busy),
+            button("join","default","h-12 flex-1",[msg(if s.busy { "landing.joinGameLoading" } else { "landing.joinGame" })]).disabled(disabled)
+        ])
+    ])
+}
+
+priv fn landing_tree(s: Entry, session: bool) -> Node {
+    div("relative min-h-screen bg-background font-sans",[
+        div("hero-glow pointer-events-none absolute inset-0 from-primary/10 via-background to-background",[]),
+        div("relative mx-auto flex min-h-screen w-full max-w-4xl flex-col px-6 py-10 sm:px-12 sm:py-12 lg:py-14",[
+            el("header","flex w-full items-center justify-between",[
+                div("flex items-center gap-2",[icon("Music","h-8 w-8 text-primary"),span("font-bold text-2xl text-foreground",msg("landing.title"))]),
+                div("flex items-center gap-2",[el("port","locale",[]),el("port","theme",[])])
+            ]),
+            el("main","flex flex-1 flex-col items-center justify-center gap-6 py-10",[
+                div("flex flex-col items-center gap-4 text-center",[
+                    el("h1","fl-text-3xl/5xl max-w-2xl font-semibold text-foreground leading-tight tracking-tight",[msg("landing.tagline")]),
+                    para("fl-text-base/lg max-w-2xl text-muted-foreground leading-relaxed",msg("landing.description"))
+                ]),
+                div("flex w-full max-w-lg flex-col gap-4 rounded-3xl border border-border/60 bg-card/90 p-6 shadow-lg shadow-primary/10 backdrop-blur sm:p-8",[
+                    div("flex flex-col gap-2",[
+                        el("Label","",[msg("landing.displayNameLabel")]).attr("htmlFor","displayName"),
+                        el("Input","",[]).attr("id","displayName").attr("maxLength","20").attr("type","text")
+                            .attr("placeholder","landing.displayNamePlaceholder").attr("text",s.name).attr("change","name")
+                    ]),
+                    entry_buttons(s,!session || s.busy)
+                ])
+            ])
+        ])
+    ])
+}
+
+priv fn valid_code(code: str) -> bool {
+    let bytes: [u8] = code
+    if bytes.len() != 6 { return false }
+    for c in bytes {
+        if (c < 65 || c > 90) && (c < 50 || c > 57) { return false }
+    }
+    true
+}
+
+priv fn entry(move input: EntryEvent) -> EntryView {
+    let s = move input.state
+    let error: str = ""
+    let command: str = ""
+    match input.event {
+        "name" => s.name = input.value.clone()
+        "code" => s.code = input.value.clone()
+        "show" => s.joining = true
+        "cancel" => { s.joining = false; s.code = "" }
+        "failed" => s.busy = false
+        "created" => {
+            s.busy = false
+            if valid_code(input.value) { s.code = input.value.clone(); command = "navigate" }
+            else { error = "invalidLobbyCode" }
+        }
+        "joined" => { s.busy = false; command = "navigate" }
+        "join" | "create" => {
+            if input.length == 0 { error = "displayNameRequired" }
+            else if input.length > 20 { error = "displayNameLength" }
+            else if s.joining && !valid_code(s.code) { error = "invalidLobbyCode" }
+            else if !input.session { error = "sessionError" }
+            else if !s.busy { s.busy = true; command = if s.joining { "join" } else { "create" } }
+        }
+        _ => {}
+    }
+    EntryView { tree: landing_tree(s,input.session), state: move s, command, error }
+}

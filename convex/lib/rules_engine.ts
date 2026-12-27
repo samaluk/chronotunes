@@ -107,7 +107,7 @@ export interface PlayerCommand {
 
 export type Confirmation = PlayerCommand & { expected?: { index: number | null } };
 
-interface Draw {
+export interface Draw {
   catalog: Track[];
   maxYear: number;
   minYear: number;

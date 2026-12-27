@@ -38,7 +38,7 @@ const plan = v.object({
   settings: v.union(lobbySettingsValidator, v.null()),
 });
 
-interface RoomInput {
+export interface RoomInput {
   action:
     | "name"
     | "join"

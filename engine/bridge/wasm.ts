@@ -1,4 +1,4 @@
-import { ENGINE_WASM_BASE64 } from "./engine_wasm";
+import { ENGINE_SOURCE_HASH, ENGINE_WASM_BASE64 } from "./engine_wasm";
 
 interface EngineInstance {
   allocate: (bytes: number) => number;
@@ -31,7 +31,7 @@ function instantiate(): EngineInstance {
   const call = (name: string, ...args: number[]): number => {
     const exported = exports[name];
     if (typeof exported !== "function") {
-      throw new TypeError(`The rules engine does not export ${name}`);
+      throw new TypeError(`The rules engine (${ENGINE_SOURCE_HASH}) does not export ${name}`);
     }
     return Number(Reflect.apply(exported, undefined, args));
   };

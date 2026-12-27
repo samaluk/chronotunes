@@ -1,6 +1,15 @@
 "use client";
 
 import {
+  Settings2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  LogOut,
+  User,
+  UserRound,
+  Crown,
+  Target,
   Timer,
   Play,
   Repeat,
@@ -18,31 +27,48 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { createElement, type ElementType, type ReactNode } from "react";
+import { Input } from "@/components/ui/input";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
+import { Label } from "@/components/ui/label";
+import { Field, FieldLabel } from "@ui-sdk/react/field";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { attributes as propsFor, type Dispatch } from "./attributes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { decide } from "../../../engine/bridge/wasm";
 
-interface Element {
+export interface Element {
   tag: string;
   body: string;
   props?: Record<string, string>;
   children?: Element[];
 }
-interface Interaction {
+export interface Interaction {
   tree: Element;
   selected: number | null;
   server: number | null;
   discarded: boolean;
   keys: Record<string, string>;
 }
-type Dispatch = (action: string, index: number) => void;
+
 type Translate = ReturnType<typeof useTranslations>;
 
 const components = new Map<string, ElementType>(
   Object.entries({
     AlertTriangle,
+    Settings2,
+    ChevronDown,
+    ChevronUp,
+    Copy,
+    LogOut,
+    User,
+    UserRound,
+    Crown,
+    Target,
     Timer,
     Play,
     Repeat,
@@ -60,12 +86,37 @@ const components = new Map<string, ElementType>(
     Lock,
     Music,
     X,
+    Input,
+    InputOTP,
+    InputOTPGroup,
+    InputOTPSlot,
+    Label,
+    Field,
+    FieldLabel,
+    Slider,
+    Switch,
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
     Badge,
     Button,
     Card,
   }),
 );
-for (const tag of ["div", "p", "span", "button", "h3", "h1", "h2", "output"] as const)
+for (const tag of [
+  "div",
+  "p",
+  "span",
+  "button",
+  "h3",
+  "h1",
+  "h2",
+  "output",
+  "main",
+  "header",
+  "code",
+] as const)
   components.set(tag, tag);
 
 export function record(value: unknown): value is Record<string, unknown> {
@@ -137,24 +188,7 @@ function renderNode(
   if (tag === "port") return ports[body];
   const component = components.get(tag);
   if (!component) throw new Error(`Unsupported element ${tag}`);
-  const attributes: Record<string, unknown> = { key: props["key"], className: body || undefined };
-  for (const key of [
-    "aria-pressed",
-    "aria-disabled",
-    "aria-hidden",
-    "aria-live",
-    "data-testid",
-    "type",
-    "title",
-    "variant",
-    "size",
-  ]) {
-    if (props[key] !== undefined) attributes[key] = props[key];
-  }
-  if (props["value"]) attributes["value"] = Number(props["value"]);
-  if (props["disabled"]) attributes["disabled"] = true;
-  const action = props["click"];
-  if (action) attributes["onClick"] = () => dispatch(action, Number(props["index"]));
+  const attributes = propsFor(tag, body, props, t, dispatch);
   const content: ReactNode[] = [];
   for (const child of children) {
     if (child.tag === "labelText" && child.children?.[0])

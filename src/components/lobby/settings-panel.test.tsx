@@ -42,8 +42,8 @@ describe("SettingsPanel", () => {
   it("shows the read-only summary to non-hosts", () => {
     render(<SettingsPanel code="ABC234" currentSettings={baseSettings} isHost={false} />);
 
-    expect(screen.getByText("t:title")).toBeInTheDocument();
-    expect(screen.getByText("t:yearRange")).toBeInTheDocument();
+    expect(screen.getByText("t:settings.title")).toBeInTheDocument();
+    expect(screen.getByText("t:settings.yearRange")).toBeInTheDocument();
   });
 
   it("shows editing controls for hosts", () => {
@@ -54,8 +54,12 @@ describe("SettingsPanel", () => {
     fireEvent.click(screen.getByRole("button"));
 
     expect(screen.getAllByRole("slider")).toHaveLength(6);
-    expect(screen.getByRole("slider", { name: "t:minimumYear" }).getAttribute("min")).toBe("1950");
-    expect(screen.getByRole("slider", { name: "t:maximumYear" }).getAttribute("max")).toBe("2025");
+    expect(screen.getByRole("slider", { name: "t:settings.minimumYear" }).getAttribute("min")).toBe(
+      "1950",
+    );
+    expect(screen.getByRole("slider", { name: "t:settings.maximumYear" }).getAttribute("max")).toBe(
+      "2025",
+    );
 
     const sliderTracks = container.querySelectorAll('[data-slot="slider-track"]');
     expect(sliderTracks.length).toBeGreaterThan(0);
