@@ -61,6 +61,8 @@ export interface Interaction {
   selected: number | null;
   server: number | null;
   discarded: boolean;
+  retain: boolean;
+  initialize: number | null;
   keys: Record<string, string>;
 }
 
@@ -162,6 +164,8 @@ function interaction(value: unknown): value is Interaction {
     strings(value["keys"]) &&
     nullableIndex(value["selected"]) &&
     nullableIndex(value["server"]) &&
+    nullableIndex(value["initialize"]) &&
+    typeof value["retain"] === "boolean" &&
     typeof value["discarded"] === "boolean"
   );
 }

@@ -7,6 +7,7 @@ import { controls, useView } from "../blood/view";
 function Timeline({ loaded }: { loaded: boolean }) {
   const renderView = useView();
   const input = {
+    round: "round-a",
     me: { _id: "sol", displayName: "Sol", isHost: false, coins: 2 },
     players: [],
     turn: "lee",
@@ -55,4 +56,24 @@ test("shows both coins and blocks the locked and turn slots", () => {
     expect(screen.getByTitle(name).closest("button")?.disabled).toBe(true);
   expect(screen.getByText(messages.common.newSong).closest("button")?.disabled).toBe(true);
   expect(screen.getByText(messages.betting.openSlot).closest("button")?.disabled).toBe(false);
+});
+
+test("an optimistic selection expires with its round or a different server preview", () => {
+  const input = {
+    round: "round-b",
+    me: { _id: "sol", displayName: "Sol", isHost: false, coins: 2 },
+    turn: "lee",
+    players: [],
+    timeline: [],
+    known: [],
+    bets: [],
+    busy: "",
+    notice: false,
+    loaded: true,
+  };
+  const preview = (round: string, server: number | null) =>
+    controls({ betting: { input: { ...input, optimistic: { index: 0, round, server } } } });
+  expect(preview("round-b", null).selected).toBe(0);
+  expect(preview("round-a", null).selected).toBeNull();
+  expect(preview("round-b", 1).selected).toBeNull();
 });

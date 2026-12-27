@@ -222,3 +222,24 @@ describe("TimelinePlacer", () => {
     expect(screen.getByRole("button", { name: confirmPlacementText })).toBeInTheDocument();
   });
 });
+
+test("a legacy fractional preview can be replaced but cannot be confirmed", () => {
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <TimelinePlacer
+        currentTrack={createMockTrack()}
+        existingPreviewIndex={0.5}
+        lobbyId={lobbyId}
+        roundId={roundId}
+        player={createMockPlayer()}
+        revealedTracks={[]}
+      />
+    </NextIntlClientProvider>,
+  );
+  expect(screen.getByRole("button", { name: confirmPlacementText }).hasAttribute("disabled")).toBe(
+    true,
+  );
+  expect(screen.getByRole("button", { name: placeOnTimelineText }).hasAttribute("disabled")).toBe(
+    false,
+  );
+});

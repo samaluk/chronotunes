@@ -82,9 +82,12 @@ priv struct Interaction {
     selected: Option<i64>,
     server: Option<i64>,
     discarded: bool,
+    retain: bool,
+    initialize: Option<i64>,
     keys: Map<str, str>,
 }
 
 priv fn interaction() -> Interaction {
-    Interaction { tree: empty(), selected: .None, server: .None, discarded: false, keys: Map.new<str,str>() }
+    Interaction { tree: empty(), selected: .None, server: .None, discarded: false,
+        retain: false, initialize: .None, keys: Map.new<str,str>() }
 }

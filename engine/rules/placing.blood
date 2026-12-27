@@ -34,8 +34,11 @@ priv fn placing(move input: Placing) -> Interaction {
     sort_timeline(mut input.timeline)
     let name = input.name
     let disabled = input.submitting || input.spectator
-    let selected = input.pending ?? (input.preview ?? 0)
-    result.selected = if input.spectator { input.preview } else { .Some(selected) }
+    let first: i64 = 0
+    if !input.spectator && input.preview.is_none() { result.initialize = .Some(first) }
+    let selected = input.pending ?? (input.preview ?? first)
+    let valid = selected >= 0 && selected <= input.timeline.len().to_i64()
+    if valid && (!input.spectator || input.preview.is_some()) { result.selected = .Some(selected) }
     let slots: Vec<Node> = []
     for i in 0..=input.timeline.len() {
         let index = i.to_i64()
@@ -58,7 +61,7 @@ priv fn placing(move input: Placing) -> Interaction {
     ]
     if !input.spectator {
         body.push(div("flex items-center justify-between border-t pt-4",[
-            para("font-medium text-foreground text-sm",place_label(input.timeline,selected)),
+            para("font-medium text-foreground text-sm",if valid { place_label(input.timeline,selected) } else { msg("placing.placeSong") }),
             div("text-right",[
                 para("hidden text-muted-foreground text-xs sm:block",msg("placing.useArrowsToMove")),
                 para("hidden text-muted-foreground text-xs sm:block",msg("placing.pressEnterToConfirm")),
@@ -68,8 +71,12 @@ priv fn placing(move input: Placing) -> Interaction {
         ]))
         let content: Vec<Node> = if input.submitting { [icon("Loader2","mr-2 h-4 w-4 animate-spin"),msg("placing.submitting")] }
             else { [icon("Check","mr-2 h-4 w-4"),msg("placing.confirmPlacement")] }
-        body.push(button("submit","lg","w-full",move content).disabled(disabled))
-        if !disabled {
+        body.push(button("submit","lg","w-full",move content).disabled(disabled || !valid))
+        if !disabled && !valid {
+            result.keys.insert("ArrowDown","preview:$first")
+            result.keys.insert("ArrowUp","preview:$first")
+        }
+        if !disabled && valid {
             result.keys.insert("Enter","submit")
             let up = selected - 1
             let down = selected + 1

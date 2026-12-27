@@ -18,7 +18,11 @@ priv struct Wager {
 }
 
 @derive(std.Json)
+priv struct PendingBet { round: str, server: Option<i64>, index: i64 }
+
+@derive(std.Json)
 priv struct Betting {
+    round: str,
     me: Option<Seat>,
     players: Vec<Seat>,
     turn: Option<str>,
@@ -26,7 +30,7 @@ priv struct Betting {
     bets: Vec<Wager>,
     timeline: Vec<Card>,
     known: Vec<VisibleTrack>,
-    optimistic: Option<i64>,
+    optimistic: Option<PendingBet>,
     busy: str,
     shake: Option<i64>,
     notice: bool,
@@ -182,10 +186,16 @@ priv fn betting(move b: Betting) -> Interaction {
     sort_timeline(mut b.timeline)
     let r = rights(b)
     result.server = r.preview
-    let raw = if b.optimistic.is_some() { b.optimistic } else { r.preview }
+    let raw = r.preview
+    if b.optimistic is .Some(pending) {
+        result.retain = r.bet && pending.round == b.round && pending.server == r.preview
+        if result.retain { raw = .Some(pending.index) }
+    }
     if r.bet && raw is .Some(i) {
         result.discarded = occupied(b,r,i)
-        if !result.discarded && raw != b.placement { result.selected = raw }
+        if !result.discarded && raw != b.placement && i >= 0 && i <= b.timeline.len().to_i64() {
+            result.selected = raw
+        }
         result.keys.insert("ArrowUp",bet_key(b,r,i,false))
         result.keys.insert("ArrowDown",bet_key(b,r,i,true))
         if r.preview.is_some() { result.keys.insert("Escape","cancel") }

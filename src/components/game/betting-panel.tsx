@@ -1,4 +1,5 @@
 "use client";
+import { storedSlot } from "../../../engine/bridge/slots";
 import { useSessionMutation } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
 import { useTranslations } from "next-intl";
@@ -29,7 +30,6 @@ function seat(player: Player) {
   const { _id, displayName, isHost, coins } = player;
   return { _id, displayName, isHost, coins: Math.floor(coins) };
 }
-const invalidSlot = Number.MAX_SAFE_INTEGER;
 export function BettingPanel(props: Readonly<BettingPanelProps>) {
   const { lobbyId, roundId, me } = props;
   const render = useView();
@@ -51,26 +51,30 @@ export function BettingPanel(props: Readonly<BettingPanelProps>) {
     me: me && seat(me),
     players: (props.players ?? []).map(seat),
     turn: props.turnPlayerId,
-    placement: props.turnPlayerPlacementIndex,
+    placement:
+      props.turnPlayerPlacementIndex == null ? null : storedSlot(props.turnPlayerPlacementIndex),
     timeline: props.turnPlayerTimeline,
     known: props.revealedTracks,
     bets: bets.map((bet) => ({
       ...bet,
-      proposedIndex: Number.isSafeInteger(bet.proposedIndex) ? bet.proposedIndex : invalidSlot,
+      proposedIndex: storedSlot(bet.proposedIndex),
     })),
-    optimistic: local?.index,
+    optimistic: local,
+    round: roundId,
     busy,
     shake: shakeSlotIndex,
     notice: false,
     loaded: Boolean(props.track),
   };
   const snapshot = controls({ betting: { input } });
-  if (local && (local.server !== snapshot.server || local.round !== roundId)) setLocal(null);
+  if (local && !snapshot.retain) setLocal(null);
   const notice = usePreviewDiscarded(snapshot.discarded);
   const view = notice ? controls({ betting: { input: { ...input, notice } } }) : snapshot;
   const expected = view.selected ?? view.server;
   const expectedIndex =
-    expected === invalidSlot ? bets.find((b) => b.playerId === me?._id)?.proposedIndex : expected;
+    expected === Number.MAX_SAFE_INTEGER
+      ? bets.find((b) => b.playerId === me?._id)?.proposedIndex
+      : expected;
   const selection = { lobbyId, roundId, expectedIndex };
   const dispatch = async (action: string, index: number) => {
     if (action === "shake") {

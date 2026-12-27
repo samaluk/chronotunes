@@ -1,3 +1,4 @@
+import { storedSlot } from "../../engine/bridge/slots";
 import type { SessionId } from "convex-helpers/server/sessions";
 import { ConvexError, v } from "convex/values";
 
@@ -22,13 +23,6 @@ interface Table {
 }
 
 export type RoundPosition = NonNullable<Position["round"]>;
-
-/**
- * The engine works in whole numbers, but older versions stored any number a client sent. A slot that
- * is not one lies outside every timeline, so it never wins a card.
- */
-const storedSlot = (index: number): number =>
-  Number.isSafeInteger(index) ? index : Number.MAX_SAFE_INTEGER;
 
 /** Older lobbies can hold a target of 0 or NaN, because nothing used it. */
 const storedTarget = (target: number): number =>

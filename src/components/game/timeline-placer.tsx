@@ -1,4 +1,5 @@
 "use client";
+import { storedSlot } from "../../../engine/bridge/slots";
 
 import { useSessionMutation } from "convex-helpers/react/sessions";
 import { useEffect, useState } from "react";
@@ -37,7 +38,7 @@ export function TimelinePlacer({
         name: player.displayName,
         timeline: player.timeline,
         known: revealedTracks,
-        preview: existingPreviewIndex,
+        preview: existingPreviewIndex === null ? null : storedSlot(existingPreviewIndex),
         pending: pending?.index,
         submitting,
         spectator: false,
@@ -64,14 +65,15 @@ export function TimelinePlacer({
     }
   };
   useShortcuts(view.keys, dispatch);
+  const initialSlot = view.initialize;
   useEffect(() => {
-    if (existingPreviewIndex !== null) return;
+    if (initialSlot === null) return;
     const initialize = async () => {
-      await preview({ lobbyId, roundId, proposedIndex: 0, initializeOnly: true });
+      await preview({ lobbyId, roundId, proposedIndex: initialSlot, initializeOnly: true });
     };
     void initialize().catch((error: unknown) => {
       console.error(error);
     });
-  }, [existingPreviewIndex, lobbyId, preview, roundId]);
+  }, [initialSlot, lobbyId, preview, roundId]);
   return render(view.tree, dispatch);
 }
