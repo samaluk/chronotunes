@@ -1,6 +1,6 @@
 "use client";
 
-import { project } from "@/convex/lib/projection";
+import { project } from "../../../engine/bridge/projection";
 import { createContext, useContext } from "react";
 
 import type { Doc, Id } from "@/convex/_generated/dataModel";

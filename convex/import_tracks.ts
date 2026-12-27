@@ -1,4 +1,4 @@
-import { decide } from "./lib/wasm";
+import { decide } from "../engine/bridge/wasm";
 import { ConvexError, v } from "convex/values";
 
 import { validateBatch, validateTrackItem } from "./lib/track_validation";

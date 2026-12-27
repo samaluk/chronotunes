@@ -1,4 +1,4 @@
-import { decide } from "./wasm";
+import { decide } from "../../engine/bridge/wasm";
 import type { DerivedSpotifyTrack } from "./spotify";
 
 export interface ResolvedCatalogTrack extends DerivedSpotifyTrack {

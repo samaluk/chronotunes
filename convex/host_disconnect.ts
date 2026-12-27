@@ -7,7 +7,7 @@ import type { Doc } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { getLobbyPlayers } from "./lib/game_context";
 import { randomSeed } from "./lib/track_selection";
-import { decide } from "./lib/wasm";
+import { decide } from "../engine/bridge/wasm";
 import { promote } from "./lobbies";
 
 const presence = new Presence(components.presence);

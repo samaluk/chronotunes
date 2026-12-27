@@ -4,7 +4,7 @@ import type { Infer } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
 import schema, { roundOutcome } from "../schema";
-import { askEngine, decide } from "./wasm";
+import { askEngine, decide } from "../../engine/bridge/wasm";
 
 /**
  * The only way into the game rules, which are written in Blood (engine/rules) and compiled to

@@ -1,6 +1,6 @@
 import { validate } from "convex-helpers/validators";
 import { ConvexError, type Infer, v } from "convex/values";
-import { decide } from "./wasm";
+import { decide } from "../../engine/bridge/wasm";
 
 export const lobbySettingsValidator = v.object({
   allowBetRetraction: v.boolean(),

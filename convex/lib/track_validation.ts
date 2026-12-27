@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 
-import { decide } from "./wasm";
+import { decide } from "../../engine/bridge/wasm";
 
 /** Apply the same whole year to legacy catalog entries in game queries and scoring. */
 export const withWholeYear = <T extends { year: number }>(entry: T): T =>

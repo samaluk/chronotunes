@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { decide } from "../../../convex/lib/wasm";
+import { decide } from "../../../engine/bridge/wasm";
 
 function nextIndexForDirection(
   count: number,

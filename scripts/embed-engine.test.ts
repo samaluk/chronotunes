@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
-import { ENGINE_SOURCE_HASH } from "../convex/lib/engine_wasm";
+import { ENGINE_SOURCE_HASH } from "../engine/bridge/engine_wasm";
 import { engineSourceHash } from "./embed-engine";
 
 test("the committed engine was built from the committed rules", () => {

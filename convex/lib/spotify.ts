@@ -1,6 +1,6 @@
 import { validate } from "convex-helpers/validators";
 import { v } from "convex/values";
-import { decide } from "./wasm";
+import { decide } from "../../engine/bridge/wasm";
 
 export interface RawSpotifyArtist {
   id?: string | null;

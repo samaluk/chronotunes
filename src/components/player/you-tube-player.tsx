@@ -4,7 +4,7 @@ import ReactPlayer from "react-player";
 import type { Config } from "react-player/types";
 import { useMediaQuery, useLocalStorage } from "usehooks-ts";
 import { element, record, useView } from "@/components/blood/view";
-import { decide } from "@/convex/lib/wasm";
+import { decide } from "../../../engine/bridge/wasm";
 export interface YouTubePlayerProps {
   className?: string;
   youtubeVideoId: string;

@@ -3,7 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import type { Id } from "../_generated/dataModel";
 import recordedGames from "../test/fixtures/recorded_games.json";
-import { askEngine } from "./wasm";
+import { askEngine } from "../../engine/bridge/wasm";
 import { execute } from "./rules_engine";
 import type { Command, Position, Track } from "./rules_engine";
 

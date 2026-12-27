@@ -1,4 +1,4 @@
-import { project } from "./lib/projection";
+import { project } from "../engine/bridge/projection";
 import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";

@@ -22,7 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { decide } from "@/convex/lib/wasm";
+import { decide } from "../../../engine/bridge/wasm";
 
 interface Element {
   tag: string;

@@ -1,4 +1,4 @@
-import { project } from "./lib/projection";
+import { project } from "../engine/bridge/projection";
 import { v } from "convex/values";
 
 import { query } from "./_generated/server";

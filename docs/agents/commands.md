@@ -28,7 +28,7 @@ Both commands need [mise](https://mise.jdx.dev). They install the toolchain pinn
 
 ```bash
 vp run engine:test          # Check the rules and explore every line of play in small games
-vp run engine:build         # Rebuild convex/lib/engine_wasm.ts after changing engine/rules
+vp run engine:build         # Rebuild engine/bridge/engine_wasm.ts after changing engine/rules
 ```
 
 A test fails when the committed module is older than its sources. macOS and Linux builds differ by a
