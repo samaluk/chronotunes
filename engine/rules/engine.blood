@@ -35,3 +35,87 @@ pub fn engine(request: [u8], mut response: [u8]) -> u64 {
 }
 
 pub fn root() -> u64 { 0 }
+
+@derive(std.Json)
+priv enum Task {
+    @std.Json(rename_all: "camelCase") Draw { draw: Draw },
+    PublicBets { phase: Phase, live: bool, rows: Vec<BetFlags> },
+    PublicTrack { phase: Phase, round: str, track: PublicTrack },
+    Level { input: Level },
+    Stage { input: Stage },
+    Screen { input: Screen },
+    Collection { input: Collection },
+    Roster { input: Roster },
+    Lobby { input: LobbyView },
+    Options { input: Options },
+    Entry { input: EntryEvent },
+    Reveal { input: Reveal },
+    Standings { input: Final },
+    Clock { input: ClockInput },
+    Header { input: Header },
+    Playback { input: Media },
+    Project { input: Projection },
+    Replace { dry: bool, replace: bool, resolved: u64 },
+    CsvYear { year: Option<i64>, placeholder: bool },
+    Duration { parts: Vec<Option<f64>> },
+    Reference { id: Option<str>, failed: bool },
+    Year { value: f64 },
+    Derive { items: Vec<SourceTrack> },
+    Import { items: Vec<ImportItem>, mode: str },
+    Providers { token: bool, client: bool, secret: bool, video: bool },
+    Arrow { count: i64, forbidden: Option<i64>, at: i64, down: bool },
+    Betting { input: Betting },
+    Placing { input: Placing },
+    Presence { input: Presence },
+    Code { seed: u64, previous: Option<CodeCheck> },
+    Settings { changes: Settings },
+    Room { input: Room },
+}
+
+priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
+    let task = std.json.decode_bytes<Task>(request)?
+    match task {
+        .PublicBets { phase, live, rows } => std.json.encode<Vec<PublicBet>>(public_bets(phase, live, rows)),
+        .PublicTrack { phase, round, track } => std.json.encode<PublicTrack>(public_track(phase, round, track)),
+        .Level { input } => std.json.encode<Volume>(level(input)),
+        .Stage { input } => std.json.encode<Node>(stage(input)),
+        .Screen { input } => std.json.encode<Node>(screen(input)),
+        .Collection { input } => std.json.encode<Node>(collection(input)),
+        .Roster { input } => std.json.encode<Node>(roster(input)),
+        .Lobby { input } => std.json.encode<Node>(lobby_view(input)),
+        .Options { input } => std.json.encode<Node>(options(input)),
+        .Entry { input } => std.json.encode<EntryView>(entry(move input)),
+        .Reveal { input } => std.json.encode<Node>(reveal(input)),
+        .Standings { input } => std.json.encode<Node>(standings(move input)),
+        .Clock { input } => std.json.encode<Node>(clock_view(input)),
+        .Header { input } => std.json.encode<Node>(header(input)),
+        .Playback { input } => std.json.encode<Playback>(playback(input)),
+        .Project { input } => std.json.encode<Visibility>(projection(input)),
+        .Replace { dry, replace, resolved } => std.json.encode<bool>(replace_requested(dry,replace,resolved)),
+        .CsvYear { year, placeholder } => std.json.encode<i64>(if placeholder { 2000 } else { year ?? 2000 }),
+        .Duration { parts } => std.json.encode<Option<f64>>(duration(parts)),
+        .Reference { id, failed } => std.json.encode<str>(reference(id,failed)),
+        .Year { value } => std.json.encode<bool>(valid_year(value)),
+        .Derive { items } => std.json.encode<Vec<Assessment>>(derive(items)),
+        .Import { items, mode } => std.json.encode<ImportPlan>(plan_import(items,mode)),
+        .Providers { token, client, secret, video } => std.json.encode<Providers>(providers(token,client,secret,video)),
+        .Arrow { count, forbidden, at, down } => std.json.encode<str>(arrow(count,forbidden,at,down)),
+        .Betting { input } => std.json.encode<Interaction>(betting(move input)),
+        .Placing { input } => std.json.encode<Interaction>(placing(move input)),
+        .Presence { input } => std.json.encode<Recovery>(recover(input)),
+        .Code { seed, previous } => std.json.encode<CodePlan>(next_code(seed, previous)),
+        .Settings { changes } => std.json.encode<Settings>(settings(defaults(), changes)),
+        .Room { input } => std.json.encode<Plan>(room(input)),
+        .Draw { draw } => std.json.encode<Option<Track>>(draw_one(draw)),
+    }
+}
+
+@export("chronotunes_app")
+pub fn app(request: [u8], mut response: [u8]) -> u64 {
+    let text = try { decide(request)? } catch {
+        std.json.Bad { at, expected, .. } => std.json.encode<Response>(.Malformed { offset: at, expected }),
+    }
+    let bytes: [u8] = text
+    if bytes.len() <= response.len() { let _ = std.slice.copy_bytes(mut response, bytes) }
+    bytes.len()
+}

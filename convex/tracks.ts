@@ -1,8 +1,10 @@
-import { ConvexError, v } from "convex/values";
+import { findCurrentRound } from "./lib/game_context";
+import { project } from "../engine/bridge/projection";
+import { v } from "convex/values";
 
-import { baseTrackImportFields, validateTrackItem, withWholeYear } from "./lib/track_validation";
+import { baseTrackImportFields, importBatch, withWholeYear } from "./lib/track_validation";
 
-import { mutation, query } from "./_generated/server";
+import { internalQuery, mutation, query } from "./_generated/server";
 
 export const get = query({
   args: { trackIds: v.array(v.id("tracks")) },
@@ -45,7 +47,7 @@ export const getPublicByIds = query({
   },
 });
 
-export const list = query({
+export const list = internalQuery({
   args: {},
   handler: async (ctx) => {
     const tracks = await ctx.db.query("tracks").collect();
@@ -64,24 +66,13 @@ export const getForRound = query({
       return null;
     }
 
-    const isHost = lobby.hostSessionId === sessionId;
+    const isHost = project({ host: lobby.hostSessionId === sessionId }).details;
 
     if (!isHost) {
       return null;
     }
 
-    if (!lobby.activeGameId) {
-      return null;
-    }
-
-    const game = await ctx.db.get(lobby.activeGameId);
-
-    if (!game?.currentRoundId) {
-      return null;
-    }
-
-    const round = await ctx.db.get(game.currentRoundId);
-
+    const round = await findCurrentRound(ctx, lobby);
     if (!round) {
       return null;
     }
@@ -117,7 +108,7 @@ export const getPublic = query({
       return null;
     }
 
-    if (round.phase !== "resolved") {
+    if (!project({ phase: round.phase }).reveal) {
       return null;
     }
 
@@ -144,36 +135,22 @@ export const importTracks = mutation({
   handler: async (ctx, args) => {
     const { tracks } = args;
 
-    if (tracks.length === 0) {
-      throw new ConvexError("At least one track must be provided");
-    }
-
-    if (tracks.length > 1000) {
-      throw new ConvexError("Cannot import more than 1000 tracks at once");
-    }
-
-    const importedIds: string[] = [];
-    const now = Date.now();
-
-    const trackIds = await Promise.all(
-      tracks.map((track) => {
-        validateTrackItem(track);
-
-        return ctx.db.insert("tracks", {
-          artist: track.artist.trim(),
-          createdAt: now,
-          externalIds: track.youtubeVideoId ? { youtubeVideoId: track.youtubeVideoId.trim() } : {},
-          links: {},
-          source: "import",
-          title: track.title.trim(),
-          year: track.year,
-          ...(track.mbid ? { mbid: track.mbid.trim() } : {}),
-          ...(track.durationMs === undefined ? {} : { durationMs: track.durationMs }),
-        });
+    const { importedCount, trackIds } = await importBatch(
+      ctx,
+      tracks,
+      "append",
+      (track, createdAt) => ({
+        artist: track.artist.trim(),
+        createdAt,
+        externalIds: track.youtubeVideoId ? { youtubeVideoId: track.youtubeVideoId.trim() } : {},
+        links: {},
+        source: "import",
+        title: track.title.trim(),
+        year: track.year,
+        mbid: track.mbid?.trim(),
+        durationMs: track.durationMs,
       }),
     );
-    importedIds.push(...trackIds);
-
-    return { importedCount: importedIds.length, trackIds: importedIds };
+    return { importedCount, trackIds };
   },
 });

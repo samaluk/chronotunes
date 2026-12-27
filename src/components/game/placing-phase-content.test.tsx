@@ -33,6 +33,6 @@ describe("PlacingPhaseContent", () => {
   it("renders the waiting message when nothing is ready", () => {
     render(<PlacingPhaseContent />);
 
-    expect(screen.getByText("t:playerPlacing")).toBeInTheDocument();
+    expect(screen.getByText("t:placing.playerPlacing")).toBeInTheDocument();
   });
 });

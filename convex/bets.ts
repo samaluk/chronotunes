@@ -1,3 +1,6 @@
+import { findCurrentRound } from "./lib/game_context";
+import { decide } from "../engine/bridge/wasm";
+import { validate } from "convex-helpers/validators";
 import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
@@ -30,19 +33,8 @@ export const listForRound = query({
   handler: async (ctx, args): Promise<BetWithPlayer[]> => {
     const lobby = await ctx.db.get(args.lobbyId);
 
-    if (!lobby?.activeGameId) {
-      return [];
-    }
-
-    const game = await ctx.db.get(lobby.activeGameId);
-
-    if (!game?.currentRoundId) {
-      return [];
-    }
-
-    const round = await ctx.db.get(game.currentRoundId);
-
-    if (!round) {
+    const round = lobby && (await findCurrentRound(ctx, lobby));
+    if (!lobby || !round) {
       return [];
     }
 
@@ -55,26 +47,23 @@ export const listForRound = query({
       return [];
     }
 
-    let betsToReturn = bets;
-
-    if (round.phase !== "betting" && !lobby.settings.showLiveBets) {
-      betsToReturn = bets.filter((bet) => bet.lockedIn || bet.declinedToBet);
+    const visible = decide({
+      publicBets: {
+        phase: round.phase,
+        live: lobby.settings.showLiveBets,
+        rows: bets.map(({ lockedIn, declinedToBet }) => ({ lockedIn, declinedToBet })),
+      },
+    });
+    if (!validate(v.array(v.object({ index: v.number(), declined: v.boolean() })), visible)) {
+      throw new Error("Invalid public bets");
     }
-
-    const players = await Promise.all(betsToReturn.map((bet) => ctx.db.get(bet.playerId)));
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    const playersById = new Map(players.filter(Boolean).map((player) => [player!._id, player!]));
-
-    return betsToReturn
-      .map((bet) => {
-        const player = playersById.get(bet.playerId);
-
-        if (!player) {
-          return null;
-        }
-
+    const rows = await Promise.all(
+      visible.map(async ({ index, declined }) => {
+        const bet = bets[index];
+        const player = await ctx.db.get(bet.playerId);
+        if (!player) return null;
         return {
-          declinedToBet: !bet.lockedIn && Boolean(bet.declinedToBet),
+          declinedToBet: declined,
           lockedIn: bet.lockedIn,
           placedAt: bet.placedAt,
           playerDisplayName: player.displayName,
@@ -82,7 +71,8 @@ export const listForRound = query({
           proposedIndex: bet.proposedIndex,
           status: bet.status,
         };
-      })
-      .filter((bet): bet is BetWithPlayer => bet !== null);
+      }),
+    );
+    return rows.filter((row): row is BetWithPlayer => row !== null);
   },
 });

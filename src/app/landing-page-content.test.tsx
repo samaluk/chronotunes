@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { LandingPageContent } from "./landing-page-content";
@@ -51,21 +51,37 @@ describe("LandingPageContent", () => {
     render(<LandingPageContent />);
 
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("t:title")).toBeInTheDocument();
+    expect(screen.getByText("t:landing.title")).toBeInTheDocument();
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("t:tagline")).toBeInTheDocument();
+    expect(screen.getByText("t:landing.tagline")).toBeInTheDocument();
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByRole("button", { name: "t:createGame" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "t:landing.createGame" })).toBeInTheDocument();
   });
 
   it("shows the join form when Join is clicked and cancels back", () => {
     render(<LandingPageContent />);
 
-    fireEvent.click(screen.getByRole("button", { name: "t:joinGame" }));
+    fireEvent.click(screen.getByRole("button", { name: "t:landing.joinGame" }));
     expect(screen.getAllByRole("textbox").length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "t:cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "t:common.cancel" }));
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByRole("button", { name: "t:createGame" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "t:landing.createGame" })).toBeInTheDocument();
   });
+});
+
+it("keeps the form usable after invalid input and an unsuccessful create", async () => {
+  render(<LandingPageContent />);
+  const create = screen.getByRole("button", { name: "t:landing.createGame" });
+  fireEvent.click(create);
+  expect(create.hasAttribute("disabled")).toBe(false);
+  fireEvent.change(screen.getByLabelText("t:landing.displayNameLabel"), {
+    target: { value: "Lin" },
+  });
+  fireEvent.click(create);
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "t:landing.createGame" }).hasAttribute("disabled"),
+    ).toBe(false),
+  );
 });

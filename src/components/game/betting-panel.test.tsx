@@ -166,6 +166,17 @@ describe("BettingPanel", () => {
     },
   );
 
+  it("lets a player who declined preview a new open slot", async () => {
+    selectServerSlot(0, { declinedToBet: true });
+    renderKeyboardPanel({ turnPlayerPlacementIndex: 0 });
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "Open slot" })[0]);
+    });
+    expect(transport.calls).toStrictEqual([
+      { name: "bets:preview", args: { lobbyId: keyboardLobbyId, roundId, proposedIndex: 1 } },
+    ]);
+  });
+
   it("can cancel an invalid legacy preview", async () => {
     selectServerSlot(Number.NaN);
     renderKeyboardPanel();

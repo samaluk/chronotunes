@@ -1,3 +1,4 @@
+import { decide } from "../../engine/bridge/wasm";
 import type { DerivedSpotifyTrack } from "./spotify";
 
 export interface ResolvedCatalogTrack extends DerivedSpotifyTrack {
@@ -44,47 +45,46 @@ export async function resolveCatalogPlaybackReferences(
     const chunk = tracks.slice(i, i + concurrency);
     const results = await Promise.all(
       chunk.map(async (track) => {
+        let failed = false;
+        let failure = "";
+        let id: string | undefined;
         try {
-          const videoId = await resolver({
-            artist: track.artist,
-            spotifyTrackId: track.spotifyTrackId,
-            title: track.title,
-            year: track.year,
-          });
-
-          const trimmedId = videoId?.trim();
-          if (trimmedId) {
-            return {
-              status: "resolved" as const,
-              track: {
-                ...track,
-                youtubeUrl: `https://www.youtube.com/watch?v=${trimmedId}`,
-                youtubeVideoId: trimmedId,
-              },
-            };
-          }
-
-          return {
-            issue: {
-              details: `No YouTube video ID found for "${track.title}" by ${track.artist}`,
-              reason: "no_video_found" as const,
-              track,
-            },
-            status: "unresolved" as const,
-          };
+          id = (
+            await resolver({
+              artist: track.artist,
+              spotifyTrackId: track.spotifyTrackId,
+              title: track.title,
+              year: track.year,
+            })
+          )?.trim();
         } catch (error) {
+          failed = true;
+          failure =
+            error instanceof Error
+              ? error.message
+              : `Resolver error for "${track.title}" by ${track.artist}`;
+        }
+        const reason = decide({ reference: { id, failed } });
+        if (reason === "resolved" && id) {
           return {
-            issue: {
-              details:
-                error instanceof Error
-                  ? error.message
-                  : `Resolver error for "${track.title}" by ${track.artist}`,
-              reason: "resolver_error" as const,
-              track,
+            status: "resolved" as const,
+            track: {
+              ...track,
+              youtubeUrl: `https://www.youtube.com/watch?v=${id}`,
+              youtubeVideoId: id,
             },
-            status: "unresolved" as const,
           };
         }
+        if (reason !== "resolver_error" && reason !== "no_video_found")
+          throw new Error("Invalid playback resolution");
+        const issue: PlaybackResolutionIssue = {
+          reason,
+          details: failed
+            ? failure
+            : `No YouTube video ID found for "${track.title}" by ${track.artist}`,
+          track,
+        };
+        return { status: "unresolved" as const, issue };
       }),
     );
 

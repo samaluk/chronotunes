@@ -1,144 +1,164 @@
 import { Presence } from "@convex-dev/presence";
+import { validate } from "convex-helpers/validators";
+import { type Infer, v } from "convex/values";
 
 import { components } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
-import { internalMutation } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalMutation, type MutationCtx } from "./_generated/server";
+import { findCurrentRound, getLobbyPlayers } from "./lib/game_context";
+import { randomSeed } from "./lib/track_selection";
+import { decide } from "../engine/bridge/wasm";
+import { promote } from "./lobbies";
 
-const presenceComponent = new Presence(components.presence);
+const presence = new Presence(components.presence);
+// Each component user has exactly one room. Neither a long session history
+// nor members who left the room can displace the host from a bounded lookup.
+export const presenceKey = (roomId: Id<"lobbies">, sessionId: string) =>
+  JSON.stringify([roomId, sessionId]);
 
-const HEARTBEAT_TIMEOUT_MS = 10_000;
-const HOST_TRANSFER_DEADLINE_MS = 30_000;
+const recovery = v.object({
+  away: v.boolean(),
+  reassign: v.boolean(),
+  pass: v.union(
+    v.null(),
+    v.object({
+      betId: v.null(),
+      playerId: v.id("players"),
+      declinedToBet: v.literal(true),
+      lockedIn: v.literal(false),
+      proposedIndex: v.number(),
+      status: v.literal("pending"),
+    }),
+  ),
+  deadline: v.union(v.number(), v.null()),
+  successor: v.union(v.string(), v.null()),
+  transition: v.union(
+    v.null(),
+    v.object({
+      before: v.union(v.literal("active"), v.literal("paused")),
+      after: v.union(v.literal("active"), v.literal("paused")),
+    }),
+  ),
+});
 
-interface PresenceEntry {
-  lastDisconnected?: number;
-  online?: boolean;
+async function readPresence(ctx: MutationCtx, lobby: Doc<"lobbies">, transfer: boolean) {
+  const [players, round] = await Promise.all([
+    transfer ? getLobbyPlayers(ctx, lobby._id) : [],
+    transfer && lobby.status === "in_game" ? findCurrentRound(ctx, lobby) : null,
+  ]);
+  const sessions = transfer ? players.map((p) => p.sessionId) : [lobby.hostSessionId];
+  const candidates = await Promise.all(
+    sessions.map(async (id) => ({
+      id,
+      entries: await presence.listUser(ctx, presenceKey(lobby._id, id), false, 1),
+    })),
+  );
+  const previous = players.find((p) => p.sessionId === lobby.hostSessionId);
+  const wager =
+    round && previous
+      ? await ctx.db
+          .query("roundBets")
+          .withIndex("by_round_and_player", (q) =>
+            q.eq("roundId", round._id).eq("playerId", previous._id),
+          )
+          .unique()
+      : null;
+  return { candidates, players, previous, round, wager };
 }
 
-/**
- * Shared presence heuristic of both mutations, extracted verbatim: an entry
- * qualifies when it is marked online, carries a `lastDisconnected` timestamp,
- * and that timestamp predates the cutoff. A lobby/host/player with no
- * qualifying entry takes the "no live presence" path. The published presence
- * type omits `lastDisconnected`, so it is read structurally here. The exact
- * branches are pinned by host_disconnect.test.ts.
- */
-export function hasQualifyingPresence(entries: readonly unknown[], cutoffTime: number): boolean {
-  return entries.some((rawEntry) => {
-    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- presence entries carry lastDisconnected at runtime
-    const entry = rawEntry as PresenceEntry;
-    return (
-      entry.online === true &&
-      entry.lastDisconnected !== undefined &&
-      entry.lastDisconnected < cutoffTime
-    );
+async function applyRoundRecovery(
+  ctx: MutationCtx,
+  round: Doc<"rounds">,
+  wager: Doc<"roundBets"> | null,
+  successor: Id<"players">,
+  plan: Infer<typeof recovery>,
+  now: number,
+) {
+  if (plan.reassign) {
+    await ctx.db.patch(round.gameId, { turnPlayerId: successor });
+    await ctx.db.patch(round._id, { turnPlayerId: successor, placementPreview: undefined });
+  }
+  if (plan.pass) {
+    const { declinedToBet, lockedIn, proposedIndex, status, playerId } = plan.pass;
+    const pass = {
+      declinedToBet,
+      lockedIn,
+      proposedIndex,
+      status,
+      playerId,
+      placedAt: now,
+      roundId: round._id,
+    };
+    if (wager) await ctx.db.patch(wager._id, pass);
+    else await ctx.db.insert("roundBets", pass);
+  }
+}
+
+export async function reconcile(
+  ctx: MutationCtx,
+  lobby: Doc<"lobbies">,
+  now: number,
+  transfer: boolean,
+) {
+  const { candidates, players, previous, round, wager } = await readPresence(ctx, lobby, transfer);
+  const plan = decide({
+    presence: {
+      input: {
+        now,
+        transfer,
+        host: lobby.hostSessionId,
+        deadline: lobby.hostTransferDeadline,
+        room: lobby._id,
+        status: lobby.status,
+        candidates,
+        former: previous?._id,
+        turn: round?.turnPlayerId,
+        phase: round?.phase,
+        wager: wager && { lockedIn: wager.lockedIn, declinedToBet: wager.declinedToBet },
+        seed: randomSeed(),
+      },
+    },
+  });
+  if (!validate(recovery, plan)) throw new Error("Invalid recovery plan");
+  const successor = players.find((p) => p.sessionId === plan.successor);
+  if (successor) {
+    if (previous) await ctx.db.patch(previous._id, { isHost: false, away: plan.away });
+    if (round) await applyRoundRecovery(ctx, round, wager, successor._id, plan, now);
+    await promote(ctx, lobby, successor);
+    return;
+  }
+  const deadline = plan.deadline ?? undefined;
+  if (deadline !== lobby.hostTransferDeadline)
+    await ctx.db.patch(lobby._id, { hostTransferDeadline: deadline });
+  if (plan.transition && lobby.activeGameId) {
+    const game = await ctx.db.get(lobby.activeGameId);
+    if (game?.status === plan.transition.before)
+      await ctx.db.patch(game._id, { status: plan.transition.after });
+  }
+}
+
+function checkPresence(transfer: boolean) {
+  return internalMutation({
+    args: {},
+    returns: v.null(),
+    handler: async (ctx) => {
+      const now = Date.now();
+      const rooms = ctx.db.query("lobbies");
+      const lobbies = await (
+        transfer
+          ? rooms.filter((q) =>
+              q.and(
+                q.neq(q.field("hostTransferDeadline"), undefined),
+                q.lt(q.field("hostTransferDeadline"), now),
+              ),
+            )
+          : rooms
+      ).collect();
+      await Promise.all(lobbies.map((lobby) => reconcile(ctx, lobby, now, transfer)));
+      return null;
+    },
   });
 }
 
-function isHostTransferPending(lobby: Doc<"lobbies">, now: number): boolean {
-  return Boolean(lobby.hostTransferDeadline && lobby.hostTransferDeadline > now);
-}
-
-async function settleGameStatus(
-  ctx: MutationCtx,
-  lobby: Doc<"lobbies">,
-  expectedStatus: "active" | "paused",
-  nextStatus: "active" | "paused",
-): Promise<void> {
-  if (!(lobby.status === "in_game" && lobby.activeGameId)) {
-    return;
-  }
-  const game = await ctx.db.get(lobby.activeGameId);
-  if (game?.status === expectedStatus) {
-    await ctx.db.patch(game._id, { status: nextStatus });
-  }
-}
-
-export const checkHostDisconnect = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    const now = Date.now();
-    const cutoffTime = now - HEARTBEAT_TIMEOUT_MS;
-
-    const lobbies = await ctx.db
-      .query("lobbies")
-      .filter((q) => q.or(q.eq(q.field("status"), "lobby"), q.eq(q.field("status"), "in_game")))
-      .collect();
-
-    await Promise.all(
-      lobbies.map(async (lobby) => {
-        if (isHostTransferPending(lobby, now)) {
-          return;
-        }
-
-        const hostPresence = await presenceComponent.listUser(ctx, lobby.hostSessionId, false);
-
-        if (hasQualifyingPresence(hostPresence, cutoffTime)) {
-          return;
-        }
-
-        await ctx.db.patch(lobby._id, { hostTransferDeadline: now + HOST_TRANSFER_DEADLINE_MS });
-        await settleGameStatus(ctx, lobby, "active", "paused");
-      }),
-    );
-  },
-});
-
-export const checkHostTransfer = internalMutation({
-  handler: async (ctx) => {
-    const now = Date.now();
-
-    const lobbies = await ctx.db
-      .query("lobbies")
-      .filter((q) =>
-        q.and(
-          q.or(q.eq(q.field("status"), "lobby"), q.eq(q.field("status"), "in_game")),
-          q.neq(q.field("hostTransferDeadline"), undefined),
-          q.lt(q.field("hostTransferDeadline"), now),
-        ),
-      )
-      .collect();
-
-    await Promise.all(
-      lobbies.map(async (lobby) => {
-        const players = await ctx.db
-          .query("players")
-          .filter((q) => q.eq(q.field("lobbyId"), lobby._id))
-          .collect();
-
-        const cutoffTime = now - HEARTBEAT_TIMEOUT_MS;
-
-        const onlinePlayers = (
-          await Promise.all(
-            players.map(async (player) => {
-              const presence = await presenceComponent.listUser(ctx, player.sessionId, false);
-              return hasQualifyingPresence(presence, cutoffTime) ? player : null;
-            }),
-          )
-        ).filter((player) => player !== null);
-
-        if (onlinePlayers.length === 0) {
-          return;
-        }
-
-        const randomIndex = Math.floor(Math.random() * onlinePlayers.length);
-        // oxlint-disable-next-line typescript/no-non-null-assertion, typescript/no-unnecessary-type-assertion
-        const newHost = onlinePlayers[randomIndex]!;
-
-        const oldHost = players.find((p) => p.isHost);
-
-        if (oldHost) {
-          await ctx.db.patch(oldHost._id, { isHost: false });
-        }
-
-        await ctx.db.patch(newHost._id, { isHost: true });
-        await ctx.db.patch(lobby._id, {
-          hostSessionId: newHost.sessionId,
-          hostTransferDeadline: undefined,
-        });
-
-        await settleGameStatus(ctx, lobby, "paused", "active");
-      }),
-    );
-  },
-});
+export const checkHostDisconnect = checkPresence(false);
+export const checkHostTransfer = checkPresence(true);

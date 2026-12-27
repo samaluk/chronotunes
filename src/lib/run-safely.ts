@@ -25,7 +25,7 @@ export const runSafely = async (
  * Runs an awaited operation under a loading flag whose reset is guaranteed by
  * a finally block, so the flag can never get stuck on failure.
  */
-export const runWithLoading = async (
+const runWithLoading = async (
   setLoading: (loading: boolean) => void,
   run: () => Promise<unknown>,
   onError?: (error: unknown) => void,

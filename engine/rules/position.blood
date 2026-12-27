@@ -40,6 +40,7 @@ pub struct Card {
 @derive(std.Json, Eq, Hash, Show)
 pub struct Player {
     @std.Json(rename_all: "camelCase") pub player_id: str,
+    @std.Json(omit_empty: true) pub away: Option<bool>,
     pub coins: i64,
     pub timeline: Vec<Card>,
 }

@@ -1,3 +1,4 @@
+import { project } from "../engine/bridge/projection";
 import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
@@ -5,6 +6,7 @@ import { query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { getLobbyPlayers } from "./lib/game_context";
 import { advanceGame, moveArgs, resolveCurrentRound, startGame } from "./lib/game_moves";
+import { roomPlan } from "./lib/lobby_settings";
 import { mutationWithSession } from "./lib/sessions";
 import { withWholeYear } from "./lib/track_validation";
 
@@ -18,53 +20,20 @@ const getLobbyOrThrow = async (ctx: MutationCtx, lobbyId: Id<"lobbies">) => {
   return lobby;
 };
 
-const assertHostSession = (lobby: Doc<"lobbies">, sessionId: string, message: string) => {
-  if (lobby.hostSessionId !== sessionId) {
-    throw new ConvexError(message);
-  }
-};
-
-const assertLobbyStatus = (
-  lobby: Doc<"lobbies">,
-  status: Doc<"lobbies">["status"],
-  message: string,
-) => {
-  if (lobby.status !== status) {
-    throw new ConvexError(message);
-  }
-};
-
-/**
- * Loads the lobby and asserts the caller's session is its host. Shared
- * preamble of every host-only mutation; `hostErrorMessage` preserves each
- * action-specific access error.
- */
-const getHostLobbyOrThrow = async (
-  ctx: MutationCtx,
+async function hostAction(
+  ctx: MutationCtx & { sessionId: string },
   lobbyId: Id<"lobbies">,
-  sessionId: string,
-  hostErrorMessage: string,
-): Promise<Doc<"lobbies">> => {
+  action: "start" | "skip" | "next" | "resolve",
+) {
   const lobby = await getLobbyOrThrow(ctx, lobbyId);
-  assertHostSession(lobby, sessionId, hostErrorMessage);
+  roomPlan({ action, host: lobby.hostSessionId === ctx.sessionId, status: lobby.status });
   return lobby;
-};
+}
 
 export const start = mutationWithSession({
   args: { lobbyId: v.id("lobbies") },
   handler: async (ctx, args) => {
-    const { lobbyId } = args;
-    const { sessionId } = ctx;
-
-    const lobby = await getHostLobbyOrThrow(
-      ctx,
-      lobbyId,
-      sessionId,
-      "Only the host can start the game",
-    );
-
-    assertLobbyStatus(lobby, "lobby", "Game has already started");
-
+    const lobby = await hostAction(ctx, args.lobbyId, "start");
     return await startGame(ctx, lobby);
   },
 });
@@ -85,7 +54,7 @@ export const getCurrent = query({
 export const skipTurn = mutationWithSession({
   args: moveArgs,
   handler: async (ctx, args) => {
-    await getHostLobbyOrThrow(ctx, args.lobbyId, ctx.sessionId, "Only the host can skip a turn");
+    await hostAction(ctx, args.lobbyId, "skip");
     return await advanceGame(ctx, args, "skipTurn");
   },
 });
@@ -93,12 +62,7 @@ export const skipTurn = mutationWithSession({
 export const resolveAndNext = mutationWithSession({
   args: moveArgs,
   handler: async (ctx, args) => {
-    await getHostLobbyOrThrow(
-      ctx,
-      args.lobbyId,
-      ctx.sessionId,
-      "Only the host can start the next round",
-    );
+    await hostAction(ctx, args.lobbyId, "next");
     return await advanceGame(ctx, args, "nextRound");
   },
 });
@@ -106,12 +70,7 @@ export const resolveAndNext = mutationWithSession({
 export const resolveRound = mutationWithSession({
   args: moveArgs,
   handler: async (ctx, args) => {
-    await getHostLobbyOrThrow(
-      ctx,
-      args.lobbyId,
-      ctx.sessionId,
-      "Only the host can resolve the round",
-    );
+    await hostAction(ctx, args.lobbyId, "resolve");
     const { awardedPlayerIds, turnPlayerWasCorrect } = await resolveCurrentRound(ctx, args);
     return { awardedPlayerIds, success: true, turnPlayerWasCorrect };
   },
@@ -167,7 +126,7 @@ export const getResults = query({
   handler: async (ctx, args) => {
     const game = await getFinishedGame(ctx, args.lobbyId);
 
-    if (!game) {
+    if (!game || !project({ status: game.status }).finished) {
       return null;
     }
 
@@ -196,36 +155,26 @@ export const playAgain = mutationWithSession({
     const { lobbyId } = args;
     const { sessionId } = ctx;
 
-    const lobby = await getHostLobbyOrThrow(
-      ctx,
-      lobbyId,
-      sessionId,
-      "Only the host can restart the game",
-    );
-
-    assertLobbyStatus(lobby, "finished", "Game is not finished");
-    const gameId = lobby.activeGameId;
-    if (args.expectedGameId !== undefined && args.expectedGameId !== gameId) {
-      throw new ConvexError("The game has changed");
-    }
-
+    const lobby = await getLobbyOrThrow(ctx, lobbyId);
+    const { reset } = roomPlan({
+      action: "reset",
+      status: lobby.status,
+      host: lobby.hostSessionId === sessionId,
+      current: lobby.settings,
+      expected: args.expectedGameId,
+      game: lobby.activeGameId,
+    });
+    if (!reset) throw new Error("Missing rematch state");
     await ctx.db.patch(lobbyId, {
       activeGameId: undefined,
-      status: "lobby",
+      status: reset.status,
+      hostTransferDeadline: undefined,
     });
 
     const players = await getLobbyPlayers(ctx, lobbyId);
 
-    await Promise.all(
-      players.map((player) =>
-        ctx.db.patch(player._id, {
-          coins: lobby.settings.startingCoins,
-          timeline: [],
-          timelineSize: 0,
-        }),
-      ),
-    );
-
+    await Promise.all(players.map((player) => ctx.db.patch(player._id, reset.seat)));
+    const gameId = reset.discard;
     if (gameId) {
       const rounds = await ctx.db
         .query("rounds")

@@ -8,12 +8,13 @@ pub struct Selection { pub index: Option<i64> }
 
 @derive(std.Json, Eq, Hash, Show)
 pub enum Command {
-    /// The caller shuffles. `tracks` has one for each player, in lobby order, then the first to guess.
+    /// The original recording format specifies the entire deal.
     @std.Json(rename_all: "camelCase") StartGame {
         @std.Json(rename: "turnOrder") turn_order: Vec<str>,
         tracks: Vec<Track>,
         @std.Json(rename: "startingCoins") starting_coins: i64,
     },
+    Deal { draw: Draw, @std.Json(rename: "startingCoins") starting_coins: i64 },
     PreviewPlacement {
         @std.Json(rename: "playerId") player_id: Option<str>,
         index: i64,
@@ -46,6 +47,7 @@ pub fn execute(move at: Position, command: Command, expected_round: Option<str>)
         if current != expected_round { fail .StaleRound }
     }
     match command {
+        .Deal { draw, starting_coins } => deal(mut at, draw, starting_coins)?,
         .StartGame { turn_order, tracks, starting_coins } => start_game(mut at, turn_order, tracks, starting_coins)?,
         .ResolveRound => {
             resolve_round(mut at)?
@@ -116,7 +118,7 @@ priv fn start_game(mut at: Position, turn_order: Vec<str>, tracks: Vec<Track>, s
         at.players[i].timeline = [
             Card { track_id: tracks[i].track_id.clone(), year, earned_at_round_number: 0, earned_by: .Placement },
         ]
-        if year < oldest {
+        if at.players[i].away != .Some(true) && year < oldest {
             oldest = year
             starter = i
         }
@@ -157,7 +159,7 @@ priv fn next_round(mut at: Position, track: Option<Track>) fails { Rejection } {
 priv fn next_seated_player(at: Position, order: Vec<str>, turn: u64) -> str fails { Rejection } {
     for step in 1..=order.len() {
         let id = order[(turn + step) % order.len()]
-        if at.player_index(id).is_some() { return id.clone() }
+        if at.player_index(id) is .Some(i) && at.players[i].away != .Some(true) { return id.clone() }
     }
     fail .TurnPlayerMissing
 }

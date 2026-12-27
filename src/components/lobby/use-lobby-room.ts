@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/toast-queue";
 
 import { api } from "@/convex/_generated/api";
 import { useRouter } from "@/i18n/routing";
+import { useRoomPresence } from "./use-room-presence";
 
 /** Session guard, leave mutation, clipboard action, and room queries. */
 export function useLobbyRoom(code: string) {
@@ -43,7 +44,21 @@ export function useLobbyRoom(code: string) {
     lobby?._id && sessionId ? { lobbyId: lobby._id, sessionId } : "skip",
   );
 
+  const start = useSessionMutation(api.games.start);
+  const startText = useTranslations("startGame");
+  const handleStart = async () => {
+    if (!lobby) return;
+    try {
+      await start({ lobbyId: lobby._id });
+      toast.success(startText("gameStarted"));
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : startText("failedToStart"));
+    }
+  };
+  useRoomPresence(me?.lobbyId);
   return {
+    handleStart,
     handleCopyCode,
     handleLeaveLobby,
     lobby,

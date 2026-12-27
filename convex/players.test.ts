@@ -76,7 +76,6 @@ test("list returns players with correct properties", async () => {
   assert(player);
 
   expect(host).toMatchObject({
-    sessionId: "list-props-host",
     displayName: "ListPropsHost",
     coins: 0,
     timeline: [],
@@ -85,7 +84,6 @@ test("list returns players with correct properties", async () => {
   expect(host.createdAt).toBeTypeOf("number");
 
   expect(player).toMatchObject({
-    sessionId: "list-props-player",
     displayName: "ListPropsPlayer",
     isHost: false,
   });

@@ -11,7 +11,7 @@ priv struct Play {
 priv fn track(number: i64, year: i64) -> Track { Track { track_id: "t$number", year: .Some(year) } }
 
 priv fn opening(years: Vec<i64>, target: i64) -> Position fails { Rejection } {
-    let players: Vec<Player> = [Player { player_id: "p$i", coins: 0, timeline: [] } for i in 0..years.len() - 1]
+    let players: Vec<Player> = [Player { player_id: "p$i", away: .None, coins: 0, timeline: [] } for i in 0..years.len() - 1]
     let turn_order: Vec<str> = [player.player_id.clone() for player in players]
     let tracks: Vec<Track> = [track(i.to_i64() - years.len().to_i64(), years[i]) for i in 0..years.len()]
     let lobby = Position { target_timeline_size: target, game: .None, players, round: .None }

@@ -110,13 +110,21 @@ describe("GameView", () => {
   it("renders the loading skeleton before mount", () => {
     mounted = false;
 
-    const { container } = render(<GameView code="ABC234" lobbyId={mockLobbyId} />);
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <GameView code="ABC234" lobbyId={mockLobbyId} />
+      </NextIntlClientProvider>,
+    );
 
     expect(container.querySelector(".animate-pulse")).not.toBeNull();
   });
 
   it("renders the loading skeleton while queries are pending", () => {
-    const { container } = render(<GameView code="ABC234" lobbyId={mockLobbyId} />);
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <GameView code="ABC234" lobbyId={mockLobbyId} />
+      </NextIntlClientProvider>,
+    );
 
     expect(container.querySelector(".animate-pulse")).not.toBeNull();
   });

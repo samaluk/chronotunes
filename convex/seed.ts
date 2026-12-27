@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from "./lib/lobby_settings";
 import { internalMutation } from "./_generated/server";
 import { DEMO_CATALOG } from "./lib/demo_catalog";
 
@@ -12,23 +13,13 @@ export const seed = internalMutation({
     const lobbyId = await ctx.db.insert("lobbies", {
       code: "TEST01",
       hostSessionId: "host-session",
-      settings: {
-        allowBetRetraction: true,
-        allowGuessTitleArtist: true,
-        bettingWindowSeconds: 15,
-        maxYear: 2025,
-        minYear: 1950,
-        showLiveBets: true,
-        startingCoins: 3,
-        targetTimelineSize: 10,
-        turnSeconds: 30,
-      },
+      settings: DEFAULT_SETTINGS,
       status: "lobby",
     });
 
     const [hostPlayerId, trackIds] = await Promise.all([
       ctx.db.insert("players", {
-        coins: 3,
+        coins: DEFAULT_SETTINGS.startingCoins,
         createdAt: Date.now(),
         displayName: "Host Player",
         isHost: true,

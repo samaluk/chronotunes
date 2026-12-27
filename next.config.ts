@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
 const nextConfig: NextConfig = {
+  turbopack:
+    process.env.PLAYWRIGHT === "1"
+      ? { resolveAlias: { "react-player": "./src/components/player/synthetic-player.tsx" } }
+      : {},
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,

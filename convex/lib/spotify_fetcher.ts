@@ -1,3 +1,4 @@
+import { providers } from "./providers";
 import {
   parseSpotifyPlaylistId,
   type RawSpotifyAlbum,
@@ -312,29 +313,19 @@ export async function fetchSpotifyPlaylist(
 ): Promise<SpotifyPlaylistFetchResult> {
   const playlistId = parseSpotifyPlaylistId(input);
   const fetchFn = options.fetchFn ?? fetch;
-  const credentials = options.credentials;
-
-  // 1. Direct Bearer token provided
-  if (credentials?.token?.trim()) {
-    return await fetchPlaylistFromWebApi(playlistId, credentials.token.trim(), {
-      fetchFn,
-      maxTracks: options.maxTracks,
-    });
-  }
-
-  // 2. Client ID & Secret provided
-  if (credentials?.clientId?.trim() && credentials.clientSecret?.trim()) {
-    const token = await getSpotifyClientCredentialsToken(
-      credentials.clientId,
-      credentials.clientSecret,
-      fetchFn,
-    );
-    return await fetchPlaylistFromWebApi(playlistId, token, {
-      fetchFn,
-      maxTracks: options.maxTracks,
-    });
-  }
-
-  // 3. Fallback to unauthenticated public embed
-  return await fetchPlaylistFromEmbed(playlistId, { fetchFn });
+  const { token = "", clientId = "", clientSecret = "" } = options.credentials ?? {};
+  const { playlist } = providers({
+    token: Boolean(token.trim()),
+    client: Boolean(clientId.trim()),
+    secret: Boolean(clientSecret.trim()),
+  });
+  if (playlist === "embed") return await fetchPlaylistFromEmbed(playlistId, { fetchFn });
+  const bearer =
+    playlist === "token"
+      ? token.trim()
+      : await getSpotifyClientCredentialsToken(clientId, clientSecret, fetchFn);
+  return await fetchPlaylistFromWebApi(playlistId, bearer, {
+    fetchFn,
+    maxTracks: options.maxTracks,
+  });
 }

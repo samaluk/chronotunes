@@ -52,6 +52,6 @@ describe("PlayerTimelineModal", () => {
       <PlayerTimelineModal onOpenChange={() => {}} open={false} player={player} />,
     );
 
-    expect(container.textContent).not.toContain("t:title");
+    expect(container.textContent).not.toContain("t:playerTimeline.title");
   });
 });

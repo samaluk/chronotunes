@@ -4,7 +4,7 @@ import type { Infer } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
 import schema, { roundOutcome } from "../schema";
-import { ENGINE_WASM_BASE64 } from "./engine_wasm";
+import { askEngine, decide } from "../../engine/bridge/wasm";
 
 /**
  * The only way into the game rules, which are written in Blood (engine/rules) and compiled to
@@ -33,6 +33,7 @@ const position = v.object({
   ),
   players: v.array(
     v.object({
+      away: players.validator.fields.away,
       coins: v.number(),
       playerId: v.id("players"),
       timeline: players.validator.fields.timeline,
@@ -107,7 +108,26 @@ export interface PlayerCommand {
 
 export type Confirmation = PlayerCommand & { expected?: { index: number | null } };
 
+export interface Draw {
+  catalog: Track[];
+  maxYear: number;
+  minYear: number;
+  seed: number;
+  used: Id<"tracks">[];
+}
+
+export function drawTrack(draw: Draw): { trackId: Id<"tracks">; year: number } | null {
+  const result = decide({ draw: { draw } });
+  if (
+    !validate(v.union(v.object({ trackId: v.id("tracks"), year: v.number() }), v.null()), result)
+  ) {
+    throw new Error("Invalid catalog draw");
+  }
+  return result;
+}
+
 export type Command =
+  | { deal: { draw: Draw; startingCoins: number } }
   | {
       startGame: {
         startingCoins: number;
@@ -166,80 +186,6 @@ function rejectionMessage(command: Command, reason: Rejection): string {
     }
   }
   return REJECTIONS[reason];
-}
-
-interface EngineInstance {
-  allocate: (bytes: number) => number;
-  memory: WebAssembly.Memory;
-  release: (pointer: number, bytes: number) => void;
-  respond: (request: number, requestBytes: number, reply: number, capacity: number) => number;
-}
-
-const FIRST_REPLY_BYTES = 32 * 1024;
-const ALIGNMENT = 16;
-
-let compiled: WebAssembly.Module | undefined;
-let idle: EngineInstance | undefined;
-
-function instantiate(): EngineInstance {
-  compiled ??= new WebAssembly.Module(
-    Uint8Array.from(atob(ENGINE_WASM_BASE64), (character) => character.charCodeAt(0)),
-  );
-  const { exports } = new WebAssembly.Instance(compiled);
-  const { memory } = exports;
-  if (!(memory instanceof WebAssembly.Memory)) {
-    throw new TypeError("The rules engine does not export its memory");
-  }
-  const call = (name: string, ...args: number[]): number => {
-    const exported = exports[name];
-    if (typeof exported !== "function") {
-      throw new TypeError(`The rules engine does not export ${name}`);
-    }
-    return Number(Reflect.apply(exported, undefined, args));
-  };
-  call("__wasm_call_ctors");
-  return {
-    allocate: (bytes) => {
-      const pointer = call("blood_alloc", bytes, ALIGNMENT) >>> 0;
-      if (pointer === 0) {
-        throw new Error(`The rules engine could not allocate ${bytes} bytes`);
-      }
-      return pointer;
-    },
-    memory,
-    release: (pointer, bytes) => {
-      call("blood_free", pointer, bytes);
-    },
-    respond: (...args) => call("chronotunes_engine", ...args),
-  };
-}
-
-function exchange(engine: EngineInstance, request: Uint8Array): Uint8Array {
-  const input = engine.allocate(request.length);
-  new Uint8Array(engine.memory.buffer).set(request, input);
-  let capacity = FIRST_REPLY_BYTES;
-  for (;;) {
-    const output = engine.allocate(capacity);
-    const length = engine.respond(input, request.length, output, capacity);
-    if (length <= capacity) {
-      const reply = new Uint8Array(engine.memory.buffer).slice(output, output + length);
-      engine.release(output, capacity);
-      engine.release(input, request.length);
-      return reply;
-    }
-    engine.release(output, capacity);
-    capacity = length;
-  }
-}
-
-/** Sends one JSON request. An instance that traps is dropped, so the next call starts clean. */
-export function askEngine(request: unknown): unknown {
-  const engine = idle ?? instantiate();
-  idle = undefined;
-  const bytes = exchange(engine, new TextEncoder().encode(JSON.stringify(request)));
-  const reply: unknown = JSON.parse(new TextDecoder().decode(bytes));
-  idle = engine;
-  return reply;
 }
 
 /**

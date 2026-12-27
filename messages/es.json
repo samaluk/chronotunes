@@ -62,7 +62,9 @@
     "title": "Jugadores",
     "host": "Anfitrión",
     "coins": "{count} monedas",
-    "cards": "{count} {count, plural, =1 {carta} other {cartas}}"
+    "cards": "{count} {count, plural, =1 {carta} other {cartas}}",
+    "you": "Tú",
+    "turn": "TURNO"
   },
   "startGame": {
     "waitingForHost": "Esperando a que el anfitrión inicie el juego...",
@@ -92,7 +94,9 @@
     "showLiveBets": "Mostrar apuestas en vivo",
     "showLiveBetsDesc": "Mostrar las apuestas de otros jugadores durante la fase de apuestas",
     "allowBetRetraction": "Permitir retractar apuestas",
-    "allowBetRetractionDesc": "Permitir cancelar apuestas desbloqueadas antes de la confirmación"
+    "allowBetRetractionDesc": "Permitir cancelar apuestas desbloqueadas antes de la confirmación",
+    "enabled": "Activado",
+    "disabled": "Desactivado"
   },
   "game": {
     "round": "Ronda {number}",
@@ -213,7 +217,15 @@
     "songWas": "La canción era",
     "roundResults": "Resultados de ronda",
     "songRevealed": "¡La canción ha sido revelada y los resultados están aquí!",
-    "departedPlayer": "El jugador que salió"
+    "departedPlayer": "El jugador que salió",
+    "title": "Título",
+    "artist": "Artista",
+    "year": "Año",
+    "inside": "dentro del rango válido",
+    "outside": "fuera del rango válido",
+    "placement": "colocación",
+    "betting": "apuesta",
+    "failedToAdvance": "No se pudo avanzar a la siguiente ronda"
   },
   "gameOver": {
     "title": "¡Juego terminado!",
@@ -261,12 +273,21 @@
     "noCards": "Aún no hay cartas",
     "noCardsDescription": "Las cartas aparecerán aquí a medida que avance el juego",
     "placed": "Colocada",
-    "won": "Ganada"
+    "won": "Ganada",
+    "mine": "Mi línea de tiempo",
+    "collect": "Coloca canciones en tu línea de tiempo para conseguir cartas",
+    "unknown": "Canción desconocida",
+    "placedSelf": "Colocada por ti",
+    "wonBet": "Ganada en una apuesta",
+    "initial": "Carta inicial"
   },
   "player": {
     "loadingAudio": "Cargando audio...",
     "playingAudio": "Audio reproduciéndose",
     "tapToEnableAudio": "Toca para activar el audio",
-    "videoUnavailable": "Video no disponible"
+    "videoUnavailable": "Video no disponible",
+    "mute": "Silenciar",
+    "unmute": "Activar el sonido",
+    "volume": "Volumen"
   }
 }

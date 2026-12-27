@@ -1,56 +1,33 @@
 "use client";
-
-import { Volume2, VolumeX } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
-
-import { Button } from "@/components/ui/button";
-import { Slider } from "@/components/ui/slider";
-import { cn } from "@/lib/utils";
-
-const VOLUME_STORAGE_KEY = "chronotunes-volume";
-const MUTED_STORAGE_KEY = "chronotunes-muted";
+import { element, record, useView } from "@/components/blood/view";
+import { decide } from "../../../engine/bridge/wasm";
 
 export interface VolumeSliderProps {
   className?: string;
 }
 
-export function VolumeSlider({ className }: VolumeSliderProps): React.ReactNode {
-  const [volume, setVolume] = useLocalStorage(VOLUME_STORAGE_KEY, 80);
-  const [isMuted, setIsMuted] = useLocalStorage(MUTED_STORAGE_KEY, false);
+function level(input: unknown) {
+  const next = decide({ level: { input } });
+  if (
+    !record(next) ||
+    !element(next["tree"]) ||
+    typeof next["muted"] !== "boolean" ||
+    typeof next["volume"] !== "number"
+  )
+    throw new Error("Invalid volume state");
+  return { tree: next["tree"], muted: next["muted"], volume: next["volume"] };
+}
 
-  const toggleMute = (): void => {
-    setIsMuted(!isMuted);
-  };
-
-  return (
-    <div className={cn("flex items-center gap-2", className)}>
-      <Button
-        aria-label={isMuted ? "Unmute" : "Mute"}
-        className="shrink-0"
-        onClick={toggleMute}
-        size={"icon-lg"}
-        type="button"
-        variant={"ghost"}
-      >
-        {isMuted ? (
-          <VolumeX className="h-4 w-4 text-muted-foreground" />
-        ) : (
-          <Volume2 className="h-4 w-4 text-foreground" />
-        )}
-      </Button>
-
-      <Slider
-        className="h-2 w-28"
-        max={100}
-        min={0}
-        onValueChange={(value) => {
-          const next = typeof value === "number" ? value : value[0];
-          setVolume(next);
-          setIsMuted(next === 0);
-        }}
-        thumbLabels={["Volume"]}
-        value={[isMuted ? 0 : volume]}
-      />
-    </div>
-  );
+export function VolumeSlider({ className: cls = "" }: VolumeSliderProps) {
+  const [volume, setVolume] = useLocalStorage("chronotunes-volume", 80);
+  const [muted, setMuted] = useLocalStorage("chronotunes-muted", false);
+  const renderView = useView();
+  const input = { volume, muted, cls, event: "" };
+  return renderView(level(input).tree, (event, _, value) => {
+    const change: unknown = value ? JSON.parse(value) : null;
+    const next = level({ ...input, event, next: record(change) ? change["volume"] : null });
+    if (next.volume !== volume) setVolume(next.volume);
+    if (next.muted !== muted) setMuted(next.muted);
+  });
 }

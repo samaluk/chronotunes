@@ -4,7 +4,7 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const RULES = "engine/rules";
-const TARGET = "convex/lib/engine_wasm.ts";
+const TARGET = "engine/bridge/engine_wasm.ts";
 
 /** Hashes everything that decides the compiled engine: rules, toolchain and build script. */
 export function engineSourceHash(): string {

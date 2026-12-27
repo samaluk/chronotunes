@@ -28,7 +28,7 @@ Both commands need [mise](https://mise.jdx.dev). They install the toolchain pinn
 
 ```bash
 vp run engine:test          # Check the rules and explore every line of play in small games
-vp run engine:build         # Rebuild convex/lib/engine_wasm.ts after changing engine/rules
+vp run engine:build         # Rebuild engine/bridge/engine_wasm.ts after changing engine/rules
 ```
 
 A test fails when the committed module is older than its sources. macOS and Linux builds differ by a
@@ -129,3 +129,32 @@ vp run test:e2e
 
 All jobs under **.github/workflows/** run on GitHub-hosted `ubuntu-latest` runners.
 No repository runner variables are required.
+
+## Isolated multiplayer journey
+
+Use a disposable local Convex deployment on `127.0.0.1:37853` with the current functions.
+Start with an empty database. Import four fictional tracks with years 1963, 1981, 1999
+and 2018, titles Fiction 0 through Fiction 3, artist Cloud Count and the literal playback
+identifier `unavailable`. The test creates rooms and players on that instance.
+
+```bash
+PLAYWRIGHT=1 NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:37853 vp run build
+PLAYWRIGHT=1 NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:37853 vp run start --hostname 127.0.0.1 --port 37856
+# In a second terminal
+vp run test:round
+```
+
+The Playwright build replaces the media SDK. The journey blocks external requests
+and uses only the loopback fixture. Three browser profiles exercise a reload,
+declining and previewing again, a contested slot, reveal, catalog exhaustion,
+rematch and host departure.
+
+The recovery journeys close a host tab in the lobby, during placement, during
+betting and on the standings. The public transfer mutation sets up each role
+after a random deal. Allow up to 105 seconds for presence expiry and automatic
+transfer. During play the survivor resolves the round and places again before
+the former host returns as a guest. On the standings the survivor starts a
+rematch while the previous host stays offline.
+
+The ordinary navigation suite uses its own in-process socket fixture and does
+not need a deployment.

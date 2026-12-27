@@ -12,6 +12,7 @@ priv fn round_in(at: Position, phase: Phase) -> Round fails { Rejection } {
 priv fn seat(at: Position, player_id: Option<str>) -> u64 fails { Rejection } {
     let .Some(id) = player_id else { fail .PlayerMissing }
     let .Some(player) = at.player_index(id) else { fail .PlayerMissing }
+    if at.players[player].away == .Some(true) { fail .PlayerMissing }
     player
 }
 
@@ -68,7 +69,7 @@ priv fn submit_placement(mut at: Position, player_id: Option<str>, expected: Opt
     round.placement = .Some(index)
     round.phase = .Betting
     for other in at.players {
-        let is_out = other.coins < BET_COST && find_bet(round, other.player_id).is_none()
+        let is_out = (other.away == .Some(true) || other.coins < BET_COST) && find_bet(round, other.player_id).is_none()
         if is_out && other.player_id != round.turn_player_id { round.bets.push(no_bet(other.player_id)) }
     }
     at.round = .Some(move round)

@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { expect, test } from "vite-plus/test";
 
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { asSessionId } from "./lib/sessions";
 import schema from "./schema";
@@ -116,7 +116,7 @@ test("importTracks creates tracks from array", async () => {
   expect(result.importedCount).toBe(3);
   expect(result.trackIds).toHaveLength(3);
 
-  const allTracks = await t.query(api.tracks.list);
+  const allTracks = await t.query(internal.tracks.list);
   expect(allTracks).toHaveLength(3);
 });
 
@@ -217,7 +217,7 @@ test("importTracks with optional mbid", async () => {
 
   expect(result.importedCount).toBe(1);
 
-  const allTracks = await t.query(api.tracks.list);
+  const allTracks = await t.query(internal.tracks.list);
   expect(allTracks[0]?.mbid).toBe("12345678-1234-1234-1234-123456789012");
 });
 
@@ -230,7 +230,7 @@ test("importTracks with optional durationMs", async () => {
 
   expect(result.importedCount).toBe(1);
 
-  const allTracks = await t.query(api.tracks.list);
+  const allTracks = await t.query(internal.tracks.list);
   expect(allTracks[0]?.durationMs).toBe(180_000);
 });
 
@@ -243,7 +243,7 @@ test("importTracks trims whitespace from strings", async () => {
 
   expect(result.importedCount).toBe(1);
 
-  const allTracks = await t.query(api.tracks.list);
+  const allTracks = await t.query(internal.tracks.list);
   expect(allTracks[0]?.title).toBe("Song Title");
   expect(allTracks[0]?.artist).toBe("Artist Name");
 });

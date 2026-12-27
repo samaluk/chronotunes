@@ -5,16 +5,15 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import { getLobbyPlayers } from "./lib/game_context";
-import { DEFAULT_SETTINGS, generateLobbyCode, lobbySettingsValidator } from "./lib/lobby_settings";
+import {
+  DEFAULT_SETTINGS,
+  generateLobbyCode,
+  lobbySettingsValidator,
+  roomPlan,
+} from "./lib/lobby_settings";
 import { mutationWithSession } from "./lib/sessions";
 
 const normalizeLobbyCode = (code: string) => code.trim().toUpperCase();
-
-const assertDisplayName = (displayName: string) => {
-  if (displayName.length < 1 || displayName.length > 20) {
-    throw new ConvexError("Display name must be between 1 and 20 characters");
-  }
-};
 
 const getLobbyByCode = async (ctx: MutationCtx, code: string) => {
   const lobby = await ctx.db
@@ -29,12 +28,6 @@ const getLobbyByCode = async (ctx: MutationCtx, code: string) => {
   return lobby;
 };
 
-const assertHost = (lobby: Doc<"lobbies">, sessionId: string, message: string) => {
-  if (lobby.hostSessionId !== sessionId) {
-    throw new ConvexError(message);
-  }
-};
-
 export const create = mutationWithSession({
   args: {
     displayName: v.string(),
@@ -43,29 +36,11 @@ export const create = mutationWithSession({
     const { displayName } = args;
     const { sessionId } = ctx;
 
-    assertDisplayName(displayName);
+    roomPlan({ action: "name", length: displayName.length });
 
-    let code: string;
-    const maxAttempts = 10;
-    /* oxlint-disable eslint/no-await-in-loop -- retry until a unique lobby code is found */
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      code = generateLobbyCode();
-      const existing = await ctx.db
-        .query("lobbies")
-        .withIndex("by_code", (q) => q.eq("code", code))
-        .first();
-      if (!existing) {
-        break;
-      }
-      if (attempt === maxAttempts - 1) {
-        throw new ConvexError("Failed to generate unique lobby code");
-      }
-    }
-    /* oxlint-enable eslint/no-await-in-loop */
-
+    const code = await generateLobbyCode(ctx);
     const lobbyId = await ctx.db.insert("lobbies", {
-      // oxlint-disable-next-line typescript/no-non-null-assertion
-      code: code!,
+      code,
       hostSessionId: sessionId,
       settings: DEFAULT_SETTINGS,
       status: "lobby",
@@ -82,8 +57,7 @@ export const create = mutationWithSession({
       timelineSize: 0,
     });
 
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    return { code: code! };
+    return { code };
   },
 });
 
@@ -102,19 +76,12 @@ export const join = mutationWithSession({
     const { code, displayName } = args;
     const { sessionId } = ctx;
 
-    assertDisplayName(displayName);
+    roomPlan({ action: "name", length: displayName.length });
 
     const lobby = await getLobbyByCode(ctx, code);
 
-    if (lobby.status !== "lobby") {
-      throw new ConvexError("Cannot join lobby that is not in lobby status");
-    }
-
-    const existingPlayer = await findLobbyParticipant(ctx, lobby._id, sessionId);
-
-    if (existingPlayer) {
-      throw new ConvexError("You are already in this lobby");
-    }
+    const existing = await findLobbyParticipant(ctx, lobby._id, sessionId);
+    roomPlan({ action: "join", member: Boolean(existing), status: lobby.status });
 
     await ctx.db.insert("players", {
       coins: 0,
@@ -143,26 +110,30 @@ export const leave = mutationWithSession({
 
     const player = await findLobbyParticipant(ctx, lobby._id, sessionId);
 
-    if (!player) {
-      throw new ConvexError("You are not in this lobby");
-    }
-
-    await ctx.db.delete(player._id);
-
-    if (player.isHost) {
-      const remainingPlayers = await getLobbyPlayers(ctx, lobby._id);
-
-      if (remainingPlayers.length === 0) {
-        await ctx.db.delete(lobby._id);
-      } else {
-        // oxlint-disable-next-line typescript/no-non-null-assertion, typescript/no-unnecessary-type-assertion
-        const newHost = remainingPlayers[0]!;
-        await ctx.db.patch(newHost._id, { isHost: true });
-        await ctx.db.patch(lobby._id, { hostSessionId: newHost.sessionId });
-      }
-    }
+    const remaining = player?.isHost
+      ? (await getLobbyPlayers(ctx, lobby._id)).filter((p) => p._id !== player._id)
+      : [];
+    const plan = roomPlan({
+      action: "leave",
+      host: player?.isHost ?? false,
+      member: Boolean(player),
+      remaining: remaining.map((p) => p._id),
+    });
+    if (player) await ctx.db.delete(player._id);
+    if (plan.close) await ctx.db.delete(lobby._id);
+    const next = remaining.find((p) => p._id === plan.successor);
+    if (next) await promote(ctx, lobby, next);
   },
 });
+
+export async function promote(ctx: MutationCtx, lobby: Doc<"lobbies">, next: Doc<"players">) {
+  await ctx.db.patch(next._id, { isHost: true });
+  await ctx.db.patch(lobby._id, { hostSessionId: next.sessionId, hostTransferDeadline: undefined });
+  if (lobby.hostTransferDeadline && lobby.activeGameId) {
+    const game = await ctx.db.get(lobby.activeGameId);
+    if (game?.status === "paused") await ctx.db.patch(game._id, { status: "active" });
+  }
+}
 
 export const get = query({
   args: { code: v.string() },
@@ -174,78 +145,27 @@ export const get = query({
       .withIndex("by_code", (q) => q.eq("code", normalizeLobbyCode(code)))
       .first();
 
-    return lobby;
+    if (!lobby) return null;
+    const {
+      _id,
+      _creationTime,
+      code: roomCode,
+      settings,
+      status,
+      activeGameId,
+      hostTransferDeadline,
+    } = lobby;
+    return {
+      _id,
+      _creationTime,
+      code: roomCode,
+      settings,
+      status,
+      activeGameId,
+      hostTransferDeadline,
+    };
   },
 });
-
-const assertWhole = (value: number | undefined, message: string) => {
-  if (value !== undefined && !Number.isInteger(value)) {
-    throw new ConvexError(message);
-  }
-};
-
-const validateTargetTimelineSize = (value?: number) => {
-  if (value !== undefined && (value < 5 || value > 15)) {
-    throw new ConvexError("Target timeline size must be between 5 and 15");
-  }
-  assertWhole(value, "Target timeline size must be a whole number");
-};
-
-const validateStartingCoins = (value?: number) => {
-  if (value !== undefined && (value < 1 || value > 10)) {
-    throw new ConvexError("Starting coins must be between 1 and 10");
-  }
-  assertWhole(value, "Starting coins must be a whole number");
-};
-
-const validateTurnSeconds = (value?: number) => {
-  if (value && (value < 15 || value > 120)) {
-    throw new ConvexError("Turn seconds must be between 15 and 120");
-  }
-};
-
-const validateBettingWindowSeconds = (value?: number) => {
-  if (value && (value < 5 || value > 60)) {
-    throw new ConvexError("Betting window seconds must be between 5 and 60");
-  }
-};
-
-const validateYearRange = (
-  settings: Partial<Doc<"lobbies">["settings"]>,
-  currentSettings: Doc<"lobbies">["settings"],
-) => {
-  const currentMaxYear = settings.maxYear ?? currentSettings.maxYear;
-  const currentMinYear = settings.minYear ?? currentSettings.minYear;
-
-  if (
-    settings.minYear !== undefined &&
-    (settings.minYear < 1900 || settings.minYear > currentMaxYear)
-  ) {
-    throw new ConvexError("Invalid minimum year");
-  }
-
-  if (
-    settings.maxYear !== undefined &&
-    (settings.maxYear > 2030 || settings.maxYear < currentMinYear)
-  ) {
-    throw new ConvexError("Invalid maximum year");
-  }
-};
-
-const validateSettingsUpdate = (
-  settings: Partial<Doc<"lobbies">["settings"]> | undefined,
-  currentSettings: Doc<"lobbies">["settings"],
-) => {
-  if (!settings) {
-    return;
-  }
-
-  validateTargetTimelineSize(settings.targetTimelineSize);
-  validateStartingCoins(settings.startingCoins);
-  validateTurnSeconds(settings.turnSeconds);
-  validateBettingWindowSeconds(settings.bettingWindowSeconds);
-  validateYearRange(settings, currentSettings);
-};
 
 export const updateSettings = mutationWithSession({
   args: {
@@ -258,51 +178,47 @@ export const updateSettings = mutationWithSession({
 
     const lobby = await getLobbyByCode(ctx, code);
 
-    assertHost(lobby, sessionId, "Only the host can update settings");
-
-    if (lobby.status !== "lobby") {
-      throw new ConvexError("Cannot update settings for a lobby that is not in lobby status");
-    }
-
-    validateSettingsUpdate(settings, lobby.settings);
-
-    await ctx.db.patch(lobby._id, {
-      settings: { ...lobby.settings, ...settings },
+    const plan = roomPlan({
+      action: "settings",
+      host: lobby.hostSessionId === sessionId,
+      status: lobby.status,
+      current: lobby.settings,
+      changes: settings,
     });
+    if (plan.settings) await ctx.db.patch(lobby._id, { settings: plan.settings });
   },
 });
 
 export const transferHost = mutationWithSession({
   args: {
     code: v.string(),
-    newHostSessionId: vSessionId,
+    newHostSessionId: v.optional(vSessionId),
+    newHostPlayerId: v.optional(v.id("players")),
   },
   handler: async (ctx, args) => {
-    const { code, newHostSessionId } = args;
+    const { code, newHostSessionId, newHostPlayerId } = args;
     const { sessionId } = ctx;
 
     const lobby = await getLobbyByCode(ctx, code);
 
-    assertHost(lobby, sessionId, "Only the host can transfer host privileges");
-
-    if (sessionId === newHostSessionId) {
-      throw new ConvexError("Cannot transfer host to yourself");
+    const [current, next] = await Promise.all([
+      findLobbyParticipant(ctx, lobby._id, sessionId),
+      newHostPlayerId
+        ? ctx.db.get(newHostPlayerId)
+        : newHostSessionId
+          ? findLobbyParticipant(ctx, lobby._id, newHostSessionId)
+          : null,
+    ]);
+    roomPlan({
+      action: "transfer",
+      host: lobby.hostSessionId === sessionId,
+      member: Boolean(current),
+      target: next?.lobbyId === lobby._id,
+      same: sessionId === (next?.sessionId ?? newHostSessionId),
+    });
+    if (current && next) {
+      await ctx.db.patch(current._id, { isHost: false });
+      await promote(ctx, lobby, next);
     }
-
-    const currentHostPlayer = await findLobbyParticipant(ctx, lobby._id, sessionId);
-
-    if (!currentHostPlayer) {
-      throw new ConvexError("You are not in this lobby");
-    }
-
-    const newHostPlayer = await findLobbyParticipant(ctx, lobby._id, newHostSessionId);
-
-    if (!newHostPlayer) {
-      throw new ConvexError("New host player is not in this lobby");
-    }
-
-    await ctx.db.patch(currentHostPlayer._id, { isHost: false });
-    await ctx.db.patch(newHostPlayer._id, { isHost: true });
-    await ctx.db.patch(lobby._id, { hostSessionId: newHostSessionId });
   },
 });

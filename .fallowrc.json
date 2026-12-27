@@ -141,12 +141,20 @@
         "patterns": [
           "vite.config.ts"
         ]
+      },
+      {
+        "name": "bridge",
+        "patterns": [
+          "engine/bridge/**"
+        ]
       }
     ],
     "rules": [
       {
         "from": "backend",
-        "allow": []
+        "allow": [
+          "bridge"
+        ]
       },
       {
         "from": "app",
@@ -160,7 +168,8 @@
         "from": "components",
         "allow": [
           "lib",
-          "i18n"
+          "i18n",
+          "bridge"
         ]
       },
       {
@@ -179,6 +188,10 @@
       },
       {
         "from": "tooling",
+        "allow": []
+      },
+      {
+        "from": "bridge",
         "allow": []
       }
     ],

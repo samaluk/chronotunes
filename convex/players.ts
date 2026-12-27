@@ -18,7 +18,30 @@ export const list = query({
 
     const players = await getLobbyPlayers(ctx, lobbyId);
 
-    return players.map(withTimelineYears);
+    return players.map((player) => {
+      const {
+        _id,
+        _creationTime,
+        lobbyId: room,
+        createdAt,
+        displayName,
+        isHost,
+        timeline,
+        timelineSize,
+        coins,
+      } = withTimelineYears(player);
+      return {
+        _id,
+        _creationTime,
+        lobbyId: room,
+        createdAt,
+        displayName,
+        isHost,
+        timeline,
+        timelineSize,
+        coins,
+      };
+    });
   },
 });
 

@@ -10,21 +10,20 @@
 
 import type * as bets from "../bets.js";
 import type * as catalog_admin from "../catalog_admin.js";
-import type * as cron from "../cron.js";
 import type * as games from "../games.js";
 import type * as host_disconnect from "../host_disconnect.js";
 import type * as import_tracks from "../import_tracks.js";
 import type * as lib_demo_catalog from "../lib/demo_catalog.js";
-import type * as lib_engine_wasm from "../lib/engine_wasm.js";
 import type * as lib_game_context from "../lib/game_context.js";
 import type * as lib_game_moves from "../lib/game_moves.js";
 import type * as lib_lobby_settings from "../lib/lobby_settings.js";
 import type * as lib_playback_resolver from "../lib/playback_resolver.js";
-import type * as lib_random from "../lib/random.js";
+import type * as lib_providers from "../lib/providers.js";
 import type * as lib_rules_engine from "../lib/rules_engine.js";
 import type * as lib_sessions from "../lib/sessions.js";
 import type * as lib_spotify from "../lib/spotify.js";
 import type * as lib_spotify_fetcher from "../lib/spotify_fetcher.js";
+import type * as lib_timeline_entry from "../lib/timeline_entry.js";
 import type * as lib_track_selection from "../lib/track_selection.js";
 import type * as lib_track_validation from "../lib/track_validation.js";
 import type * as lobbies from "../lobbies.js";
@@ -52,21 +51,20 @@ import type {
 declare const fullApi: ApiFromModules<{
   bets: typeof bets;
   catalog_admin: typeof catalog_admin;
-  cron: typeof cron;
   games: typeof games;
   host_disconnect: typeof host_disconnect;
   import_tracks: typeof import_tracks;
   "lib/demo_catalog": typeof lib_demo_catalog;
-  "lib/engine_wasm": typeof lib_engine_wasm;
   "lib/game_context": typeof lib_game_context;
   "lib/game_moves": typeof lib_game_moves;
   "lib/lobby_settings": typeof lib_lobby_settings;
   "lib/playback_resolver": typeof lib_playback_resolver;
-  "lib/random": typeof lib_random;
+  "lib/providers": typeof lib_providers;
   "lib/rules_engine": typeof lib_rules_engine;
   "lib/sessions": typeof lib_sessions;
   "lib/spotify": typeof lib_spotify;
   "lib/spotify_fetcher": typeof lib_spotify_fetcher;
+  "lib/timeline_entry": typeof lib_timeline_entry;
   "lib/track_selection": typeof lib_track_selection;
   "lib/track_validation": typeof lib_track_validation;
   lobbies: typeof lobbies;

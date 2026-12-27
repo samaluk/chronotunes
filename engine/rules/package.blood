@@ -1,4 +1,4 @@
-/// `chronotunes`: the deterministic game rules, built to `convex/lib/engine_wasm.ts`.
+/// `chronotunes`: the deterministic game rules, built to `engine/bridge/engine_wasm.ts`.
 Package {
     name: "chronotunes"
     entry: "chronotunes.root"

@@ -31,29 +31,6 @@ vi.mock(import("convex-helpers/react/sessions"), () => ({
   useSessionQuery: vi.fn<() => null>(() => null),
 }));
 
-// oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-vi.mock(import("react"), () => ({
-  // oxlint-disable-next-line typescript/no-unsafe-return, landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-  useCallback: vi.fn<<T extends (...args: unknown[]) => unknown>(fn: T) => T>((fn) => fn),
-  // oxlint-disable-next-line typescript/no-unsafe-call, typescript/no-unsafe-return, landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-  useEffect: vi.fn<(fn: () => void) => void>((fn) => fn()),
-  // oxlint-disable-next-line typescript/no-unsafe-return, landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-  useEffectEvent: vi.fn<<T extends (...args: unknown[]) => unknown>(fn: T) => T>((fn) => fn),
-  // oxlint-disable-next-line typescript/no-unsafe-call, typescript/no-unsafe-return, landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-  useMemo: vi.fn<<T>(fn: () => T) => T>((fn) => fn()),
-  // oxlint-disable-next-line typescript/no-unsafe-assignment, landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-  useRef: vi.fn<<T>(initial: T) => { current: T }>((initial) => ({ current: initial })),
-  // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-  useState: vi.fn<<T>(initial: T | (() => T)) => [T, (val: unknown) => void]>((initial) => {
-    if (typeof initial === "function") {
-      // oxlint-disable-next-line typescript/no-unsafe-call, typescript/no-unsafe-return
-      return [initial(), vi.fn<(val: unknown) => void>()];
-    }
-    // oxlint-disable-next-line typescript/no-unsafe-return
-    return [initial, vi.fn<(val: unknown) => void>()];
-  }),
-}));
-
 const createMockPlayer = (
   overrides: Partial<{
     _id: GenericId<"players">;
@@ -244,4 +221,25 @@ describe("TimelinePlacer", () => {
     // oxlint-disable-next-line typescript/no-unsafe-call
     expect(screen.getByRole("button", { name: confirmPlacementText })).toBeInTheDocument();
   });
+});
+
+test("a legacy fractional preview can be replaced but cannot be confirmed", () => {
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <TimelinePlacer
+        currentTrack={createMockTrack()}
+        existingPreviewIndex={0.5}
+        lobbyId={lobbyId}
+        roundId={roundId}
+        player={createMockPlayer()}
+        revealedTracks={[]}
+      />
+    </NextIntlClientProvider>,
+  );
+  expect(screen.getByRole("button", { name: confirmPlacementText }).hasAttribute("disabled")).toBe(
+    true,
+  );
+  expect(screen.getByRole("button", { name: placeOnTimelineText }).hasAttribute("disabled")).toBe(
+    false,
+  );
 });

@@ -1,6 +1,7 @@
 @layer ui-sdk;
 
 @import "tailwindcss";
+@source "../../engine/rules";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @plugin "../lib/fluid-tailwindcss-plugin.mjs";

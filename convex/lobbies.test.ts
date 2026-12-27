@@ -1,3 +1,4 @@
+import { decide } from "../engine/bridge/wasm";
 import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
 import type { Value } from "convex/values";
@@ -27,7 +28,7 @@ test("host transfer picks the first matching participant and moves host authorit
   const { code } = lobby.record;
 
   await backend.mutation(api.lobbies.transferHost, { code, newHostSessionId, sessionId });
-  expect(await backend.query(api.lobbies.get, { code })).toMatchObject({
+  expect(await backend.run((ctx) => ctx.db.get(lobby.id))).toMatchObject({
     hostSessionId: newHostSessionId,
   });
   const players = await backend.query(api.players.list, { lobbyId: lobby.id });
@@ -74,7 +75,7 @@ test("host transfer checks authorization and self-transfer before participant me
     "Cannot transfer host to yourself",
   );
   await expect(transfer(hostSession, outsider)).rejects.toThrow("You are not in this lobby");
-  expect(await backend.query(api.lobbies.get, { code })).toMatchObject({
+  expect(await backend.run((ctx) => ctx.db.get(lobby.id))).toMatchObject({
     hostSessionId: hostSession,
   });
 });
@@ -968,5 +969,57 @@ describe("lobbies", () => {
     const lobby = await t.query(api.lobbies.get, { code });
     expect(lobby?.settings.allowGuessTitleArtist).toBe(true);
     expect(lobby?.settings.showLiveBets).toBe(false);
+  });
+});
+
+test("public room snapshots never carry the credentials for another seat", async () => {
+  const t = convexTest(schema, modules);
+  const lobby = await factories.lobbies.create(t, "host-private", "Host");
+  await factories.players.create(t, lobby.id, { sessionId: "guest-private" });
+  const room = await t.query(api.lobbies.get, { code: lobby.record.code });
+  const players = await t.query(api.players.list, { lobbyId: lobby.id });
+  expect(room).not.toHaveProperty("hostSessionId");
+  expect(players).toHaveLength(2);
+  for (const player of players) {
+    expect(player).not.toHaveProperty("sessionId");
+  }
+});
+
+test("transfer by public player id requires no knowledge of another session", async () => {
+  const t = convexTest(schema, modules);
+  const sessionId = asSessionId("owner-id");
+  const room = await factories.lobbies.create(t, sessionId, "Owner");
+  const next = await factories.players.create(t, room.id, { sessionId: "secret-id" });
+  const stranger = await factories.lobbies.create(t, "stranger-id", "Stranger");
+  const args = { code: room.record.code, sessionId };
+  await expect(
+    t.mutation(api.lobbies.transferHost, { ...args, newHostPlayerId: stranger.hostPlayerId }),
+  ).rejects.toThrow("New host player is not in this lobby");
+  await t.mutation(api.lobbies.transferHost, { ...args, newHostPlayerId: next.id });
+  expect(await t.query(api.players.list, { lobbyId: room.id })).toMatchObject([
+    { isHost: false },
+    { isHost: true },
+  ]);
+});
+
+test("blood accepts a free tenth code and rejects ten collisions", () => {
+  const step = (attempt: number, occupied: boolean) =>
+    decide({
+      code: {
+        seed: 1,
+        previous: { code: "AAAAAA", attempt, occupied },
+      },
+    });
+  expect(decide({ code: { seed: 0 } })).toStrictEqual({
+    code: "AAAAAA",
+    attempt: 1,
+    lookup: true,
+    error: "",
+  });
+  expect(step(9, true)).toStrictEqual({ code: "BAAAAA", attempt: 10, lookup: true, error: "" });
+  expect(step(10, false)).toStrictEqual({ code: "AAAAAA", attempt: 10, lookup: false, error: "" });
+  expect(step(10, true)).toMatchObject({
+    lookup: false,
+    error: "Failed to generate unique lobby code",
   });
 });

@@ -17,7 +17,7 @@ export interface Player {
 }
 
 export interface TrackInfo {
-  _id: Id<"tracks">;
+  _id: Id<"tracks"> | Id<"rounds">;
   artist?: string;
   title?: string;
   year?: number;
@@ -30,29 +30,6 @@ export interface RevealedTrack {
   trackId: Id<"tracks">;
   year: number;
   youtubeVideoId?: string;
-}
-
-export interface SlotBetInfo {
-  lockedIn: boolean;
-  playerDisplayName: string;
-  playerId: Id<"players">;
-}
-
-export interface SlotInfo {
-  above?: TimelineEntry;
-  below?: TimelineEntry;
-  bets: SlotBetInfo[];
-  index: number;
-}
-
-export interface SlotState {
-  isActive: boolean;
-  isDisabled: boolean;
-  isTurnPlayerSlot: boolean;
-  label: string;
-  shouldDim: boolean;
-  showPreviewCoin: boolean;
-  slotBetsForIndex: SlotBetInfo[];
 }
 
 export interface RoundBet {

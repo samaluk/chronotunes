@@ -1,7 +1,8 @@
-import { type Infer, v } from "convex/values";
-
-export const LOBBY_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-export const LOBBY_CODE_LENGTH = 6;
+import type { MutationCtx } from "../_generated/server";
+import { validate } from "convex-helpers/validators";
+import { ConvexError, type Infer, v } from "convex/values";
+import { timelineEntry } from "./timeline_entry";
+import { decide } from "../../engine/bridge/wasm";
 
 export const lobbySettingsValidator = v.object({
   allowBetRetraction: v.boolean(),
@@ -17,46 +18,89 @@ export const lobbySettingsValidator = v.object({
 
 export type LobbySettings = Infer<typeof lobbySettingsValidator>;
 
-export const DEFAULT_SETTINGS: Readonly<LobbySettings> = {
-  allowBetRetraction: true,
-  allowGuessTitleArtist: true,
-  bettingWindowSeconds: 15,
-  maxYear: 2025,
-  minYear: 1950,
-  showLiveBets: true,
-  startingCoins: 3,
-  targetTimelineSize: 10,
-  turnSeconds: 30,
-};
-
-/** Applies per-lobby overrides on top of the default settings. */
-export function resolveLobbySettings(overrides?: Partial<LobbySettings>): LobbySettings {
-  return {
-    allowBetRetraction: overrides?.allowBetRetraction ?? DEFAULT_SETTINGS.allowBetRetraction,
-    allowGuessTitleArtist:
-      overrides?.allowGuessTitleArtist ?? DEFAULT_SETTINGS.allowGuessTitleArtist,
-    bettingWindowSeconds: overrides?.bettingWindowSeconds ?? DEFAULT_SETTINGS.bettingWindowSeconds,
-    maxYear: overrides?.maxYear ?? DEFAULT_SETTINGS.maxYear,
-    minYear: overrides?.minYear ?? DEFAULT_SETTINGS.minYear,
-    showLiveBets: overrides?.showLiveBets ?? DEFAULT_SETTINGS.showLiveBets,
-    startingCoins: overrides?.startingCoins ?? DEFAULT_SETTINGS.startingCoins,
-    targetTimelineSize: overrides?.targetTimelineSize ?? DEFAULT_SETTINGS.targetTimelineSize,
-    turnSeconds: overrides?.turnSeconds ?? DEFAULT_SETTINGS.turnSeconds,
-  };
+export function resolveLobbySettings(changes: Partial<LobbySettings> = {}): LobbySettings {
+  const result = decide({ settings: { changes } });
+  if (!validate(lobbySettingsValidator, result)) throw new Error("Invalid settings response");
+  return result;
 }
 
-/** Generates a random, human-friendly lobby code (no ambiguous characters). */
-export function generateLobbyCode(): string {
-  let code = "";
-  const randomValues = new Uint8Array(LOBBY_CODE_LENGTH);
-  crypto.getRandomValues(randomValues);
-  for (let i = 0; i < LOBBY_CODE_LENGTH; i++) {
-    const rawIndex = randomValues[i];
-    if (rawIndex === undefined) {
-      throw new Error("Failed to generate random values");
-    }
-    const index = rawIndex % LOBBY_CODE_CHARS.length;
-    code += LOBBY_CODE_CHARS[index];
+export const DEFAULT_SETTINGS = resolveLobbySettings();
+
+const codePlan = v.object({
+  code: v.string(),
+  attempt: v.number(),
+  lookup: v.boolean(),
+  error: v.string(),
+});
+
+export async function generateLobbyCode(ctx: MutationCtx): Promise<string> {
+  async function step(previous?: {
+    code: string;
+    attempt: number;
+    occupied: boolean;
+  }): Promise<string> {
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    const result = decide({ code: { seed, previous } });
+    if (!validate(codePlan, result)) throw new Error("Invalid lobby code plan");
+    const { attempt, code, error, lookup } = result;
+    if (error) throw new ConvexError(error);
+    if (!lookup) return code;
+    const existing = await ctx.db
+      .query("lobbies")
+      .withIndex("by_code", (q) => q.eq("code", code))
+      .first();
+    return await step({ attempt, code, occupied: Boolean(existing) });
   }
-  return code;
+  return await step();
+}
+
+const plan = v.object({
+  error: v.string(),
+  close: v.boolean(),
+  successor: v.union(v.id("players"), v.null()),
+  reset: v.union(
+    v.object({
+      status: v.literal("lobby"),
+      discard: v.union(v.id("games"), v.null()),
+      seat: v.object({
+        coins: v.number(),
+        timeline: v.array(timelineEntry),
+        timelineSize: v.literal(0),
+      }),
+    }),
+    v.null(),
+  ),
+  settings: v.union(lobbySettingsValidator, v.null()),
+});
+
+export interface RoomInput {
+  action:
+    | "name"
+    | "join"
+    | "leave"
+    | "transfer"
+    | "settings"
+    | "reset"
+    | "start"
+    | "skip"
+    | "next"
+    | "resolve";
+  host?: boolean;
+  status?: string;
+  length?: number;
+  member?: boolean;
+  same?: boolean;
+  target?: boolean;
+  remaining?: string[];
+  current?: LobbySettings;
+  changes?: Partial<LobbySettings>;
+  game?: string;
+  expected?: string;
+}
+
+export function roomPlan(input: RoomInput): Infer<typeof plan> {
+  const result = decide({ room: { input: { host: false, status: "", ...input } } });
+  if (!validate(plan, result)) throw new Error("Invalid room response");
+  if (result.error) throw new ConvexError(result.error);
+  return result;
 }

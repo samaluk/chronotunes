@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
-import { describe, expect, test, vi } from "vite-plus/test";
+import { describe, expect, test } from "vite-plus/test";
 
 import { internal } from "./_generated/api";
 import { parseCsvLine, parseCsvTracks, parseDurationToMs, parseYear } from "./import_tracks";
@@ -175,8 +175,6 @@ describe("validateTrackItem", () => {
 describe("importTracksFromCsv", () => {
   test("imports valid tracks and flags invalid ones", async () => {
     const t = convexTest(schema, modules);
-    // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-    vi.spyOn(console, "error").mockImplementation(() => {});
 
     const result = await t.mutation(internal.import_tracks.importTracksFromCsv, {
       tracks: [
@@ -187,6 +185,7 @@ describe("importTracksFromCsv", () => {
 
     expect(result.importedCount).toBe(1);
     expect(result.hasErrors).toBe(true);
+    expect(result.skippedCount).toBe(1);
   });
 
   test("clears existing tracks when requested", async () => {
@@ -211,4 +210,18 @@ describe("importTracksFromCsv", () => {
       t.mutation(internal.import_tracks.importTracksFromCsv, { tracks: [] }),
     ).rejects.toThrow("At least one track must be provided");
   });
+});
+
+test("a malformed CSV replacement cannot erase a working catalog", async () => {
+  const t = convexTest(schema, modules);
+  const tracks = [{ artist: "Cloud Count", title: "Fiction", year: 1981 }];
+  await t.mutation(internal.import_tracks.importTracksFromCsv, { tracks });
+  const before = await t.query(internal.tracks.list);
+  await expect(
+    t.mutation(internal.import_tracks.importTracksFromCsv, {
+      clearExisting: true,
+      tracks: [...tracks, { artist: "Cloud Count", title: "Invalid", year: 1880 }],
+    }),
+  ).rejects.toThrow("Track year");
+  expect(await t.query(internal.tracks.list)).toStrictEqual(before);
 });

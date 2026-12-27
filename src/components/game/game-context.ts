@@ -1,5 +1,6 @@
 "use client";
 
+import { project } from "../../../engine/bridge/projection";
 import { createContext, useContext } from "react";
 
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -25,7 +26,7 @@ export interface CurrentRound {
   roundNumber: number;
   startedAt: number;
   track: {
-    trackId: Id<"tracks">;
+    trackId: Id<"tracks"> | Id<"rounds">;
     title?: string;
     artist?: string;
     year?: number;
@@ -40,21 +41,21 @@ export interface GameState {
   game: Doc<"games"> | null;
   isGameFinished: boolean;
   isMyTurn: boolean;
-  lobby: Doc<"lobbies"> | null;
-  me: Doc<"players"> | null;
+  lobby: Omit<Doc<"lobbies">, "hostSessionId"> | null;
+  me: Omit<Doc<"players">, "sessionId"> | null;
   phase: RoundPhase;
-  players: Doc<"players">[];
+  players: Omit<Doc<"players">, "sessionId">[];
   revealedTracks: RevealedTrack[];
-  selectedPlayerForTimeline: Doc<"players"> | null;
+  selectedPlayerForTimeline: Omit<Doc<"players">, "sessionId"> | null;
   showLiveBets: boolean;
   track: TrackInfo | null;
-  turnPlayer: Doc<"players"> | null;
+  turnPlayer: Omit<Doc<"players">, "sessionId"> | null;
   turnSeconds: number | undefined;
 }
 
 export interface GameActions {
   handleModalClose: () => void;
-  setSelectedPlayerForTimeline: (player: Doc<"players"> | null) => void;
+  setSelectedPlayerForTimeline: (player: Omit<Doc<"players">, "sessionId"> | null) => void;
 }
 
 export interface GameMeta {
@@ -81,11 +82,12 @@ export function useGame(): GameContextValue {
 
 /** Round-derived values the provider computes from its raw props. */
 export interface DerivedRoundState {
+  selectedPlayerForTimeline: GameState["selectedPlayerForTimeline"];
   isGameFinished: boolean;
   isMyTurn: boolean;
   phase: RoundPhase;
   track: TrackInfo | null;
-  turnPlayer: Doc<"players"> | null;
+  turnPlayer: Omit<Doc<"players">, "sessionId"> | null;
 }
 
 /**
@@ -93,21 +95,29 @@ export interface DerivedRoundState {
  * rendering.
  */
 export function deriveRoundState(args: {
+  selected?: Id<"players">;
   currentRound: CurrentRound | null;
   game: Doc<"games"> | null;
-  me: Doc<"players"> | null;
-  players: Doc<"players">[];
+  me: Omit<Doc<"players">, "sessionId"> | null;
+  players: Omit<Doc<"players">, "sessionId">[];
 }): DerivedRoundState {
   const { currentRound, game, me, players } = args;
 
-  const turnPlayer = currentRound
-    ? (players.find((player) => player._id === currentRound.turnPlayerId) ?? null)
-    : null;
-
-  const isMyTurn = Boolean(currentRound && me) && currentRound?.turnPlayerId === me?._id;
-
-  const phase: RoundPhase = currentRound?.phase ?? "placing";
-
+  const {
+    turn,
+    selected,
+    phase,
+    mine: isMyTurn,
+    finished,
+  } = project({
+    turn: currentRound?.turnPlayerId,
+    viewer: me?._id,
+    selected: args.selected,
+    seats: players.map((p) => p._id),
+    status: game?.status,
+    phase: currentRound?.phase,
+  });
+  const turnPlayer = turn === null ? null : (players[turn] ?? null);
   const track: TrackInfo | null = currentRound?.track
     ? {
         _id: currentRound.track.trackId,
@@ -119,7 +129,8 @@ export function deriveRoundState(args: {
     : null;
 
   return {
-    isGameFinished: game?.status === "finished",
+    selectedPlayerForTimeline: selected === null ? null : (players[selected] ?? null),
+    isGameFinished: finished,
     isMyTurn,
     phase,
     track,

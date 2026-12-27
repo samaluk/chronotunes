@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { GameHeader } from "./game-header";
@@ -31,7 +31,15 @@ describe("GameHeader", () => {
     render(<GameHeader />);
 
     // The header shows the phase label and round number for the placing phase.
-    expect(screen.getByText("t:placing")).toBeInTheDocument();
-    expect(screen.getByText(/t:round/)).toBeInTheDocument();
+    expect(screen.getByText("t:phase.placing")).toBeInTheDocument();
+    expect(screen.getByText(/t:game.round/)).toBeInTheDocument();
   });
+});
+
+it("persists mute changes and restores the volume control", () => {
+  render(<GameHeader />);
+  fireEvent.click(screen.getByRole("button", { name: "t:player.mute" }));
+  expect(localStorage.getItem("chronotunes-muted")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "t:player.unmute" }));
+  expect(localStorage.getItem("chronotunes-muted")).toBe("false");
 });

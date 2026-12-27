@@ -1,0 +1,172 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Media {
+    video: Option<str>,
+    event: str,
+    status: str,
+    mobile: bool,
+    enabled: bool,
+    muted: bool,
+    volume: f64,
+    cls: str,
+}
+
+@derive(std.Json)
+priv struct Playback {
+    tree: Node,
+    playing: bool,
+    muted: bool,
+    volume: f64,
+    status: str,
+    enabled: bool,
+}
+
+priv fn playback(input: Media) -> Playback {
+    let status = match input.event {
+        "playing" => "playing"
+        "error" => "error"
+        "ready" => if input.status == "playing" { "playing" } else { "loading" }
+        "change" => "loading"
+        _ => input.status.clone()
+    }
+    let enabled = input.enabled || input.event == "enable"
+    let blocked = input.mobile && !enabled
+    let muted = blocked || input.muted
+    let failed = input.video.is_none() || input.video == .Some("") || status == "error"
+    let volume = if muted || input.volume < 0.0 { 0.0 } else if input.volume > 100.0 { 1.0 } else { input.volume / 100.0 }
+    let result = Playback { tree: empty(), playing: !blocked && !failed, muted, volume, status, enabled }
+    let cls = input.cls
+    if failed {
+        result.tree = div("flex items-center justify-center rounded-lg border border-destructive/20 bg-destructive/10 p-4 $cls",[
+            div("flex items-center gap-2 text-destructive",[
+                icon("AlertTriangle","h-5 w-5").attr("data-testid","alert-icon"),
+                span("font-medium text-sm",msg("player.videoUnavailable"))
+            ])
+        ])
+        return result
+    }
+    let live = result.status == "playing"
+    let label = if blocked { "player.tapToEnableAudio" } else if live { "player.playingAudio" } else { "player.loadingAudio" }
+    let tone = if blocked { "text-warning dark:text-warning" } else if live { "text-success dark:text-success" } else { "text-muted-foreground" }
+    let indicator = if blocked { el("span","h-2 w-2 animate-pulse rounded-full bg-warning",[]) }
+        else if live { el("span","h-2 w-2 animate-pulse rounded-full bg-success",[]) }
+        else { icon("Loader2","h-3 w-3 animate-spin text-muted-foreground") }
+    let enable = if blocked { button("enable","xs","ml-2",[msg(label)]).attr("variant","outline") } else { empty() }
+    result.tree = div("relative $cls",[
+        div("pointer-events-none absolute inset-0 overflow-hidden h-[1px] w-[1px] -translate-x-full -translate-y-full",[
+            el("port","media",[])
+        ]).attr("aria-hidden","true").attr("data-testid","hidden-youtube-player"),
+        div("flex items-center gap-2",[
+            indicator,el("output","font-medium text-xs $tone",[msg(label)]).attr("aria-live","polite"),enable
+        ])
+    ])
+    result
+}
+
+@derive(std.Json)
+priv struct Header {
+    number: i64,
+    phase: Phase,
+    mine: bool,
+    name: Option<str>,
+    correct: Option<bool>,
+    timer: bool,
+    media: bool,
+}
+
+priv fn header(h: Header) -> Node {
+    let phase = match h.phase { .Placing => "placing", .Betting => "betting", .Resolved => "resolved" }
+    let tone = match h.phase {
+        .Placing => "bg-info/15 text-info dark:bg-info/30 dark:text-info"
+        .Betting => "bg-warning/15 text-warning dark:bg-warning/30 dark:text-warning"
+        .Resolved => "bg-success/15 text-success dark:bg-success/30 dark:text-success"
+    }
+    let number = h.number
+    let who = if h.name is .Some(name) {
+        span("font-semibold text-lg",if h.mine { msg("game.yourTurn") } else { msg("game.playersTurn").attr("name",name) })
+    } else { empty() }
+    let active = if h.mine && h.phase == .Placing {
+        span("inline-flex animate-pulse items-center gap-1 rounded-full bg-primary/20 px-2 py-0.5 font-medium text-primary text-xs",msg("common.active"))
+    } else { empty() }
+    let row: Vec<Node> = [div("flex items-center gap-3",[
+        div("flex flex-col",[
+            div("flex items-center gap-2",[
+                span("font-medium text-muted-foreground text-xs uppercase tracking-wider",msg("game.round").attr("number","$number")),
+                span("inline-flex items-center rounded-full px-2 py-0.5 font-medium text-xs $tone",msg("phase.$phase"))
+            ]),
+            div("mt-1 flex items-center gap-2",[who,active])
+        ])
+    ])]
+    if h.media && h.phase != .Resolved { row.push(el("port","media",[])) }
+    if h.phase == .Betting && h.timer { row.push(el("port","timer",[])) }
+    if h.phase == .Resolved && h.correct is .Some(ok) {
+        let color = if ok { tone } else { "bg-destructive/15 text-destructive dark:bg-destructive/30 dark:text-destructive" }
+        row.push(div("flex items-center gap-2 rounded-lg px-4 py-2 font-medium $color",[
+            icon(if ok { "Check" } else { "X" },"h-4 w-4"),span("",msg(if ok { "results.correct" } else { "results.incorrect" }))
+        ]))
+    }
+    row.push(el("port","volume",[]))
+    div("w-full space-y-4",[div("flex flex-col items-center justify-between gap-4 rounded-xl border bg-card p-4 sm:flex-row",move row)])
+}
+
+@derive(std.Json)
+priv struct ClockInput { remaining: Option<f64>, total: f64, low: f64, betting: bool, progress: bool, cls: str }
+
+priv fn clock_view(c: ClockInput) -> Node {
+    let low = c.remaining is .Some(n) && n > 0.0 && n <= c.low
+    let expired = c.remaining is .Some(n) && n <= 0.0
+    let tone = if low { "animate-pulse bg-destructive/10 text-destructive" } else if expired { "bg-muted text-muted-foreground" } else { "bg-muted" }
+    let label: str = "--:--"
+    let progress = empty()
+    if c.remaining is .Some(n) {
+        let sign = if n < 0.0 { "-" } else { "" }
+        let seconds = (if n < 0.0 { -n } else { n }).to_i64()
+        let mins = seconds / 60
+        let secs = seconds % 60
+        let zero = if secs < 10 { "0" } else { "" }
+        label = "$sign$mins:$zero$secs"
+        if c.progress && c.total > 0.0 {
+            let value = if n <= 0.0 { 0.0 } else if n > c.total { 100.0 } else { n * 100.0 / c.total }
+            progress = el("Progress","h-1.5",[]).attr("value","$value")
+        }
+    }
+    div(c.cls,[
+        div("inline-flex items-center gap-2 rounded-lg px-4 py-2 font-mono text-lg $tone",[
+            icon("Timer",if low { "h-5 w-5 animate-pulse" } else { "h-5 w-5" }),span("",txt(label)),
+            if low { icon("AlertTriangle","h-4 w-4 animate-pulse") } else { empty() },
+            if expired && c.betting { span("ml-1 font-medium text-xs",msg("timer.timeUp")) } else { empty() }
+        ]),progress
+    ])
+}
+
+@derive(std.Json)
+priv struct Level {
+    volume: Option<f64>,
+    muted: Option<bool>,
+    cls: str,
+    event: str,
+    next: Option<f64>,
+}
+
+@derive(std.Json)
+priv struct Volume { tree: Node, muted: bool, volume: f64 }
+
+priv fn level(l: Level) -> Volume {
+    let raw = l.next ?? l.volume ?? 80.0
+    let volume = if raw < 0.0 { 0.0 } else if raw > 100.0 { 100.0 } else { raw }
+    let muted = l.muted ?? false
+    if l.event == "toggle" { muted = !muted }
+    if l.next.is_some() { muted = volume == 0.0 }
+    let display = if muted { 0.0 } else { volume }
+    let cls = l.cls
+    let tree = div("flex items-center gap-2 $cls",[
+        button("toggle","icon-lg","shrink-0",[
+            if muted { icon("VolumeX","h-4 w-4 text-muted-foreground") } else { icon("Volume2","h-4 w-4 text-foreground") },
+            el("labelText","",[msg(if muted { "player.unmute" } else { "player.mute" })])
+        ]).attr("variant","ghost"),
+        el("Slider","h-2 w-28",[]).attr("values","$display").attr("min","0").attr("max","100")
+            .attr("step","1").attr("change","volume").attr("thumbs","player.volume")
+    ])
+    Volume { tree, muted, volume }
+}

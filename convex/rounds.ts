@@ -1,9 +1,20 @@
+import { findCurrentRound } from "./lib/game_context";
+import { decide } from "../engine/bridge/wasm";
+import { validate } from "convex-helpers/validators";
 import { v } from "convex/values";
 
 import { query } from "./_generated/server";
 import { confirmationMutation, previewSlot, slotArgs } from "./lib/game_moves";
 import { mutationWithSession } from "./lib/sessions";
 import { withWholeYear } from "./lib/track_validation";
+
+const publicTrack = v.object({
+  trackId: v.union(v.id("tracks"), v.id("rounds")),
+  youtubeVideoId: v.optional(v.string()),
+  artist: v.optional(v.string()),
+  title: v.optional(v.string()),
+  year: v.optional(v.number()),
+});
 
 /**
  * Everyone in the lobby shares one cached result, so nothing here may depend on the caller. Clients
@@ -16,23 +27,10 @@ export const getCurrent = query({
 
     const lobby = await ctx.db.get(lobbyId);
 
-    if (!lobby?.activeGameId) {
-      return null;
-    }
-
-    const game = await ctx.db.get(lobby.activeGameId);
-
-    if (!game?.currentRoundId) {
-      return null;
-    }
-
-    const round = await ctx.db.get(game.currentRoundId);
-
+    const round = lobby && (await findCurrentRound(ctx, lobby));
     if (!round) {
       return null;
     }
-
-    const canSeeTrack = round.phase === "resolved";
 
     const track = await ctx.db.get(round.trackId);
 
@@ -40,18 +38,20 @@ export const getCurrent = query({
       return null;
     }
 
-    const trackInfo = canSeeTrack
-      ? {
+    const trackInfo = decide({
+      publicTrack: {
+        round: round._id,
+        phase: round.phase,
+        track: {
           artist: track.artist,
           title: track.title,
           trackId: track._id,
           year: withWholeYear(track).year,
-          youtubeVideoId: track.externalIds.youtubeVideoId ?? undefined,
-        }
-      : {
-          trackId: track._id,
-          youtubeVideoId: track.externalIds.youtubeVideoId ?? undefined,
-        };
+          youtubeVideoId: track.externalIds.youtubeVideoId,
+        },
+      },
+    });
+    if (!validate(publicTrack, trackInfo)) throw new Error("Invalid public track");
 
     return {
       _creationTime: round._creationTime,

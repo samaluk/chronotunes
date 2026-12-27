@@ -137,6 +137,13 @@ test("getCurrent shows the same round with a session, for clients loaded earlier
   const shared = await t.query(api.rounds.getCurrent, { lobbyId: lobby._id });
 
   expect(shared).toMatchObject({ _id: roundId, phase: "placing" });
+  const stored = await t.run((ctx) => ctx.db.get(roundId));
+  expect(shared?.track.trackId).not.toBe(stored?.trackId);
+  expect(shared?.track).not.toHaveProperty("artist");
+  expect(shared?.track).not.toHaveProperty("title");
+  expect(shared?.track).not.toHaveProperty("year");
+  expect(await t.query(api.games.getResults, { lobbyId: lobby._id })).toBeNull();
+  expect(await t.query(api.tracks.getPublic, { roundId })).toBeNull();
   expect(await t.query(api.rounds.getCurrent, { lobbyId: lobby._id, sessionId })).toStrictEqual(
     shared,
   );
