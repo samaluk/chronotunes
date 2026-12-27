@@ -57,7 +57,7 @@ describe("LobbyPageContent", () => {
     render(<LobbyPageContent code="" />);
 
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("t:invalidLobbyCode")).toBeInTheDocument();
+    expect(screen.getByText("t:lobby.invalidLobbyCode")).toBeInTheDocument();
   });
 
   it("shows a loading skeleton while queries are pending", () => {
@@ -66,7 +66,7 @@ describe("LobbyPageContent", () => {
     const { container } = render(<LobbyPageContent code="ABC234" />);
 
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("t:title")).toBeInTheDocument();
+    expect(screen.getByText("t:lobby.title")).toBeInTheDocument();
     expect(container.querySelector("[class*=animate]")).not.toBeNull();
   });
 
@@ -75,6 +75,6 @@ describe("LobbyPageContent", () => {
     getQueryMock.mockReturnValueOnce(null).mockReturnValue(undefined);
     render(<LobbyPageContent code="ABC234" />);
 
-    expect(screen.getByRole("link", { name: "t:returnHome" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "t:lobby.returnHome" }).getAttribute("href")).toBe("/");
   });
 });

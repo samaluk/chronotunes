@@ -1,77 +1,43 @@
 "use client";
-
-import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
-
-import { Copy } from "lucide-react";
-
-import { CenteredMessage } from "@/components/lobby/centered-message";
-import { LeaveButton } from "@/components/lobby/leave-button";
-import { LobbyHeader } from "@/components/lobby/lobby-header";
-import { LobbyLoadingScreen } from "@/components/lobby/lobby-loading-screen";
-import { LobbyNotFoundScreen } from "@/components/lobby/lobby-not-found-screen";
-import { LobbyRoom } from "@/components/lobby/lobby-room";
+import { GameView } from "@/components/game/game-view";
+import { SettingsPanel } from "@/components/lobby/settings-panel";
 import { useLobbyRoom } from "@/components/lobby/use-lobby-room";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
+import { useView, view } from "@/components/blood/view";
 
 export interface LobbyPageContentProps {
   code: string;
 }
 
-export function LobbyPageContent({ code }: LobbyPageContentProps): ReactNode {
-  const t = useTranslations("lobby");
-
-  const { handleCopyCode, handleLeaveLobby, lobby, me, players } = useLobbyRoom(code);
-
-  if (!code) {
-    return (
-      <CenteredMessage>
-        <p className="text-destructive">{t("invalidLobbyCode")}</p>
-      </CenteredMessage>
-    );
-  }
-
-  if (lobby === null || players === null) {
-    return <LobbyNotFoundScreen />;
-  }
-
-  if (lobby === undefined || players === undefined) {
-    return <LobbyLoadingScreen />;
-  }
-
-  return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <header className="border-b bg-card">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <LobbyHeader subtitle={t("subtitle")} title={t("title")} />
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-1.5">
-                <code className="font-bold font-mono text-lg tracking-widest">{code}</code>
-                <button
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-background"
-                  onClick={handleCopyCode}
-                  title={t("copyCode")}
-                  type="button"
-                >
-                  <Copy className="h-4 w-4" />
-                </button>
-              </div>
-              <LocaleSwitcher />
-              <LeaveButton label={t("leave")} onLeave={() => void handleLeaveLobby()} />
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <LobbyRoom
-        code={code}
-        isInGame={lobby.status !== "lobby"}
-        isHost={me?.isHost ?? false}
-        lobbyId={lobby._id}
-        playerCount={players.length}
-        settings={lobby.settings}
-      />
-    </div>
+export function LobbyPageContent({ code }: LobbyPageContentProps) {
+  const renderView = useView();
+  const { handleCopyCode, handleLeaveLobby, handleStart, lobby, me, players } = useLobbyRoom(code);
+  const tree = view({
+    lobby: {
+      input: {
+        code,
+        status: lobby?.status,
+        viewer: me?._id,
+        pending: lobby === undefined || players === undefined,
+        missing: lobby === null || players === null,
+        players:
+          players?.map(({ _id, displayName, isHost }) => ({ _id, displayName, isHost })) ?? [],
+      },
+    },
+  });
+  return renderView(
+    tree,
+    (event) => {
+      if (event === "copy") handleCopyCode();
+      if (event === "leave") void handleLeaveLobby();
+      if (event === "start") void handleStart();
+    },
+    {
+      locale: <LocaleSwitcher />,
+      settings: lobby && (
+        <SettingsPanel code={code} currentSettings={lobby.settings} isHost={me?.isHost ?? false} />
+      ),
+      game: lobby && <GameView code={code} lobbyId={lobby._id} />,
+    },
   );
 }

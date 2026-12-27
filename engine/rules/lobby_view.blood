@@ -1,0 +1,108 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct LobbyView {
+    code: str,
+    status: Option<str>,
+    players: Vec<Person>,
+    viewer: Option<str>,
+    missing: bool,
+    pending: bool,
+}
+
+priv fn lobby_header(code: str, pending: bool) -> Node {
+    let actions = if pending { empty() } else {
+        div("flex items-center gap-4",[
+            div("flex items-center gap-2 rounded-md bg-muted/50 px-3 py-1.5",[
+                el("code","font-bold font-mono text-lg tracking-widest",[txt(code)]),
+                el("button","inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-background",[
+                    icon("Copy","h-4 w-4"),el("labelText","",[msg("lobby.copyCode")])
+                ]).attr("click","copy").attr("type","button")
+            ]),
+            el("port","locale",[]),
+            el("button","inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-3 font-medium text-destructive transition-colors hover:bg-accent hover:text-destructive",[
+                icon("LogOut","h-4 w-4"),el("labelText","",[msg("lobby.leave")])
+            ]).attr("click","leave").attr("type","button")
+        ])
+    }
+    el("header","border-b bg-card",[
+        div("container mx-auto px-4 py-4",[
+            div("flex items-center justify-between",[
+                div("flex items-center gap-3",[
+                    div("flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10",[icon("Music","h-5 w-5 text-primary")]),
+                    div("",[el("h1","font-bold text-xl",[msg("lobby.title")]),para("text-muted-foreground text-sm",msg("lobby.subtitle"))])
+                ]),actions
+            ])
+        ])
+    ])
+}
+
+priv fn lobby_players(players: Vec<Person>, viewer: Option<str>) -> Node {
+    let rows: Vec<Node> = []
+    let count = players.len()
+    if count == 0 { return div("py-8 text-center text-muted-foreground",[msg("lobby.noPlayers")]) }
+    for p in players {
+        let host = if p.host == .Some(true) {
+            el("span","inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 font-medium text-warning text-xs dark:bg-warning/30 dark:text-warning",[
+                icon("Crown","h-3 w-3"),msg("players.host")
+            ])
+        } else { empty() }
+        rows.push(div("flex items-center gap-3 rounded-lg border bg-card p-3 transition-colors",[
+            div("relative",[
+                div("flex h-10 w-10 items-center justify-center rounded-full bg-primary/10",[icon("User","h-5 w-5 text-primary")]),
+                el("span","absolute -right-0.5 -bottom-0.5 flex h-3 w-3",[
+                    el("span","absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-75",[]),
+                    el("span","relative inline-flex h-3 w-3 rounded-full bg-success",[])
+                ])
+            ]),
+            div("min-w-0 flex-1",[div("flex items-center gap-2",[
+                named(p,viewer,"truncate font-medium","ml-2 text-muted-foreground text-xs",false),host
+            ])])
+        ]).key(p.id))
+    }
+    div("space-y-3",[el("h3","font-semibold text-lg",[msg("players.title"),txt(" ($count)")]),div("grid gap-2",move rows)])
+}
+
+priv fn start_control(host: bool, count: u64) -> Node {
+    if !host { return div("rounded-lg bg-muted p-4 text-center",[para("text-muted-foreground",msg("startGame.waitingForHost"))]) }
+    let ready = count >= 2
+    div("space-y-2",[
+        el("button","inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 font-medium text-lg text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",[
+            icon("Play","h-5 w-5"),msg("startGame.startGame")
+        ]).attr("type","button").attr("click","start").disabled(!ready),
+        if ready { para("text-center text-muted-foreground text-sm",msg("startGame.playersReady").attr("count","$count")) }
+        else { el("p","flex items-center justify-center gap-1 text-center text-muted-foreground text-sm",[icon("Users","h-4 w-4"),msg("startGame.needMorePlayers")]) }
+    ])
+}
+
+priv fn lobby_view(l: LobbyView) -> Node {
+    if l.code.is_empty() || l.missing {
+        return div("flex min-h-screen items-center justify-center bg-background",[
+            div("text-center",[
+                para("text-destructive",msg(if l.code.is_empty() { "lobby.invalidLobbyCode" } else { "lobby.lobbyNotFound" })),
+                if l.code.is_empty() { empty() } else { el("HomeLink","mt-4 inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground transition-colors hover:bg-primary/90",[msg("lobby.returnHome")]) }
+            ])
+        ])
+    }
+    let count = l.players.len()
+    let content: Vec<Node> = []
+    if l.pending {
+        content.push(el("SkeletonLobbyCode","",[]))
+        content.push(el("SkeletonPlayerList","",[]))
+    } else {
+        if l.status == .Some("lobby") {
+            let host = l.players.any({ p => p.host == .Some(true) && l.viewer == .Some(p.id.clone()) })
+            content.push(div("grid gap-8 md:grid-cols-2",[
+                div("space-y-6",[el("ErrorBoundary","",[lobby_players(l.players,l.viewer)]),start_control(host,count)]),
+                div("space-y-6",[el("port","settings",[])])
+            ]))
+        } else { content.push(el("ErrorBoundary","",[el("port","game",[])])) }
+        content.push(div("flex items-center justify-center gap-2 text-muted-foreground text-sm",[
+            icon("Users","h-4 w-4"),span("",msg("lobby.playersInLobby").attr("count","$count"))
+        ]))
+    }
+    div("flex min-h-screen flex-col bg-background",[
+        lobby_header(l.code,l.pending),
+        el("main","container mx-auto flex-1 px-4 py-8",[div("mx-auto max-w-4xl space-y-8",move content)])
+    ]).attr("aria-busy",if l.pending { "true" } else { "false" })
+}

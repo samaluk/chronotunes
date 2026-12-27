@@ -35,6 +35,13 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { attributes as propsFor, type Dispatch } from "./attributes";
+import HomeLink from "next/link";
+import { ErrorBoundary } from "@/components/ui/error-boundary";
+import {
+  SkeletonLobbyCode,
+  SkeletonPlayerList,
+  SkeletonPlayersBar,
+} from "@/components/ui/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -99,6 +106,11 @@ const components = new Map<string, ElementType>(
     DialogContent,
     DialogHeader,
     DialogTitle,
+    HomeLink,
+    ErrorBoundary,
+    SkeletonLobbyCode,
+    SkeletonPlayerList,
+    SkeletonPlayersBar,
     Badge,
     Button,
     Card,
