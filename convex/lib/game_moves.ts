@@ -5,11 +5,10 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { getGameContext, getLobbyPlayers } from "./game_context";
 import { DEFAULT_SETTINGS } from "./lobby_settings";
-import { drawItems, shuffleArray } from "./random";
 import { execute } from "./rules_engine";
 import type { Command, Confirmation, Position, Track } from "./rules_engine";
 import { mutationWithSession } from "./sessions";
-import { selectTrackForRound } from "./track_selection";
+import { loadCatalog, selectTrackForRound, randomSeed } from "./track_selection";
 import { withWholeYear } from "./track_validation";
 
 /** The stored documents behind a position. */
@@ -320,14 +319,13 @@ export async function advanceGame(
   move: "nextRound" | "skipTurn",
 ): Promise<AdvanceResult> {
   const table = await loadTable(ctx, args.lobbyId);
-  const drawn =
+  const track =
     table.game &&
     (await selectTrackForRound(ctx, {
       gameId: table.game._id,
       maxYear: table.lobby.settings.maxYear,
       minYear: table.lobby.settings.minYear,
     }));
-  const track = drawn && toTrack({ _id: drawn.trackId, year: drawn.year });
   const next = execute(
     readPosition(table),
     move === "nextRound" ? { nextRound: { track } } : { skipTurn: { track } },
@@ -361,16 +359,13 @@ export async function startGame(
 ): Promise<{ gameId: Id<"games">; roundId: Id<"rounds"> }> {
   const players = await getLobbyPlayers(ctx, lobby._id);
   const { maxYear, minYear, startingCoins } = lobby.settings;
-  const catalog = await ctx.db
-    .query("tracks")
-    .withIndex("by_year", (q) => q.gte("year", minYear).lte("year", maxYear))
-    .collect();
-
+  const catalog = await loadCatalog(ctx, minYear, maxYear);
   const table: Table = { bets: [], game: null, lobby, players, round: null, track: null };
-  const turnOrder = shuffleArray(players.map((player) => player._id));
-  const tracks = drawItems(catalog, players.length + 1).map(toTrack);
   const next = execute(readPosition(table), {
-    startGame: { startingCoins: storedCoins(startingCoins), tracks, turnOrder },
+    deal: {
+      draw: { catalog, minYear, maxYear, seed: randomSeed(), used: [] },
+      startingCoins: storedCoins(startingCoins),
+    },
   });
   const { gameId, roundId } = await savePosition(ctx, table, next);
   if (!roundId) {

@@ -3,7 +3,8 @@ import { expect, test } from "vite-plus/test";
 
 import type { Id } from "../_generated/dataModel";
 import recordedGames from "../test/fixtures/recorded_games.json";
-import { askEngine, execute } from "./rules_engine";
+import { askEngine } from "./wasm";
+import { execute } from "./rules_engine";
 import type { Command, Position, Track } from "./rules_engine";
 
 // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion
@@ -117,4 +118,22 @@ test("reports malformed requests and returns replies of any size", () => {
   const years = Array.from({ length: 2000 }, (_, index) => index);
   const { players } = placedRound(years, 2000, 2000);
   expect(players[0]?.timeline).toHaveLength(2001);
+});
+
+test("deals a reproducible first round from a roster, catalog and seed", () => {
+  const catalog = [1949, 1950, 1976, 1988, 2001, 2025, 2026].map((year, index) => ({
+    trackId: card(index),
+    year,
+  }));
+  const deal = (seed: number) =>
+    execute(lobby(3), {
+      deal: { draw: { catalog, minYear: 1950, maxYear: 2025, seed, used: [] }, startingCoins: 4 },
+    });
+  const first = deal(853);
+  expect(deal(853)).toStrictEqual(first);
+  expect(deal(854)).not.toStrictEqual(first);
+  expect(first.players.map((p) => p.timeline[0]?.year)).toStrictEqual([1950, 2001, 2025]);
+  expect(first.players.map((p) => p.coins)).toStrictEqual([4, 4, 4]);
+  expect(first.game).toMatchObject({ turnOrder: ["p1", "p2", "p0"], turnPlayerId: "p0" });
+  expect(first.round).toMatchObject({ phase: "placing", roundNumber: 1, track: { year: 1988 } });
 });

@@ -35,3 +35,25 @@ pub fn engine(request: [u8], mut response: [u8]) -> u64 {
 }
 
 pub fn root() -> u64 { 0 }
+
+@derive(std.Json)
+priv enum Task {
+    @std.Json(rename_all: "camelCase") Draw { draw: Draw },
+}
+
+priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
+    let task = std.json.decode_bytes<Task>(request)?
+    match task {
+        .Draw { draw } => std.json.encode<Option<Track>>(draw_one(draw)),
+    }
+}
+
+@export("chronotunes_app")
+pub fn app(request: [u8], mut response: [u8]) -> u64 {
+    let text = try { decide(request)? } catch {
+        std.json.Bad { at, expected, .. } => std.json.encode<Response>(.Malformed { offset: at, expected }),
+    }
+    let bytes: [u8] = text
+    if bytes.len() <= response.len() { let _ = std.slice.copy_bytes(mut response, bytes) }
+    bytes.len()
+}
