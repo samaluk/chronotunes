@@ -1,3 +1,4 @@
+import { decide } from "../engine/bridge/wasm";
 import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
 import type { Value } from "convex/values";
@@ -999,4 +1000,26 @@ test("transfer by public player id requires no knowledge of another session", as
     { isHost: false },
     { isHost: true },
   ]);
+});
+
+test("blood accepts a free tenth code and rejects ten collisions", () => {
+  const step = (attempt: number, occupied: boolean) =>
+    decide({
+      code: {
+        seed: 1,
+        previous: { code: "AAAAAA", attempt, occupied },
+      },
+    });
+  expect(decide({ code: { seed: 0 } })).toStrictEqual({
+    code: "AAAAAA",
+    attempt: 1,
+    lookup: true,
+    error: "",
+  });
+  expect(step(9, true)).toStrictEqual({ code: "BAAAAA", attempt: 10, lookup: true, error: "" });
+  expect(step(10, false)).toStrictEqual({ code: "AAAAAA", attempt: 10, lookup: false, error: "" });
+  expect(step(10, true)).toMatchObject({
+    lookup: false,
+    error: "Failed to generate unique lobby code",
+  });
 });

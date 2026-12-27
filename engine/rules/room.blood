@@ -60,6 +60,28 @@ priv fn settings(current: Settings, changes: Settings) -> Settings {
     }
 }
 
+@derive(std.Json)
+priv struct CodeCheck { code: str, attempt: u64, occupied: bool }
+
+@derive(std.Json)
+priv struct CodePlan { code: str, attempt: u64, lookup: bool, error: str }
+
+const CODE_ATTEMPTS: u64 = 10
+
+priv fn next_code(seed: u64, previous: Option<CodeCheck>) -> CodePlan {
+    let attempt: u64 = 1
+    if previous is .Some(last) {
+        if !last.occupied {
+            return CodePlan { code: last.code.clone(), attempt: last.attempt, lookup: false, error: "" }
+        }
+        if last.attempt >= CODE_ATTEMPTS {
+            return CodePlan { code: "", attempt: last.attempt, lookup: false, error: "Failed to generate unique lobby code" }
+        }
+        attempt = last.attempt + 1
+    }
+    CodePlan { code: lobby_code(seed), attempt, lookup: true, error: "" }
+}
+
 priv fn lobby_code(seed: u64) -> str {
     let alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     let result: str = ""
@@ -200,6 +222,9 @@ priv fn resume() -> Transition { Transition { before: .Paused, after: .Active } 
 
 priv fn recover(p: Presence) -> Recovery {
     let plan = Recovery { deadline: p.deadline, successor: .None, transition: .None }
+    // A pre-upgrade host has no row. Only an observed host can disconnect in this room.
+    let observed = p.candidates.any({ c => c.id == p.host && c.entries.any({ e => e.room_id == p.room }) })
+    if !observed { return plan }
     let online: Vec<str> = []
     for candidate in p.candidates {
         if candidate.entries.any({ e => e.room_id == p.room && e.online && e.last_disconnected < p.now - 10000 }) {

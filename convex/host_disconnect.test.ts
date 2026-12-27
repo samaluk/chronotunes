@@ -9,6 +9,13 @@ import { modules } from "./test.setup";
 
 const { register } = presenceTest;
 
+async function disconnectHost(t: ReturnType<typeof convexTest>, code: string, sessionId: string) {
+  const room = await t.query(api.lobbies.get, { code });
+  if (!room) throw new Error("Missing host room");
+  const token = await t.mutation(api.presence.sendHeartbeat, { roomId: room._id, sessionId });
+  await t.mutation(api.presence.disconnectPresence, token);
+}
+
 describe("checkHostDisconnect", () => {
   test("skips lobbies without deadline", async () => {
     const t = convexTest(schema, modules);
@@ -56,7 +63,7 @@ describe("checkHostDisconnect", () => {
     expect(lobby?.hostSessionId).toBe("host-session-future");
   });
 
-  test("pauses active game when host has no qualifying presence", async () => {
+  test("pauses an active game after an observed host disconnects", async () => {
     const t = convexTest(schema, modules);
     presenceTest.register(t);
 
@@ -93,6 +100,7 @@ describe("checkHostDisconnect", () => {
       }
     });
 
+    await disconnectHost(t, code, "host-session-disconnect");
     await t.mutation(internal.host_disconnect.checkHostDisconnect, {});
 
     const state = await t.run(async (ctx) => {
@@ -178,6 +186,7 @@ describe("checkHostTransfer with presence", () => {
       sessionId: asSessionId("player2-session"),
     });
 
+    await disconnectHost(t, code, "host-session-transfer");
     const lobbyInfo = await t.query(api.lobbies.get, { code });
 
     await t.mutation(api.presence.sendHeartbeat, {
@@ -271,6 +280,7 @@ describe("checkHostTransfer with presence", () => {
       sessionId: asSessionId("player1-paused"),
     });
 
+    await disconnectHost(t, code, "host-session-paused");
     const lobbyInfo = await t.query(api.lobbies.get, { code });
 
     await t.mutation(api.presence.sendHeartbeat, {
@@ -327,6 +337,7 @@ describe("checkHostTransfer with presence", () => {
       sessionId: asSessionId("player-clear"),
     });
 
+    await disconnectHost(t, code, "host-session-clear");
     const lobbyInfo = await t.query(api.lobbies.get, { code });
 
     await t.mutation(api.presence.sendHeartbeat, {
@@ -420,6 +431,7 @@ test("a returning host recovers the same game before the grace period expires", 
     await ctx.db.patch(room._id, { activeGameId: game, status: "in_game" });
     return game;
   });
+  await disconnectHost(t, code, "returning-host");
   await t.mutation(internal.host_disconnect.checkHostDisconnect, {});
   expect((await t.run((ctx) => ctx.db.get(gameId)))?.status).toBe("paused");
   await t.mutation(api.presence.sendHeartbeat, { roomId: room._id, sessionId });
@@ -443,6 +455,7 @@ test("an authenticated heartbeat advances only its own expired room without a cr
     displayName: "Kai",
   });
   const other = await t.mutation(api.lobbies.create, { sessionId: host, displayName: "Sol" });
+  await disconnectHost(t, code, "absent");
   const tokens = await t.mutation(api.presence.sendHeartbeat, {
     sessionId,
     roomId,
@@ -454,4 +467,64 @@ test("an authenticated heartbeat advances only its own expired room without a cr
   await t.mutation(api.presence.sendHeartbeat, { sessionId, roomId, connection: "tab" });
   expect((await t.query(api.players.getMe, { lobbyId: roomId, sessionId }))?.isHost).toBe(true);
   expect((await t.query(api.lobbies.get, other))?.hostTransferDeadline).toBeUndefined();
+});
+
+test("updating a guest first preserves the active legacy host until that host participates", async () => {
+  const t = convexTest(schema, modules);
+  register(t);
+  const host = asSessionId("legacy-host");
+  const guest = asSessionId("updated-client");
+  const { code } = await t.mutation(api.lobbies.create, { displayName: "Sol", sessionId: host });
+  const { lobbyId: roomId } = await t.mutation(api.lobbies.join, {
+    code,
+    displayName: "Kai",
+    sessionId: guest,
+  });
+  await t.mutation(api.tracks.importTracks, {
+    tracks: [1963, 1981, 1999].map((year) => ({
+      artist: "Cloud Count",
+      title: String(year),
+      year,
+      youtubeVideoId: "unavailable",
+    })),
+  });
+  const { gameId, roundId } = await t.mutation(api.games.start, {
+    lobbyId: roomId,
+    sessionId: host,
+  });
+  const beat = (sessionId: string) => t.mutation(api.presence.sendHeartbeat, { roomId, sessionId });
+  const state = () => t.query(api.games.getCurrent, { lobbyId: roomId });
+  const before = await state();
+  const other = await t.mutation(api.lobbies.create, { displayName: "Sol", sessionId: host });
+  const otherRoom = await t.query(api.lobbies.get, other);
+  if (!otherRoom) throw new Error("Missing second room");
+  const elsewhere = await t.mutation(api.presence.sendHeartbeat, {
+    roomId: otherRoom._id,
+    sessionId: host,
+  });
+  await t.mutation(api.presence.disconnectPresence, elsewhere);
+  await beat(guest);
+  await t.mutation(internal.host_disconnect.checkHostDisconnect, {});
+  expect(await state()).toStrictEqual(before);
+  expect((await t.query(api.lobbies.get, { code }))?.hostTransferDeadline).toBeUndefined();
+
+  const first = await beat(host);
+  await t.mutation(api.presence.disconnectPresence, first);
+  await beat(guest);
+  expect(await state()).toMatchObject({ status: "paused", currentRoundId: roundId });
+  const rejoined = await beat(host);
+  expect(await state()).toStrictEqual(before);
+  expect((await t.query(api.lobbies.get, { code }))?.hostTransferDeadline).toBeUndefined();
+  await t.mutation(api.presence.disconnectPresence, rejoined);
+  await beat(guest);
+  await t.run((ctx) => ctx.db.patch(roomId, { hostTransferDeadline: Date.now() - 1 }));
+  await beat(guest);
+  await beat(host);
+  expect(await state()).toMatchObject({ _id: gameId, status: "active", currentRoundId: roundId });
+  expect((await t.query(api.players.getMe, { lobbyId: roomId, sessionId: guest }))?.isHost).toBe(
+    true,
+  );
+  expect((await t.query(api.players.getMe, { lobbyId: roomId, sessionId: host }))?.isHost).toBe(
+    false,
+  );
 });

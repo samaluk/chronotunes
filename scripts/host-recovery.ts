@@ -7,15 +7,16 @@ const backend = "ws://127.0.0.1:37853";
 export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 export async function seat(browser: Browser, name: string, errors: string[]) {
-  const page = await browser.newPage({ serviceWorkers: "block" });
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  const page = await context.newPage();
   page.setDefaultTimeout(10000);
-  await page.context().addCookies([{ name: "locale", value: "en", url: app }]);
+  await context.addCookies([{ name: "locale", value: "en", url: app }]);
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("**/*", async (route) => {
+  await context.route("**/*", async (route) => {
     if (new URL(route.request().url()).origin === app) await route.continue();
     else await route.abort();
   });
-  await page.routeWebSocket("**/*", (socket) => {
+  await context.routeWebSocket("**/*", (socket) => {
     if (new URL(socket.url()).origin === backend) socket.connectToServer();
     else {
       errors.push("Unexpected socket");
@@ -50,9 +51,17 @@ async function verifyRecovery() {
     await join(guest, code);
     await expect(button(host, "Start Game")).toBeEnabled();
     await expect(guest.getByText("Waiting for host to start the game...")).toBeVisible();
+    const original = host.context();
+    const url = host.url();
     await host.close();
     await expect(button(guest, "Start Game")).toBeEnabled({ timeout: 105000 });
+    const rejoined = await original.newPage();
+    rejoined.on("pageerror", (error) => errors.push(error.message));
+    await rejoined.goto(url);
+    await expect(rejoined.getByText("Waiting for host to start the game...")).toBeVisible();
+    await expect(button(rejoined, "Start Game")).toHaveCount(0);
     await button(guest, "Start Game").click();
+    await expect(rejoined.getByText("Video unavailable")).toBeVisible();
     await expect(guest.getByText("Video unavailable")).toBeVisible();
     expect(errors).toStrictEqual([]);
   } finally {

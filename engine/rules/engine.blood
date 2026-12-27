@@ -67,7 +67,7 @@ priv enum Task {
     Betting { input: Betting },
     Placing { input: Placing },
     Presence { input: Presence },
-    Code { seed: u64 },
+    Code { seed: u64, previous: Option<CodeCheck> },
     Settings { changes: Settings },
     Room { input: Room },
 }
@@ -103,7 +103,7 @@ priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
         .Betting { input } => std.json.encode<Interaction>(betting(move input)),
         .Placing { input } => std.json.encode<Interaction>(placing(move input)),
         .Presence { input } => std.json.encode<Recovery>(recover(input)),
-        .Code { seed } => std.json.encode<str>(lobby_code(seed)),
+        .Code { seed, previous } => std.json.encode<CodePlan>(next_code(seed, previous)),
         .Settings { changes } => std.json.encode<Settings>(settings(defaults(), changes)),
         .Room { input } => std.json.encode<Plan>(room(input)),
         .Draw { draw } => std.json.encode<Option<Track>>(draw_one(draw)),

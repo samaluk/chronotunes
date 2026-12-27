@@ -11,7 +11,7 @@ async function insertLobbyWithHost(
   displayName: string,
   overrides: LobbyOverrides = {},
 ): Promise<FactoryResult<"lobbies"> & { hostPlayerId: Id<"players"> }> {
-  const code = overrides.code ?? generateLobbyCode();
+  const code = overrides.code ?? (await generateLobbyCode(ctx));
   const hostSessionId = sessionId;
   const status: "lobby" | "in_game" | "finished" = overrides.status ?? "lobby";
   const settings = resolveLobbySettings(overrides.settings);

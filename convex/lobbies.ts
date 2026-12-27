@@ -38,27 +38,9 @@ export const create = mutationWithSession({
 
     roomPlan({ action: "name", length: displayName.length });
 
-    let code: string;
-    const maxAttempts = 10;
-    /* oxlint-disable eslint/no-await-in-loop -- retry until a unique lobby code is found */
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      code = generateLobbyCode();
-      const existing = await ctx.db
-        .query("lobbies")
-        .withIndex("by_code", (q) => q.eq("code", code))
-        .first();
-      if (!existing) {
-        break;
-      }
-      if (attempt === maxAttempts - 1) {
-        throw new ConvexError("Failed to generate unique lobby code");
-      }
-    }
-    /* oxlint-enable eslint/no-await-in-loop */
-
+    const code = await generateLobbyCode(ctx);
     const lobbyId = await ctx.db.insert("lobbies", {
-      // oxlint-disable-next-line typescript/no-non-null-assertion
-      code: code!,
+      code,
       hostSessionId: sessionId,
       settings: DEFAULT_SETTINGS,
       status: "lobby",
@@ -75,8 +57,7 @@ export const create = mutationWithSession({
       timelineSize: 0,
     });
 
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    return { code: code! };
+    return { code };
   },
 });
 

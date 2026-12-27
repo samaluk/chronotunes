@@ -1,3 +1,4 @@
+import type { MutationCtx } from "../_generated/server";
 import { validate } from "convex-helpers/validators";
 import { ConvexError, type Infer, v } from "convex/values";
 import { timelineEntry } from "./timeline_entry";
@@ -25,10 +26,32 @@ export function resolveLobbySettings(changes: Partial<LobbySettings> = {}): Lobb
 
 export const DEFAULT_SETTINGS = resolveLobbySettings();
 
-export function generateLobbyCode(): string {
-  const result = decide({ code: { seed: crypto.getRandomValues(new Uint32Array(1))[0] } });
-  if (typeof result !== "string") throw new Error("Invalid lobby code response");
-  return result;
+const codePlan = v.object({
+  code: v.string(),
+  attempt: v.number(),
+  lookup: v.boolean(),
+  error: v.string(),
+});
+
+export async function generateLobbyCode(ctx: MutationCtx): Promise<string> {
+  async function step(previous?: {
+    code: string;
+    attempt: number;
+    occupied: boolean;
+  }): Promise<string> {
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    const result = decide({ code: { seed, previous } });
+    if (!validate(codePlan, result)) throw new Error("Invalid lobby code plan");
+    const { attempt, code, error, lookup } = result;
+    if (error) throw new ConvexError(error);
+    if (!lookup) return code;
+    const existing = await ctx.db
+      .query("lobbies")
+      .withIndex("by_code", (q) => q.eq("code", code))
+      .first();
+    return await step({ attempt, code, occupied: Boolean(existing) });
+  }
+  return await step();
 }
 
 const plan = v.object({
