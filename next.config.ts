@@ -4,7 +4,7 @@ import createNextIntlPlugin from "next-intl/plugin";
 const nextConfig: NextConfig = {
   turbopack:
     process.env.PLAYWRIGHT === "1"
-      ? { resolveAlias: { "react-player": "./e2e/media.fixture.tsx" } }
+      ? { resolveAlias: { "react-player": "./src/components/player/synthetic-player.tsx" } }
       : {},
   cacheComponents: true,
   partialPrefetching: true,

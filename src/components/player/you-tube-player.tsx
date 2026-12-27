@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useReducer } from "react";
 import ReactPlayer from "react-player";
 import type { Config } from "react-player/types";
 import { useMediaQuery, useLocalStorage } from "usehooks-ts";
@@ -58,22 +58,23 @@ export function YouTubePlayer({ youtubeVideoId: video, className: cls = "" }: Yo
   const mobile = useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`, {
     initializeWithValue: false,
   });
-  const [previous, setPrevious] = useState({ video, enabled: false, status: "loading" });
   const input = { video, cls, volume, muted, mobile };
+  const initial = { video, enabled: false, status: "loading" };
+  const [previous, send] = useReducer(
+    (last: typeof initial, action: { event: string; source: string }) => {
+      if (action.source !== video) return last;
+      const next = playback({ ...last, ...input, event: action.event });
+      return { video, status: next.status, enabled: next.enabled };
+    },
+    initial,
+  );
+  const dispatch = (event: string) => send({ event, source: video });
   const state = playback({
     ...previous,
     ...input,
     event: video === previous.video ? "" : "change",
   });
-  if (previous.video !== video)
-    setPrevious({ video, enabled: state.enabled, status: state.status });
-  const dispatch = (event: string) => {
-    setPrevious((last) => {
-      if (last.video !== video) return last;
-      const next = playback({ ...last, ...input, event });
-      return { video, status: next.status, enabled: next.enabled };
-    });
-  };
+  if (previous.video !== video) dispatch("change");
   const media = (
     <ReactPlayer
       config={PLAYER_CONFIG}

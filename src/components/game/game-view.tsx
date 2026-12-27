@@ -4,126 +4,58 @@ import { useSessionId, useSessionQuery } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
 import { useIsClient } from "usehooks-ts";
 
-import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { useView, view } from "@/components/blood/view";
 import { api } from "@/convex/_generated/api";
-import type { Doc, Id } from "@/convex/_generated/dataModel";
+import type { Id } from "@/convex/_generated/dataModel";
 
 import { BettingPhaseContent } from "./betting-phase-content";
 import { GameHeader } from "./game-header";
 import { GameProvider } from "./game-provider";
 import { useGame } from "./game-context";
 import { GameResults } from "./game-results";
-import { MissingGameNotice } from "./missing-game-notice";
+
 import { PlacingPhaseContent } from "./placing-phase-content";
 import { PlayerTimelineModal } from "./player-timeline-modal";
 import { PlayersBar } from "./players-bar";
 import { ResolvedPhaseContent } from "./resolved-phase-content";
 
-function LoadingSkeleton(): React.ReactNode {
-  return (
-    <div className="w-full space-y-6">
-      <div className="h-16 animate-pulse rounded-lg bg-muted" />
-      <div className="h-12 animate-pulse rounded-lg bg-muted" />
-      <div className="h-64 animate-pulse rounded-lg bg-muted" />
-    </div>
-  );
-}
-
-function PhaseContent(): React.ReactNode {
-  const { state } = useGame();
-  const { phase } = state;
-
-  switch (phase) {
-    case "placing": {
-      return <PlacingPhaseContent />;
-    }
-    case "betting": {
-      return <BettingPhaseContent />;
-    }
-    case "resolved": {
-      return <ResolvedPhaseContent />;
-    }
-    default: {
-      return (
-        <div className="flex flex-col items-center justify-center py-12">
-          <p className="text-muted-foreground">Waiting for round to start...</p>
-        </div>
-      );
-    }
-  }
-}
-
-function ActiveGameView(): React.ReactNode {
-  const { state, actions } = useGame();
-  const { selectedPlayerForTimeline } = state;
-  const { handleModalClose } = actions;
-
-  return (
-    <>
-      <ErrorBoundary>
-        {selectedPlayerForTimeline && (
-          <PlayerTimelineModal
-            onOpenChange={(open) => {
-              if (!open) {
-                handleModalClose();
-              }
-            }}
-            open={selectedPlayerForTimeline !== null}
-            player={selectedPlayerForTimeline}
-          />
-        )}
-        <GamePlayersBar />
-        <GameHeader />
-      </ErrorBoundary>
-      <ErrorBoundary>
-        <div className="w-full">
-          <div className="overflow-hidden rounded-xl border bg-card">
-            <div className="fade-in animate-in p-6">
-              <PhaseContent />
-            </div>
-          </div>
-        </div>
-      </ErrorBoundary>
-    </>
-  );
-}
-
-function GamePlayersBar(): React.ReactNode {
-  const { state, actions, meta } = useGame();
-  const { currentRound } = state;
-  const { setSelectedPlayerForTimeline } = actions;
-  const { lobbyId } = meta;
-
-  const handlePlayerClick = (player: Omit<Doc<"players">, "sessionId">): void => {
-    setSelectedPlayerForTimeline(player);
-  };
-
-  return (
-    <PlayersBar
-      viewerId={state.me?._id}
-      highlightPlayerId={currentRound?.turnPlayerId ?? null}
-      lobbyId={lobbyId}
-      onPlayerClick={handlePlayerClick}
-    />
-  );
-}
-
-function GameContent(): React.ReactNode {
-  const { state, meta } = useGame();
-  const { isGameFinished } = state;
-  const { code, lobbyId } = meta;
-
-  return (
-    <div className="w-full space-y-4">
-      {isGameFinished ? (
-        <ErrorBoundary>
-          <GameResults code={code} lobbyId={lobbyId} />
-        </ErrorBoundary>
-      ) : (
-        <ActiveGameView />
-      )}
-    </div>
-  );
+function GameContent({ pending }: { pending: boolean }) {
+  const {
+    state,
+    meta: { code, lobbyId },
+    actions,
+  } = useGame();
+  const renderView = useView();
+  const selected = state.selectedPlayerForTimeline;
+  const tree = view({
+    screen: {
+      input: {
+        pending,
+        lobby: Boolean(state.lobby),
+        status: state.game?.status,
+        phase: state.currentRound?.phase,
+        selected: Boolean(selected),
+      },
+    },
+  });
+  return renderView(tree, undefined, {
+    collection: selected && (
+      <PlayerTimelineModal open player={selected} onOpenChange={actions.handleModalClose} />
+    ),
+    roster: (
+      <PlayersBar
+        viewerId={state.me?._id}
+        highlightPlayerId={state.currentRound?.turnPlayerId}
+        lobbyId={lobbyId}
+        onPlayerClick={actions.setSelectedPlayerForTimeline}
+      />
+    ),
+    header: <GameHeader />,
+    placing: <PlacingPhaseContent />,
+    betting: <BettingPhaseContent />,
+    resolved: <ResolvedPhaseContent />,
+    standings: <GameResults code={code} lobbyId={lobbyId} />,
+  });
 }
 
 export interface GameViewProps {
@@ -155,92 +87,28 @@ function useGameQueries(code: string, lobbyId: Id<"lobbies">, mounted: boolean) 
   return { currentRound, game, lobby, me, players, revealedTracks };
 }
 
-type GameQueries = ReturnType<typeof useGameQueries>;
-
-type GameViewData = Pick<GameQueries, "currentRound" | "game" | "lobby" | "players">;
-
-type ViewPhase =
-  | { phase: "loading" }
-  | { phase: "missing" }
-  | {
-      currentRound: Exclude<GameQueries["currentRound"], undefined>;
-      game: NonNullable<GameQueries["game"]>;
-      lobby: NonNullable<GameQueries["lobby"]>;
-      phase: "ready";
-      players: Exclude<GameQueries["players"], undefined>;
-    };
-
-const resolveViewPhase = (mounted: boolean, data: GameViewData): ViewPhase => {
-  if (!mounted) {
-    return { phase: "loading" };
-  }
-  const { lobby, players, game, currentRound } = data;
-  const isPending =
-    lobby === undefined ||
-    players === undefined ||
-    game === undefined ||
-    currentRound === undefined;
-  if (isPending) {
-    return { phase: "loading" };
-  }
-  if (!lobby || !game || (!currentRound && game.status !== "finished")) {
-    return { phase: "missing" };
-  }
-  return { currentRound, game, lobby, phase: "ready", players };
-};
-
-function useGameViewModel(code: string, lobbyId: Id<"lobbies">, mounted: boolean) {
-  const [sessionId] = useSessionId();
-
-  const queries = useGameQueries(code, lobbyId, mounted);
-  const { currentRound, game, lobby, me, players, revealedTracks } = queries;
-
-  const view = resolveViewPhase(mounted, { currentRound, game, lobby, players });
-
-  if (view.phase === "loading") {
-    return { ...queries, phase: "loading" } as const;
-  }
-  if (view.phase === "missing") {
-    return { ...queries, phase: "missing" } as const;
-  }
-
-  return {
-    currentRound: view.currentRound,
-    game: view.game,
-    lobby: view.lobby,
-    me: me ?? null,
-    phase: "ready",
-    players: view.players,
-    revealedTracks: revealedTracks ?? [],
-    sessionId: sessionId ?? null,
-  } as const;
-}
-
-export function GameView({ lobbyId, code }: GameViewProps): React.ReactNode {
+export function GameView({ lobbyId, code }: GameViewProps) {
   const mounted = useIsClient();
-
-  const view = useGameViewModel(code, lobbyId, mounted);
-
-  if (view.phase !== "ready") {
-    if (view.phase === "missing") {
-      return <MissingGameNotice />;
-    }
-    return <LoadingSkeleton />;
-  }
-
+  const [sessionId] = useSessionId();
+  const { lobby, game, me, players, currentRound, revealedTracks } = useGameQueries(
+    code,
+    lobbyId,
+    mounted,
+  );
+  const pending = !mounted || [lobby, game, players, currentRound].includes(undefined);
   return (
     <GameProvider
       code={code}
-      currentRound={view.currentRound}
-      game={view.game}
-      lobby={view.lobby}
+      currentRound={currentRound ?? null}
+      game={game ?? null}
+      lobby={lobby ?? null}
       lobbyId={lobbyId}
-      me={view.me}
-      players={view.players}
-      revealedTracks={view.revealedTracks ?? []}
-      sessionId={view.sessionId}
+      me={me ?? null}
+      players={players ?? []}
+      revealedTracks={revealedTracks ?? []}
+      sessionId={sessionId ?? null}
     >
-      <GameContent />
+      <GameContent pending={pending} />
     </GameProvider>
   );
 }

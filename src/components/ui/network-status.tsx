@@ -2,6 +2,7 @@
 
 import { CircleDashed, RefreshCw, WifiOff } from "lucide-react";
 import { useOffline } from "next/offline";
+import { useIsClient } from "usehooks-ts";
 import { useTranslations } from "next-intl";
 
 import { useConvexStatus } from "@/lib/hooks/use-convex-status";
@@ -32,7 +33,8 @@ function ConnectionIndicator({
   const { status } = useConvexStatus();
   const displayStatus = isOffline ? "offline" : status;
 
-  if (displayStatus === "connected") {
+  const mounted = useIsClient();
+  if (!mounted || displayStatus === "connected") {
     return null;
   }
 

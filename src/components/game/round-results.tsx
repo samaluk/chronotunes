@@ -9,6 +9,8 @@ import { api } from "@/convex/_generated/api";
 import { runTrackedMutation } from "@/lib/run-safely";
 import { useGame } from "./game-context";
 
+const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export function RoundResults() {
   const {
     state,
@@ -43,7 +45,7 @@ export function RoundResults() {
           ? format.dateTime(resolution.resolvedAt, {
               hour: "2-digit",
               minute: "2-digit",
-              timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+              timeZone,
             })
           : "",
       },

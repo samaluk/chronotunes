@@ -139,3 +139,34 @@ priv fn clock_view(c: ClockInput) -> Node {
         ]),progress
     ])
 }
+
+@derive(std.Json)
+priv struct Level {
+    volume: Option<f64>,
+    muted: Option<bool>,
+    cls: str,
+    event: str,
+    next: Option<f64>,
+}
+
+@derive(std.Json)
+priv struct Volume { tree: Node, muted: bool, volume: f64 }
+
+priv fn level(l: Level) -> Volume {
+    let raw = l.next ?? l.volume ?? 80.0
+    let volume = if raw < 0.0 { 0.0 } else if raw > 100.0 { 100.0 } else { raw }
+    let muted = l.muted ?? false
+    if l.event == "toggle" { muted = !muted }
+    if l.next.is_some() { muted = volume == 0.0 }
+    let display = if muted { 0.0 } else { volume }
+    let cls = l.cls
+    let tree = div("flex items-center gap-2 $cls",[
+        button("toggle","icon-lg","shrink-0",[
+            if muted { icon("VolumeX","h-4 w-4 text-muted-foreground") } else { icon("Volume2","h-4 w-4 text-foreground") },
+            el("labelText","",[msg(if muted { "player.unmute" } else { "player.mute" })])
+        ]).attr("variant","ghost"),
+        el("Slider","h-2 w-28",[]).attr("values","$display").attr("min","0").attr("max","100")
+            .attr("step","1").attr("change","volume").attr("thumbs","player.volume")
+    ])
+    Volume { tree, muted, volume }
+}
