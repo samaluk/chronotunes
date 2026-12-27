@@ -213,7 +213,15 @@
     "songWas": "La canción era",
     "roundResults": "Resultados de ronda",
     "songRevealed": "¡La canción ha sido revelada y los resultados están aquí!",
-    "departedPlayer": "El jugador que salió"
+    "departedPlayer": "El jugador que salió",
+    "title": "Título",
+    "artist": "Artista",
+    "year": "Año",
+    "inside": "dentro del rango válido",
+    "outside": "fuera del rango válido",
+    "placement": "colocación",
+    "betting": "apuesta",
+    "failedToAdvance": "No se pudo avanzar a la siguiente ronda"
   },
   "gameOver": {
     "title": "¡Juego terminado!",

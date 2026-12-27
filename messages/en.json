@@ -213,7 +213,15 @@
     "songWas": "The song was",
     "roundResults": "Round Results",
     "songRevealed": "The song has been revealed and results are in!",
-    "departedPlayer": "The player who left"
+    "departedPlayer": "The player who left",
+    "title": "Title",
+    "artist": "Artist",
+    "year": "Year",
+    "inside": "in the valid range",
+    "outside": "outside the valid range",
+    "placement": "placement",
+    "betting": "betting",
+    "failedToAdvance": "Failed to advance to next round"
   },
   "gameOver": {
     "title": "Game Over!",

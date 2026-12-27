@@ -114,8 +114,13 @@ export function view(task: unknown): Element {
 function translate(t: Translate, { body, props }: Element) {
   if (!props) return t(body);
   const args: Record<string, string | number> = {};
-  for (const [key, value] of Object.entries(props))
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("@")) {
+      args[key.slice(1)] = t(value);
+      continue;
+    }
     args[key] = ["count", "number", "year", "year1", "year2"].includes(key) ? Number(value) : value;
+  }
   return t(body, args);
 }
 

@@ -1,4 +1,6 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import messages from "../../../messages/en.json";
+import { cleanup, render as mount, screen } from "@testing-library/react";
 import type { GenericId } from "convex/values";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -92,41 +94,14 @@ vi.mock(import("convex-helpers/react/sessions"), () => ({
   useSessionQuery: vi.fn<() => null>(() => null),
 }));
 
-// oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-vi.mock(import("next-intl"), () => ({
-  useTranslations: () => (key: string) => key,
-}));
-
-let useStateCallCount = 0;
-
-// oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-vi.mock(import("react"), async () => {
-  const actual = await vi.importActual<typeof import("react")>("react");
-  return {
-    ...actual,
-    // oxlint-disable-next-line typescript/no-unsafe-call, typescript/no-unsafe-return, landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-    useMemo: vi.fn<<T>(fn: () => T) => T>((fn) => fn()),
-    // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-    useState: vi.fn<<T>(initial: T | (() => T)) => [T, (val: unknown) => void]>((initial) => {
-      useStateCallCount += 1;
-      if (useStateCallCount === 2) {
-        return [true, vi.fn<(val: unknown) => void>()];
-      }
-      if (typeof initial === "function") {
-        // oxlint-disable-next-line typescript/no-unsafe-call, typescript/no-unsafe-return
-        return [initial(), vi.fn<(val: unknown) => void>()];
-      }
-      // oxlint-disable-next-line typescript/no-unsafe-return
-      return [initial, vi.fn<(val: unknown) => void>()];
-    }),
-  };
-});
-
-afterEach(() => {
-  cleanup();
-  useStateCallCount = 0;
-});
-
+function render(children: React.ReactNode) {
+  mount(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      {children}
+    </NextIntlClientProvider>,
+  );
+}
+afterEach(cleanup);
 const startNextRoundRegex = /Start Next Round/i;
 const waitingForHostRegex = /Waiting for host to start next round/i;
 const resolvedAtRegex = /Resolved at/i;
@@ -168,7 +143,7 @@ const createContextValue = (
 });
 
 describe("RoundResults", () => {
-  it("displays song title, artist, and year", () => {
+  it("displays song title, artist, and year", async () => {
     render(
       <GameContext.Provider value={createContextValue()}>
         <RoundResults />
@@ -176,14 +151,14 @@ describe("RoundResults", () => {
     );
 
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText((content) => content.includes("Test Song"))).toBeInTheDocument();
+    expect(await screen.findByText((content) => content.includes("Test Song"))).toBeInTheDocument();
     // oxlint-disable-next-line typescript/no-unsafe-call
     expect(screen.getByText((content) => content.includes("Test Artist"))).toBeInTheDocument();
     // oxlint-disable-next-line typescript/no-unsafe-call
     expect(screen.getByText("2020")).toBeInTheDocument();
   });
 
-  it("shows correct placement result when turn player was correct", () => {
+  it("shows correct placement result when turn player was correct", async () => {
     render(
       <GameContext.Provider value={createContextValue()}>
         <RoundResults />
@@ -191,10 +166,10 @@ describe("RoundResults", () => {
     );
 
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("correct")).toBeInTheDocument();
+    expect(await screen.findByText("Correct!")).toBeInTheDocument();
   });
 
-  it("shows incorrect placement result when turn player was wrong", () => {
+  it("shows incorrect placement result when turn player was wrong", async () => {
     const wrongResolution = {
       ...mockResolution,
       turnPlayerWasCorrect: false,
@@ -211,10 +186,10 @@ describe("RoundResults", () => {
     );
 
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("incorrect")).toBeInTheDocument();
+    expect(await screen.findByText("Incorrect")).toBeInTheDocument();
   });
 
-  it("displays card awards for awarded players", () => {
+  it("displays card awards for awarded players", async () => {
     render(
       <GameContext.Provider value={createContextValue()}>
         <RoundResults />
@@ -222,7 +197,7 @@ describe("RoundResults", () => {
     );
 
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("Card Awards")).toBeInTheDocument();
+    expect(await screen.findByText("Card Awards")).toBeInTheDocument();
     // oxlint-disable-next-line typescript/no-unsafe-call
     expect(screen.getByText("Player1")).toBeInTheDocument();
   });
@@ -238,7 +213,7 @@ describe("RoundResults", () => {
     expect(screen.getByText(resolvedAtRegex)).toBeInTheDocument();
   });
 
-  it("shows message when no cards were awarded", () => {
+  it("shows message when no cards were awarded", async () => {
     const noAwardResolution = {
       ...mockResolution,
       awardedPlayerIds: [],
@@ -256,10 +231,10 @@ describe("RoundResults", () => {
     );
 
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("No cards were awarded this round")).toBeInTheDocument();
+    expect(await screen.findByText("No cards were awarded this round")).toBeInTheDocument();
   });
 
-  it("highlights current user with (You) indicator", () => {
+  it("highlights current user with (You) indicator", async () => {
     render(
       <GameContext.Provider value={createContextValue()}>
         <RoundResults />
@@ -267,7 +242,7 @@ describe("RoundResults", () => {
     );
 
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("(You)")).toBeInTheDocument();
+    expect(await screen.findByText("(You)")).toBeInTheDocument();
   });
 
   it("shows host controls when user is host", () => {
