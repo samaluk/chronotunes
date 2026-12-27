@@ -1,5 +1,6 @@
 import { validate } from "convex-helpers/validators";
 import { ConvexError, type Infer, v } from "convex/values";
+import { timelineEntry } from "./timeline_entry";
 import { decide } from "../../engine/bridge/wasm";
 
 export const lobbySettingsValidator = v.object({
@@ -34,7 +35,18 @@ const plan = v.object({
   error: v.string(),
   close: v.boolean(),
   successor: v.union(v.id("players"), v.null()),
-  reset: v.union(v.literal("lobby"), v.null()),
+  reset: v.union(
+    v.object({
+      status: v.literal("lobby"),
+      discard: v.union(v.id("games"), v.null()),
+      seat: v.object({
+        coins: v.number(),
+        timeline: v.array(timelineEntry),
+        timelineSize: v.literal(0),
+      }),
+    }),
+    v.null(),
+  ),
   settings: v.union(lobbySettingsValidator, v.null()),
 });
 

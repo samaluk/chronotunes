@@ -156,34 +156,25 @@ export const playAgain = mutationWithSession({
     const { sessionId } = ctx;
 
     const lobby = await getLobbyOrThrow(ctx, lobbyId);
-    const gameId = lobby.activeGameId;
-    const { reset, settings } = roomPlan({
+    const { reset } = roomPlan({
       action: "reset",
       status: lobby.status,
       host: lobby.hostSessionId === sessionId,
       current: lobby.settings,
       expected: args.expectedGameId,
-      game: gameId,
+      game: lobby.activeGameId,
     });
-    if (!reset || !settings) throw new Error("Missing rematch state");
+    if (!reset) throw new Error("Missing rematch state");
     await ctx.db.patch(lobbyId, {
       activeGameId: undefined,
-      status: reset,
+      status: reset.status,
       hostTransferDeadline: undefined,
     });
 
     const players = await getLobbyPlayers(ctx, lobbyId);
 
-    await Promise.all(
-      players.map((player) =>
-        ctx.db.patch(player._id, {
-          coins: settings.startingCoins,
-          timeline: [],
-          timelineSize: 0,
-        }),
-      ),
-    );
-
+    await Promise.all(players.map((player) => ctx.db.patch(player._id, reset.seat)));
+    const gameId = reset.discard;
     if (gameId) {
       const rounds = await ctx.db
         .query("rounds")

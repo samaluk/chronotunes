@@ -14,8 +14,13 @@ const presence = new Presence(components.presence);
 const recovery = v.object({
   deadline: v.union(v.number(), v.null()),
   successor: v.union(v.string(), v.null()),
-  pause: v.boolean(),
-  resume: v.boolean(),
+  transition: v.union(
+    v.null(),
+    v.object({
+      before: v.union(v.literal("active"), v.literal("paused")),
+      after: v.union(v.literal("active"), v.literal("paused")),
+    }),
+  ),
 });
 
 async function reconcile(ctx: MutationCtx, lobby: Doc<"lobbies">, now: number, transfer: boolean) {
@@ -51,11 +56,10 @@ async function reconcile(ctx: MutationCtx, lobby: Doc<"lobbies">, now: number, t
   const deadline = plan.deadline ?? undefined;
   if (deadline !== lobby.hostTransferDeadline)
     await ctx.db.patch(lobby._id, { hostTransferDeadline: deadline });
-  if ((plan.pause || plan.resume) && lobby.activeGameId) {
+  if (plan.transition && lobby.activeGameId) {
     const game = await ctx.db.get(lobby.activeGameId);
-    if (game?.status === (plan.pause ? "active" : "paused")) {
-      await ctx.db.patch(game._id, { status: plan.pause ? "paused" : "active" });
-    }
+    if (game?.status === plan.transition.before)
+      await ctx.db.patch(game._id, { status: plan.transition.after });
   }
 }
 

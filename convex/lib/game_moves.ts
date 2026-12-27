@@ -321,11 +321,15 @@ export async function advanceGame(
   const table = await loadTable(ctx, args.lobbyId);
   const track =
     table.game &&
-    (await selectTrackForRound(ctx, {
-      gameId: table.game._id,
-      maxYear: table.lobby.settings.maxYear,
-      minYear: table.lobby.settings.minYear,
-    }));
+    (await selectTrackForRound(
+      ctx,
+      {
+        gameId: table.game._id,
+        maxYear: table.lobby.settings.maxYear,
+        minYear: table.lobby.settings.minYear,
+      },
+      table.players,
+    ));
   const next = execute(
     readPosition(table),
     move === "nextRound" ? { nextRound: { track } } : { skipTurn: { track } },
@@ -363,7 +367,13 @@ export async function startGame(
   const table: Table = { bets: [], game: null, lobby, players, round: null, track: null };
   const next = execute(readPosition(table), {
     deal: {
-      draw: { catalog, minYear, maxYear, seed: randomSeed(), used: [] },
+      draw: {
+        catalog,
+        minYear: Math.floor(minYear),
+        maxYear: Math.floor(maxYear),
+        seed: randomSeed(),
+        used: [],
+      },
       startingCoins: storedCoins(startingCoins),
     },
   });

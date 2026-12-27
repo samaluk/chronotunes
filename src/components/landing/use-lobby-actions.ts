@@ -64,7 +64,12 @@ export function useLobbyActions(stored: string) {
     }
   };
   const dispatch = async (event: string, _index: number, value: string) => {
-    const next = entry(state, session, event, event === "code" ? value.toUpperCase() : value);
+    const next = entry(
+      event === "join" ? { ...state, code: state.code.toUpperCase() } : state,
+      session,
+      event,
+      value,
+    );
     apply(next);
     if (!next.command || !sessionId) return;
     const { name, code } = next.state;

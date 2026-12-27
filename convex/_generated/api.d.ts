@@ -23,6 +23,7 @@ import type * as lib_rules_engine from "../lib/rules_engine.js";
 import type * as lib_sessions from "../lib/sessions.js";
 import type * as lib_spotify from "../lib/spotify.js";
 import type * as lib_spotify_fetcher from "../lib/spotify_fetcher.js";
+import type * as lib_timeline_entry from "../lib/timeline_entry.js";
 import type * as lib_track_selection from "../lib/track_selection.js";
 import type * as lib_track_validation from "../lib/track_validation.js";
 import type * as lobbies from "../lobbies.js";
@@ -63,6 +64,7 @@ declare const fullApi: ApiFromModules<{
   "lib/sessions": typeof lib_sessions;
   "lib/spotify": typeof lib_spotify;
   "lib/spotify_fetcher": typeof lib_spotify_fetcher;
+  "lib/timeline_entry": typeof lib_timeline_entry;
   "lib/track_selection": typeof lib_track_selection;
   "lib/track_validation": typeof lib_track_validation;
   lobbies: typeof lobbies;

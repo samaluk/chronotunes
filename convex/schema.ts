@@ -1,3 +1,4 @@
+import { timelineEntry } from "./lib/timeline_entry";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
@@ -14,14 +15,6 @@ const roundPhase = v.union(v.literal("placing"), v.literal("betting"), v.literal
 
 // Bet status enum values
 const betStatus = v.union(v.literal("pending"), v.literal("won"), v.literal("lost"));
-
-// Timeline entry for player's timeline (embedded array)
-const timelineEntry = v.object({
-  earnedAtRoundNumber: v.number(),
-  earnedBy: v.union(v.literal("placement"), v.literal("bet"), v.literal("initial")),
-  trackId: v.id("tracks"),
-  year: v.number(),
-});
 
 // Placement preview object
 const placementPreview = v.object({

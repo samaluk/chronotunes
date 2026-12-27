@@ -87,12 +87,22 @@ priv struct Room {
 }
 
 @derive(std.Json)
+priv struct ResetSeat {
+    @std.Json(rename_all: "camelCase") coins: f64,
+    timeline: Vec<Card>,
+    timeline_size: i64,
+}
+
+@derive(std.Json)
+priv struct Reset { status: str, seat: ResetSeat, discard: Option<str> }
+
+@derive(std.Json)
 priv struct Plan {
     error: str,
     close: bool,
     successor: Option<str>,
     settings: Option<Settings>,
-    reset: Option<str>,
+    reset: Option<Reset>,
 }
 
 priv fn authorize(r: Room) -> str {
@@ -150,7 +160,12 @@ priv fn room(r: Room) -> Plan {
     if r.action == "settings" && r.current is .Some(current) && r.changes is .Some(changes) {
         plan.settings = .Some(settings(current, changes))
     }
-    if r.action == "reset" { plan.reset = .Some("lobby"); plan.settings = r.current.clone() }
+    if r.action == "reset" && r.current is .Some(current) {
+        plan.reset = .Some(Reset {
+            status: "lobby", discard: r.game.clone(),
+            seat: ResetSeat { coins: current.starting_coins ?? 3.0, timeline: [], timeline_size: 0 },
+        })
+    }
     plan
 }
 
@@ -176,10 +191,15 @@ priv struct Presence {
 priv struct Participant { id: str, entries: Vec<Heartbeat> }
 
 @derive(std.Json)
-priv struct Recovery { deadline: Option<i64>, successor: Option<str>, pause: bool, resume: bool }
+priv struct Transition { before: GameStatus, after: GameStatus }
+
+@derive(std.Json)
+priv struct Recovery { deadline: Option<i64>, successor: Option<str>, transition: Option<Transition> }
+
+priv fn resume() -> Transition { Transition { before: .Paused, after: .Active } }
 
 priv fn recover(p: Presence) -> Recovery {
-    let plan = Recovery { deadline: p.deadline, successor: .None, pause: false, resume: false }
+    let plan = Recovery { deadline: p.deadline, successor: .None, transition: .None }
     let online: Vec<str> = []
     for candidate in p.candidates {
         if candidate.entries.any({ e => e.room_id == p.room && e.online && e.last_disconnected < p.now - 10000 }) {
@@ -187,18 +207,18 @@ priv fn recover(p: Presence) -> Recovery {
         }
     }
     if online.contains(p.host) {
-        plan.resume = p.deadline.is_some()
+        if p.deadline.is_some() { plan.transition = .Some(resume()) }
         plan.deadline = .None
     } else if p.deadline is .Some(at) {
         if p.transfer && at < p.now && !online.is_empty() {
             let seed = p.seed
             plan.successor = .Some(online[pick(mut seed, online.len())].clone())
             plan.deadline = .None
-            plan.resume = true
+            plan.transition = .Some(resume())
         }
     } else if !p.transfer {
         plan.deadline = .Some(p.now + 30000)
-        plan.pause = true
+        plan.transition = .Some(Transition { before: .Active, after: .Paused })
     }
     plan
 }
