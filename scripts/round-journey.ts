@@ -1,6 +1,6 @@
 import { test, chromium, expect, type Page } from "@playwright/test";
 
-import { button, seat, join } from "./host-recovery";
+import { button, seat, join } from "./room-browser";
 async function place(pages: Page[]) {
   const turn = await Promise.any(
     pages.map(async (page) => {
@@ -17,9 +17,9 @@ test("three independent sessions contend for one slot, reveal, exhaust the catal
   const browser = await chromium.launch();
   const errors: string[] = [];
   try {
-    const host = await seat(browser, "Sol", errors);
-    const kai = await seat(browser, "Kai", errors);
-    const lou = await seat(browser, "Lou", errors);
+    const { page: host } = await seat(browser, "Sol", errors);
+    const { page: kai } = await seat(browser, "Kai", errors);
+    const { page: lou } = await seat(browser, "Lou", errors);
     const pages = [host, kai, lou];
     await button(host, "Create Game").click();
     await host.waitForURL("**/lobby/*");

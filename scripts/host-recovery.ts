@@ -1,56 +1,27 @@
-import { chromium, expect, type Browser, type Page } from "@playwright/test";
+import { test as base, expect, type Browser, type Page } from "@playwright/test";
 import { ConvexHttpClient } from "convex/browser";
 import { validate } from "convex-helpers/validators";
 import { vSessionId } from "convex-helpers/server/sessions";
 import { api } from "../convex/_generated/api.js";
 
-// The separate, disposable Convex instance has four fictional tracks, all with
-// youtubeVideoId "unavailable". Never let a fixture connect to another backend.
-const app = "http://127.0.0.1:37856";
-const backend = "ws://127.0.0.1:37853";
-export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+import { button, join, seat } from "./room-browser";
 
-export async function seat(browser: Browser, name: string, errors: string[]) {
-  const context = await browser.newContext({ serviceWorkers: "block" });
-  const page = await context.newPage();
-  page.setDefaultTimeout(10000);
-  await context.addCookies([{ name: "locale", value: "en", url: app }]);
-  page.on("pageerror", (error) => errors.push(error.message));
-  await context.route("**/*", async (route) => {
-    if (new URL(route.request().url()).origin === app) await route.continue();
-    else await route.abort();
-  });
-  await context.routeWebSocket("**/*", (socket) => {
-    if (new URL(socket.url()).origin === backend) socket.connectToServer();
-    else {
-      errors.push("Unexpected socket");
-      void socket.close();
-    }
-  });
-  await page.goto(app);
-  await expect(button(page, "Create Game")).toBeEnabled();
-  await page.getByLabel("Display Name").fill(name);
-  return page;
+type Scenario = "lobby" | "placing" | "betting" | "locked" | "standings";
+interface Recovery {
+  departing: Page;
+  survivor: Page;
+  errors: string[];
 }
-
-export async function join(page: Page, code: string) {
-  await button(page, "Join Game").click();
-  await page.getByRole("textbox", { name: "Lobby Code" }).pressSequentially(code.toLowerCase());
-  await button(page, "Join Game").click();
-  await page.waitForURL(`**/lobby/${code}`);
-}
-
-// Only takeover waits through component expiry and the real grace period.
-const takeover = { timeout: 105000 };
 
 async function pair(browser: Browser, errors: string[]) {
-  const host = await seat(browser, "Sol", errors);
-  const guest = await seat(browser, "Kai", errors);
+  const { page: host, present: hostPresent } = await seat(browser, "Sol", errors);
+  const { page: guest, present: guestPresent } = await seat(browser, "Kai", errors);
   await button(host, "Create Game").click();
   await host.waitForURL("**/lobby/*");
   const code = new URL(host.url()).pathname.split("/").at(-1);
   if (!code) throw new Error("No lobby code");
   await join(guest, code);
+  await Promise.all([hostPresent, guestPresent]);
   await expect(button(host, "Start Game")).toBeEnabled();
   await expect(guest.getByText("Waiting for host to start the game...")).toBeVisible();
   return { host, guest, code };
@@ -61,18 +32,6 @@ async function returnToRoom(closed: Page, errors: string[]) {
   rejoined.on("pageerror", (error) => errors.push(error.message));
   await rejoined.goto(closed.url());
   return rejoined;
-}
-
-async function lobbyRecovery(browser: Browser, errors: string[]) {
-  const { host, guest } = await pair(browser, errors);
-  await host.close();
-  await expect(button(guest, "Start Game")).toBeEnabled(takeover);
-  const rejoined = await returnToRoom(host, errors);
-  await expect(rejoined.getByText("Waiting for host to start the game...")).toBeVisible();
-  await expect(button(rejoined, "Start Game")).toHaveCount(0);
-  await button(guest, "Start Game").click();
-  await expect(rejoined.getByText("Video unavailable")).toBeVisible();
-  await expect(guest.getByText("Video unavailable")).toBeVisible();
 }
 
 // Use the public transfer mutation to select the desired role after a random deal.
@@ -103,13 +62,28 @@ async function advance(host: Page) {
   await button(host, "Start Next Round").click();
 }
 
-async function activeRecovery(
-  browser: Browser,
-  errors: string[],
-  phase: "placing" | "betting" | "locked",
-) {
+const clock = (page: Page) => page.getByText(/^-?\d+:\d{2}$/);
+
+async function freshWindow(page: Page) {
+  await expect(clock(page)).toHaveText(/^0:1[3-5]$/);
+  await expect(page.getByText("Time's up")).toHaveCount(0);
+}
+
+async function prepareRoom(browser: Browser, errors: string[], phase: Scenario) {
   const { host, guest, code } = await pair(browser, errors);
+  if (phase === "lobby") return { departing: host, survivor: guest, action: "Start Game" };
   await button(host, "Start Game").click();
+  if (phase === "standings") {
+    for (let round = 0; round < 2; round += 1) {
+      const turn = await turnOf(host, guest);
+      await button(turn, "Confirm Placement").click();
+      await button(turn === host ? guest : host, "Don't bet").click();
+      await advance(host);
+    }
+    await expect(guest.getByText("Game Over!")).toBeVisible();
+    await expect(button(host, "Play Again")).toBeEnabled();
+    return { departing: host, survivor: guest, action: "Play Again" };
+  }
   const turn = await turnOf(host, guest);
   const bettor = turn === host ? guest : host;
   const departing = phase === "placing" ? turn : bettor;
@@ -118,6 +92,7 @@ async function activeRecovery(
   await expect(button(turn, "Confirm Placement")).toBeEnabled();
   if (phase !== "placing") {
     await button(turn, "Confirm Placement").click();
+    await freshWindow(bettor);
     await button(bettor, "Open slot").click();
     await expect(button(bettor, "Confirm Bet")).toBeEnabled();
     if (phase === "locked") {
@@ -125,60 +100,108 @@ async function activeRecovery(
       await expect(bettor.getByText("Your bet is locked in!")).toBeVisible();
     }
   }
-  await departing.close();
-  if (phase === "placing") {
-    await expect(button(survivor, "Confirm Placement")).toBeEnabled(takeover);
-    await button(survivor, "Confirm Placement").click();
-  }
-  await expect(button(survivor, "Resolve Round")).toBeEnabled(takeover);
+  return {
+    departing,
+    survivor,
+    action: phase === "placing" ? "Confirm Placement" : "Resolve Round",
+  };
+}
+
+function recover(phase: Scenario) {
+  return async ({ browser }: { browser: Browser }, use: (room: Recovery) => Promise<void>) => {
+    const errors: string[] = [];
+    const { departing, survivor, action } = await prepareRoom(browser, errors, phase);
+    await departing.close();
+    await expect(button(survivor, action)).toBeEnabled({ timeout: 105_000 });
+    await use({ departing, survivor, errors });
+  };
+}
+
+const presenceExpiryAndSetup = { timeout: 135_000 };
+const test = base.extend<Record<Scenario, Recovery>>({
+  lobby: [recover("lobby"), presenceExpiryAndSetup],
+  placing: [recover("placing"), presenceExpiryAndSetup],
+  betting: [recover("betting"), presenceExpiryAndSetup],
+  locked: [recover("locked"), presenceExpiryAndSetup],
+  standings: [recover("standings"), presenceExpiryAndSetup],
+});
+
+async function nextWindow({ departing, survivor }: Recovery) {
   await expect(survivor.getByText("Video unavailable")).toBeVisible();
   await advance(survivor);
   await button(survivor, "Confirm Placement").click();
+  await freshWindow(survivor);
   await expect(button(survivor, "Resolve Round")).toBeEnabled();
   expect(departing.isClosed()).toBe(true);
+}
+
+async function finishWithGuest({ departing, survivor, errors }: Recovery, overtime = false) {
   const rejoined = await returnToRoom(departing, errors);
   await expect(rejoined.getByText("You declined to bet")).toBeVisible();
+  if (overtime) {
+    await expect(rejoined.getByText("2 coins", { exact: true })).toBeVisible();
+    await expect(rejoined.getByText("Time's up")).toBeVisible();
+  } else {
+    await expect(clock(rejoined)).toHaveText(/^0:1[0-5]$/);
+  }
   await expect(button(rejoined, "Resolve Round")).toHaveCount(0);
   await button(rejoined, "Open slot").first().click();
   await button(rejoined, "Confirm Bet").click();
   await expect(rejoined.getByText("Your bet is locked in!")).toBeVisible();
   await advance(survivor);
   await expect(survivor.getByText("Game Over!")).toBeVisible();
+  expect(errors).toStrictEqual([]);
 }
 
-async function standingsRecovery(browser: Browser, errors: string[]) {
-  const { host, guest } = await pair(browser, errors);
-  await button(host, "Start Game").click();
-  for (let round = 0; round < 2; round += 1) {
-    const turn = await turnOf(host, guest);
-    await button(turn, "Confirm Placement").click();
-    await button(turn === host ? guest : host, "Don't bet").click();
-    await advance(host);
-  }
-  await expect(guest.getByText("Game Over!")).toBeVisible();
-  await expect(button(host, "Play Again")).toBeEnabled();
-  await host.close();
-  await expect(button(guest, "Play Again")).toBeEnabled(takeover);
-  await expect(guest.getByText("Game Over!")).toBeVisible();
-  await button(guest, "Play Again").click();
-  await button(guest, "Start Game").click();
-  await expect(button(guest, "Confirm Placement")).toBeEnabled();
-}
+test("the lobby guest takes over and starts a game with the returning host", async ({ lobby }) => {
+  const { departing, survivor, errors } = lobby;
+  const rejoined = await returnToRoom(departing, errors);
+  await expect(rejoined.getByText("Waiting for host to start the game...")).toBeVisible();
+  await expect(button(rejoined, "Start Game")).toHaveCount(0);
+  await button(survivor, "Start Game").click();
+  await expect(rejoined.getByText("Video unavailable")).toBeVisible();
+  await expect(survivor.getByText("Video unavailable")).toBeVisible();
+  expect(errors).toStrictEqual([]);
+});
 
-async function verifyRecovery() {
-  const browser = await chromium.launch();
-  const errors: string[] = [];
-  try {
-    await Promise.all([
-      lobbyRecovery(browser, errors),
-      activeRecovery(browser, errors, "placing"),
-      activeRecovery(browser, errors, "betting"),
-      activeRecovery(browser, errors, "locked"),
-      standingsRecovery(browser, errors),
-    ]);
-    expect(errors).toStrictEqual([]);
-  } finally {
-    await browser.close();
-  }
-}
-if (import.meta.main) await verifyRecovery();
+test("a delayed takeover starts betting at confirmation and reload keeps the remaining time", async ({
+  placing,
+}) => {
+  const { survivor } = placing;
+  await button(survivor, "Confirm Placement").click();
+  await freshWindow(survivor);
+  await expect(clock(survivor)).toHaveText(/^0:1[12]$/);
+  await survivor.reload();
+  await expect(clock(survivor)).toBeVisible();
+  expect(await clock(survivor).innerText()).toMatch(/^0:(0[1-9]|1[0-2])$/);
+  await expect(button(survivor, "Resolve Round")).toBeEnabled();
+  await nextWindow(placing);
+  await finishWithGuest(placing);
+});
+
+test("a pending preview lapses on takeover without restarting betting", async ({ betting }) => {
+  await expect(betting.survivor.getByText("Time's up")).toBeVisible();
+  await expect(clock(betting.survivor)).toHaveText(/^-/);
+  await nextWindow(betting);
+  await finishWithGuest(betting);
+});
+
+test("a locked wager survives takeover and the returning guest can bet in overtime", async ({
+  locked,
+}) => {
+  await expect(locked.survivor.getByText("Time's up")).toBeVisible();
+  await nextWindow(locked);
+  await expect(locked.survivor.getByText("Time's up")).toBeVisible({ timeout: 20_000 });
+  await finishWithGuest(locked, true);
+});
+
+test("the successor sees the standings and starts a rematch without the former host", async ({
+  standings,
+}) => {
+  const { survivor, errors } = standings;
+  await expect(survivor.getByText("Game Over!")).toBeVisible();
+  await button(survivor, "Play Again").click();
+  await button(survivor, "Start Game").click();
+  await expect(button(survivor, "Confirm Placement")).toBeEnabled();
+  expect(errors).toStrictEqual([]);
+});

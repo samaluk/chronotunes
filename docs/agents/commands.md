@@ -141,6 +141,7 @@ identifier `unavailable`. The test creates rooms and players on that instance.
 PLAYWRIGHT=1 NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:37853 vp run build
 PLAYWRIGHT=1 NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:37853 vp run start --hostname 127.0.0.1 --port 37856
 # In a second terminal
+vp run test:round --list    # One multiplayer journey and five recovery journeys
 vp run test:round
 ```
 
@@ -149,12 +150,16 @@ and uses only the loopback fixture. Three browser profiles exercise a reload,
 declining and previewing again, a contested slot, reveal, catalog exhaustion,
 rematch and host departure.
 
-The recovery journeys close a host tab in the lobby, during placement, during
-betting and on the standings. The public transfer mutation sets up each role
+Each recovery fixture waits for both players’ first heartbeats before closing
+the host tab in the lobby, during placement, with a preview or locked bet, or
+on the standings. The public transfer mutation sets up each role
 after a random deal. Allow up to 105 seconds for presence expiry and automatic
 transfer. During play the survivor resolves the round and places again before
-the former host returns as a guest. On the standings the survivor starts a
-rematch while the previous host stays offline.
+the former host returns as a guest. The header shows a fresh betting window
+when placement is confirmed after takeover. Reloading or changing hosts
+during betting keeps the original deadline. The clock allows overtime bets.
+On the standings the survivor starts a rematch while the previous host stays
+offline.
 
 The ordinary navigation suite uses its own in-process socket fixture and does
 not need a deployment.

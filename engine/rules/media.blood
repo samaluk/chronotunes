@@ -71,7 +71,6 @@ priv struct Header {
     mine: bool,
     name: Option<str>,
     correct: Option<bool>,
-    timer: bool,
     media: bool,
 }
 
@@ -99,7 +98,7 @@ priv fn header(h: Header) -> Node {
         ])
     ])]
     if h.media && h.phase != .Resolved { row.push(el("port","media",[])) }
-    if h.phase == .Betting && h.timer { row.push(el("port","timer",[])) }
+    if h.phase == .Betting { row.push(el("port","timer",[])) }
     if h.phase == .Resolved && h.correct is .Some(ok) {
         let color = if ok { tone } else { "bg-destructive/15 text-destructive dark:bg-destructive/30 dark:text-destructive" }
         row.push(div("flex items-center gap-2 rounded-lg px-4 py-2 font-medium $color",[
@@ -111,25 +110,38 @@ priv fn header(h: Header) -> Node {
 }
 
 @derive(std.Json)
-priv struct ClockInput { remaining: Option<f64>, total: f64, low: f64, betting: bool, progress: bool, cls: str }
+priv struct ClockInput {
+    @std.Json(rename_all: "camelCase") now: f64,
+    started_at: Option<f64>,
+    submitted_at: Option<f64>,
+    total: Option<f64>,
+    low: f64,
+    betting: bool,
+    progress: bool,
+    cls: str,
+}
 
 priv fn clock_view(c: ClockInput) -> Node {
-    let low = c.remaining is .Some(n) && n > 0.0 && n <= c.low
-    let expired = c.remaining is .Some(n) && n <= 0.0
+    let .Some(total) = c.total else { return empty() }
+    if total <= 0.0 { return empty() }
+    let origin = if c.betting && c.submitted_at.is_some() { c.submitted_at } else { c.started_at }
+    let .Some(start) = origin else { return empty() }
+    let elapsed = if c.now > start { (c.now - start) / 1000.0 } else { 0.0 }
+    let remaining = total - elapsed
+    let low = remaining > 0.0 && remaining <= c.low
+    let expired = remaining <= 0.0
     let tone = if low { "animate-pulse bg-destructive/10 text-destructive" } else if expired { "bg-muted text-muted-foreground" } else { "bg-muted" }
-    let label: str = "--:--"
+    let sign = if remaining < 0.0 { "-" } else { "" }
+    let seconds = (if remaining < 0.0 { -remaining } else { remaining }).to_i64()
+    if remaining > seconds.to_f64() { seconds += 1 }
+    let mins = seconds / 60
+    let secs = seconds % 60
+    let zero = if secs < 10 { "0" } else { "" }
+    let label = "$sign$mins:$zero$secs"
     let progress = empty()
-    if c.remaining is .Some(n) {
-        let sign = if n < 0.0 { "-" } else { "" }
-        let seconds = (if n < 0.0 { -n } else { n }).to_i64()
-        let mins = seconds / 60
-        let secs = seconds % 60
-        let zero = if secs < 10 { "0" } else { "" }
-        label = "$sign$mins:$zero$secs"
-        if c.progress && c.total > 0.0 {
-            let value = if n <= 0.0 { 0.0 } else if n > c.total { 100.0 } else { n * 100.0 / c.total }
-            progress = el("Progress","h-1.5",[]).attr("value","$value")
-        }
+    if c.progress {
+        let value = if expired { 0.0 } else { remaining * 100.0 / total }
+        progress = el("Progress","h-1.5",[]).attr("value","$value")
     }
     div(c.cls,[
         div("inline-flex items-center gap-2 rounded-lg px-4 py-2 font-mono text-lg $tone",[
