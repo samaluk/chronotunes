@@ -40,6 +40,8 @@ test("three independent sessions contend for one slot, reveal, exhaust the catal
     await kai.keyboard.press("Escape");
     await expect(kai.getByRole("dialog")).toHaveCount(0);
     const bettors = await place(pages);
+    await button(bettors[0], "Don't bet").click();
+    await expect(bettors[0].getByText("You declined to bet")).toBeVisible();
     await Promise.all(bettors.map((page) => button(page, "Open slot").click()));
     await Promise.all(bettors.map((page) => expect(button(page, "Confirm Bet")).toBeEnabled()));
     await button(bettors[0], "Confirm Bet").click();

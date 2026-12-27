@@ -48,6 +48,23 @@ const me = useQuery(api.players.getMe, lobby ? { lobbyId: lobby._id } : "skip");
 
 All game state lives in Convex. Do not use client-side state libraries.
 
+## Host recovery
+
+The presence component uses a private identity per room and session, shared by
+that player's tabs. A normal guest heartbeat reads at most one host presence
+row. A host without a deadline needs no additional lookup. A legacy host is
+protected until the first heartbeat in that room. Only after the 30-second
+grace period does recovery read the roster and check each member's presence.
+There is no scheduled room scan.
+
+Blood plans the handover. Convex commits it together with the change of host.
+An unfinished placement moves to the successor on the same track with a fresh
+preview. An unpaid decision becomes a decline. A locked bet still scores.
+The optional `away` field on a displaced seat keeps it out of turn selection
+and passes future bets until that player's authenticated heartbeat. Older
+records need no migration. On the standings only the host changes until the
+successor explicitly requests a rematch.
+
 ## Session management
 
 Client session ID helper in `lib/session.ts`:

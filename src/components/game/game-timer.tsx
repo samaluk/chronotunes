@@ -1,5 +1,5 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { useView, view } from "@/components/blood/view";
 export interface GameTimerProps {
   className?: string;
@@ -12,11 +12,6 @@ export interface GameTimerProps {
 
 const TIMER_TICK_MS = 100;
 
-const subscribeToTimerTicks = (onStoreChange: () => void): (() => void) => {
-  const interval = setInterval(onStoreChange, TIMER_TICK_MS);
-  return () => clearInterval(interval);
-};
-
 export const GameTimer = ({
   startedAt,
   totalSeconds,
@@ -25,12 +20,13 @@ export const GameTimer = ({
   variant = "betting",
   className,
 }: GameTimerProps): React.ReactNode => {
-  const getTimeRemaining = (): number => {
-    const elapsed = (Date.now() - startedAt) / 1000;
-    return totalSeconds - elapsed;
-  };
-
-  const timeRemaining = useSyncExternalStore(subscribeToTimerTicks, getTimeRemaining, () => null);
+  // Keep the clock stable across React's repeated reads of a single render.
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), TIMER_TICK_MS);
+    return () => clearInterval(interval);
+  }, []);
+  const timeRemaining = totalSeconds - (now - startedAt) / 1000;
 
   const renderView = useView();
   return renderView(

@@ -144,10 +144,17 @@ PLAYWRIGHT=1 NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:37853 vp run start --hostna
 vp run test:round
 ```
 
-The Playwright build replaces the media SDK. The journey blocks external requests and
-allows only the fixture's loopback socket. It exercises three browser profiles against
-the real Convex transactions, including a reload, contested preview, reveal, catalog
-exhaustion, rematch and host departure. A second journey closes the host browser and
-waits up to 105 seconds for presence expiry and automatic transfer. The remaining player
-must be able to start a game. The ordinary navigation suite uses its own
-in-process socket fixture and does not need a deployment.
+The Playwright build replaces the media SDK. The journey blocks external requests
+and uses only the loopback fixture. Three browser profiles exercise a reload,
+declining and previewing again, a contested slot, reveal, catalog exhaustion,
+rematch and host departure.
+
+The recovery journeys close a host tab in the lobby, during placement, during
+betting and on the standings. The public transfer mutation sets up each role
+after a random deal. Allow up to 105 seconds for presence expiry and automatic
+transfer. During play the survivor resolves the round and places again before
+the former host returns as a guest. On the standings the survivor starts a
+rematch while the previous host stays offline.
+
+The ordinary navigation suite uses its own in-process socket fixture and does
+not need a deployment.

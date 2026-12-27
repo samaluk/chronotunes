@@ -33,6 +33,7 @@ const position = v.object({
   ),
   players: v.array(
     v.object({
+      away: players.validator.fields.away,
       coins: v.number(),
       playerId: v.id("players"),
       timeline: players.validator.fields.timeline,

@@ -118,7 +118,7 @@ priv fn start_game(mut at: Position, turn_order: Vec<str>, tracks: Vec<Track>, s
         at.players[i].timeline = [
             Card { track_id: tracks[i].track_id.clone(), year, earned_at_round_number: 0, earned_by: .Placement },
         ]
-        if year < oldest {
+        if at.players[i].away != .Some(true) && year < oldest {
             oldest = year
             starter = i
         }
@@ -159,7 +159,7 @@ priv fn next_round(mut at: Position, track: Option<Track>) fails { Rejection } {
 priv fn next_seated_player(at: Position, order: Vec<str>, turn: u64) -> str fails { Rejection } {
     for step in 1..=order.len() {
         let id = order[(turn + step) % order.len()]
-        if at.player_index(id).is_some() { return id.clone() }
+        if at.player_index(id) is .Some(i) && at.players[i].away != .Some(true) { return id.clone() }
     }
     fail .TurnPlayerMissing
 }

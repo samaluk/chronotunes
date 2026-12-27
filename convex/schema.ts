@@ -81,6 +81,7 @@ export default defineSchema({
 
   // Players table
   players: defineTable({
+    away: v.optional(v.boolean()),
     coins: v.number(),
     createdAt: v.number(),
     displayName: v.string(),

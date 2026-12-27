@@ -207,6 +207,11 @@ priv struct Presence {
     seed: u64,
     transfer: bool,
     candidates: Vec<Participant>,
+    status: str,
+    former: Option<str>,
+    turn: Option<str>,
+    phase: Option<Phase>,
+    wager: Option<BetFlags>,
 }
 
 @derive(std.Json)
@@ -216,12 +221,36 @@ priv struct Participant { id: str, entries: Vec<Heartbeat> }
 priv struct Transition { before: GameStatus, after: GameStatus }
 
 @derive(std.Json)
-priv struct Recovery { deadline: Option<i64>, successor: Option<str>, transition: Option<Transition> }
+priv struct Recovery {
+    deadline: Option<i64>,
+    successor: Option<str>,
+    transition: Option<Transition>,
+    away: bool,
+    reassign: bool,
+    pass: Option<Bet>,
+}
 
 priv fn resume() -> Transition { Transition { before: .Paused, after: .Active } }
 
+/// Keep the mystery track and any committed decisions. Only an unfinished
+/// placement needs a new timeline. A paid bet still competes for the card.
+priv fn hand_over(p: Presence, mut plan: Recovery) {
+    plan.away = true
+    if p.status != "in_game" { return }
+    let .Some(id) = p.former else { return }
+    if p.turn == .Some(id.clone()) {
+        plan.reassign = p.phase == .Some(.Placing)
+    } else if p.phase == .Some(.Betting) {
+        if p.wager is .Some(w) && (w.locked_in || w.declined_to_bet == .Some(true)) { return }
+        plan.pass = .Some(no_bet(id))
+    }
+}
+
 priv fn recover(p: Presence) -> Recovery {
-    let plan = Recovery { deadline: p.deadline, successor: .None, transition: .None }
+    let plan = Recovery {
+        deadline: p.deadline, successor: .None, transition: .None,
+        away: false, reassign: false, pass: .None,
+    }
     // A pre-upgrade host has no row. Only an observed host can disconnect in this room.
     let observed = p.candidates.any({ c => c.id == p.host && c.entries.any({ e => e.room_id == p.room }) })
     if !observed { return plan }
@@ -240,6 +269,7 @@ priv fn recover(p: Presence) -> Recovery {
             plan.successor = .Some(online[pick(mut seed, online.len())].clone())
             plan.deadline = .None
             plan.transition = .Some(resume())
+            hand_over(p, mut plan)
         }
     } else if !p.transfer {
         plan.deadline = .Some(p.now + 30000)

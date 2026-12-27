@@ -71,7 +71,7 @@ priv fn rights(b: Betting) -> Rights {
         if !r.lock && !r.declined { r.preview = .Some(w.proposed_index) }
     }
     r.decline = !r.mine && !r.lock && !r.declined
-    r.bet = r.decline && me.coins >= BET_COST
+    r.bet = !r.mine && !r.lock && me.coins >= BET_COST
     r.resolve = me.host && b.turn.is_some() && !b.players.any({ p =>
         b.turn != .Some(p.id.clone()) && !b.bets.any({ w => w.player_id == p.id && (w.locked_in || w.declined_to_bet) })
     })

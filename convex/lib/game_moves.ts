@@ -91,7 +91,8 @@ function readPosition(table: Table): Position {
       turnPlayerId: game.turnPlayerId ?? null,
       winnerPlayerId: game.winnerPlayerId ?? null,
     },
-    players: players.map(({ _id, coins, timeline }) => ({
+    players: players.map(({ _id, away, coins, timeline }) => ({
+      away,
       coins: storedCoins(coins),
       playerId: _id,
       timeline: timeline.map(withWholeYear),
