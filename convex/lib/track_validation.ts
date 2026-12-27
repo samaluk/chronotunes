@@ -1,7 +1,6 @@
 import { ConvexError, v } from "convex/values";
 
-export const MIN_YEAR = 1900;
-export const MAX_YEAR = 2030;
+import { decide } from "./wasm";
 
 /** Apply the same whole year to legacy catalog entries in game queries and scoring. */
 export const withWholeYear = <T extends { year: number }>(entry: T): T =>
@@ -26,32 +25,25 @@ export interface TrackValidationInput {
   youtubeVideoId?: string;
 }
 
-/**
- * Single source of truth for track-import validation, shared by the CSV
- * pipeline (import_tracks.ts) and the structured mutation (tracks.ts).
- */
+function check(task: unknown) {
+  const error = decide(task);
+  if (typeof error !== "string") throw new Error("Invalid catalog validation");
+  if (error) throw new ConvexError(error);
+}
+export function validateBatch(count: number, replace = false): void {
+  check({ batch: { count, replace } });
+}
 export function validateTrackItem(item: TrackValidationInput): void {
-  if (!item.title || item.title.trim().length === 0) {
-    throw new ConvexError("Track title is required");
-  }
-
-  if (!item.artist || item.artist.trim().length === 0) {
-    throw new ConvexError("Track artist is required");
-  }
-
-  if (!Number.isInteger(item.year) || item.year < MIN_YEAR || item.year > MAX_YEAR) {
-    throw new ConvexError(`Track year must be between ${MIN_YEAR} and ${MAX_YEAR}`);
-  }
-
-  if (item.youtubeVideoId !== undefined && item.youtubeVideoId.trim().length === 0) {
-    throw new ConvexError("YouTube video ID must be a non-empty string if provided");
-  }
-
-  if (item.mbid !== undefined && item.mbid.trim().length === 0) {
-    throw new ConvexError("MusicBrainz ID must be a non-empty string if provided");
-  }
-
-  if (item.durationMs !== undefined && item.durationMs < 0) {
-    throw new ConvexError("Duration must be a non-negative number if provided");
-  }
+  check({
+    validate: {
+      item: {
+        artist: item.artist.trim(),
+        title: item.title.trim(),
+        year: item.year,
+        video: item.youtubeVideoId?.trim(),
+        mbid: item.mbid?.trim(),
+        duration: item.durationMs,
+      },
+    },
+  });
 }

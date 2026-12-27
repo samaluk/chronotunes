@@ -1,3 +1,4 @@
+import { project } from "./lib/projection";
 import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
@@ -125,7 +126,7 @@ export const getResults = query({
   handler: async (ctx, args) => {
     const game = await getFinishedGame(ctx, args.lobbyId);
 
-    if (game?.status !== "finished") {
+    if (!game || !project({ status: game.status }).finished) {
       return null;
     }
 

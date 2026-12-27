@@ -1,4 +1,6 @@
-import { MAX_YEAR, MIN_YEAR } from "./track_validation";
+import { validate } from "convex-helpers/validators";
+import { v } from "convex/values";
+import { decide } from "./wasm";
 
 export interface RawSpotifyArtist {
   id?: string | null;
@@ -155,7 +157,7 @@ export function parseReleaseYear(releaseDate?: string | null): number | null {
     return null;
   }
 
-  if (year < MIN_YEAR || year > MAX_YEAR) {
+  if (decide({ year: { value: year } }) !== true) {
     return null;
   }
 
@@ -169,288 +171,94 @@ export function canonicalTrackKey(title: string, artist: string): string {
   return `${title.trim().toLowerCase()}::${artist.trim().toLowerCase()}`;
 }
 
-function checkItemTrackType(
-  item: RawSpotifyPlaylistItem | null | undefined,
-  index: number,
-): CatalogDerivationIssue | null {
-  if (!item || !item.track) {
-    return {
-      details: "Item does not contain track data (null or empty entry)",
-      index,
-      reason: "missing_track_data",
-    };
-  }
-  const trackType = item.track.type;
-  if (trackType && trackType !== "track") {
-    return {
-      details: `Non-track item of type "${trackType}"`,
-      index,
-      reason: "missing_track_data",
-      title: item.track.name ?? undefined,
-    };
-  }
-  return null;
-}
+const assessment = v.object({
+  category: v.union(
+    v.literal("valid"),
+    v.literal("malformed"),
+    v.literal("duplicates"),
+    v.literal("unavailable"),
+  ),
+  details: v.string(),
+  reason: v.union(
+    v.literal(""),
+    v.literal("missing_track_data"),
+    v.literal("local_track"),
+    v.literal("unavailable_track"),
+    v.literal("missing_title"),
+    v.literal("missing_artist"),
+    v.literal("missing_release_year"),
+    v.literal("invalid_year_range"),
+    v.literal("duplicate_id"),
+    v.literal("duplicate_title_artist"),
+  ),
+  year: v.union(v.number(), v.null()),
+  duration: v.union(v.number(), v.null()),
+});
 
-function checkItemAvailability(
-  item: RawSpotifyPlaylistItem,
-  track: RawSpotifyTrack,
-  index: number,
-): CatalogDerivationIssue | null {
-  const isLocal = item.is_local || track.is_local;
-  const isUnplayable = track.is_playable === false;
-
-  if (!isLocal && !isUnplayable) {
-    return null;
-  }
-
-  const artist = track.artists?.flatMap((a) => (a.name ? [a.name] : [])).join(", ");
+function sourceTrack(item: RawSpotifyPlaylistItem | null | undefined) {
+  const track = item?.track;
+  const date = track?.album?.release_date;
+  const prefix = date?.trim().split("-")[0] ?? "";
+  const artist = (track?.artists ?? [])
+    .map((a) => a.name?.trim())
+    .filter(Boolean)
+    .join(", ");
+  const title = track?.name?.trim() ?? "";
   return {
-    artist: artist || undefined,
-    details: isLocal
-      ? "Local audio file not available on public Spotify catalog"
-      : "Track marked as unplayable or regionally restricted",
-    index,
-    reason: isLocal ? "local_track" : "unavailable_track",
-    spotifyTrackId: track.id ?? undefined,
-    title: track.name ?? undefined,
+    missing: !track,
+    kind: track?.type,
+    local: Boolean(item?.is_local || track?.is_local),
+    playable: track?.is_playable,
+    title,
+    artist,
+    id: track?.id?.trim() ?? "",
+    canonical: canonicalTrackKey(title, artist),
+    date,
+    year: Number.parseInt(prefix, 10),
+    digits: prefix.length,
+    duration: track?.duration_ms,
   };
 }
 
-interface ParsedTrackData {
-  artist: string;
-  spotifyTrackId: string;
-  title: string;
-  year: number;
-}
-
-function extractTrackArtist(
-  track: RawSpotifyTrack,
-  title: string,
-  index: number,
-): { artist?: string; issue?: CatalogDerivationIssue } {
-  const artistNames = (track.artists ?? []).flatMap((a) => {
-    const trimmed = a.name?.trim();
-    return trimmed ? [trimmed] : [];
-  });
-
-  if (artistNames.length === 0) {
-    return {
-      issue: {
-        details: "Track artist information is missing or empty",
-        index,
-        reason: "missing_artist",
-        spotifyTrackId: track.id ?? undefined,
-        title,
-      },
-    };
-  }
-
-  return { artist: artistNames.join(", ") };
-}
-
-function extractTrackYear(
-  releaseDate: string | null | undefined,
-  title: string,
-  artist: string,
-  index: number,
-): { issue?: CatalogDerivationIssue; year?: number } {
-  const year = parseReleaseYear(releaseDate);
-  if (year !== null) {
-    return { year };
-  }
-
-  const rawYear = releaseDate ? Number.parseInt(releaseDate.split("-")[0] ?? "", 10) : Number.NaN;
-  const isOutOfRange = !Number.isNaN(rawYear) && (rawYear < MIN_YEAR || rawYear > MAX_YEAR);
-  return {
-    issue: {
-      artist,
-      details: isOutOfRange
-        ? `Release year ${rawYear} is outside supported range [${MIN_YEAR}, ${MAX_YEAR}]`
-        : `Release date "${releaseDate ?? "missing"}" could not be parsed into a valid year`,
-      index,
-      reason: isOutOfRange ? "invalid_year_range" : "missing_release_year",
-      title,
-    },
-  };
-}
-
-function checkTrackMetadata(
-  track: RawSpotifyTrack,
-  index: number,
-): { issue?: CatalogDerivationIssue; trackData?: ParsedTrackData } {
-  const title = track.name?.trim();
-  if (!title) {
-    return {
-      issue: {
-        details: "Track title is missing or empty",
-        index,
-        reason: "missing_title",
-        spotifyTrackId: track.id ?? undefined,
-      },
-    };
-  }
-
-  const artistResult = extractTrackArtist(track, title, index);
-  if (artistResult.issue || !artistResult.artist) {
-    return { issue: artistResult.issue };
-  }
-  const artist = artistResult.artist;
-
-  const yearResult = extractTrackYear(track.album?.release_date, title, artist, index);
-  if (yearResult.issue || yearResult.year === undefined) {
-    return {
-      issue: yearResult.issue
-        ? { ...yearResult.issue, spotifyTrackId: track.id ?? undefined }
-        : undefined,
-    };
-  }
-
-  const spotifyTrackId = track.id?.trim();
-  if (!spotifyTrackId) {
-    return {
-      issue: {
-        artist,
-        details: "Track is missing Spotify ID",
-        index,
-        reason: "missing_track_data",
-        title,
-      },
-    };
-  }
-
-  return { trackData: { artist, spotifyTrackId, title, year: yearResult.year } };
-}
-
-function checkTrackDuplicate(
-  trackData: ParsedTrackData,
-  seenSpotifyIds: Set<string>,
-  seenTrackKeys: Set<string>,
-  index: number,
-): CatalogDerivationIssue | null {
-  const { artist, spotifyTrackId, title } = trackData;
-  if (seenSpotifyIds.has(spotifyTrackId)) {
-    return {
-      artist,
-      details: `Duplicate Spotify track ID: ${spotifyTrackId}`,
-      index,
-      reason: "duplicate_id",
-      spotifyTrackId,
-      title,
-    };
-  }
-
-  const trackKey = canonicalTrackKey(title, artist);
-  if (seenTrackKeys.has(trackKey)) {
-    return {
-      artist,
-      details: `Duplicate title and artist: "${title}" by ${artist}`,
-      index,
-      reason: "duplicate_title_artist",
-      spotifyTrackId,
-      title,
-    };
-  }
-
-  return null;
-}
-
-interface ItemProcessOutcome {
-  duplicate?: CatalogDerivationIssue;
-  malformed?: CatalogDerivationIssue;
-  unavailable?: CatalogDerivationIssue;
-  validTrack?: DerivedSpotifyTrack;
-}
-
-function processPlaylistItem(
-  item: RawSpotifyPlaylistItem | null | undefined,
-  index: number,
-  seenSpotifyIds: Set<string>,
-  seenTrackKeys: Set<string>,
-): ItemProcessOutcome {
-  const typeIssue = checkItemTrackType(item, index);
-  if (typeIssue) {
-    return { unavailable: typeIssue };
-  }
-
-  if (!item || !item.track) {
-    return {};
-  }
-
-  const track = item.track;
-  const availIssue = checkItemAvailability(item, track, index);
-  if (availIssue) {
-    return { unavailable: availIssue };
-  }
-
-  const { issue: metaIssue, trackData } = checkTrackMetadata(track, index);
-  if (metaIssue || !trackData) {
-    return { malformed: metaIssue };
-  }
-
-  const dupIssue = checkTrackDuplicate(trackData, seenSpotifyIds, seenTrackKeys, index);
-  if (dupIssue) {
-    return { duplicate: dupIssue };
-  }
-
-  seenSpotifyIds.add(trackData.spotifyTrackId);
-  seenTrackKeys.add(canonicalTrackKey(trackData.title, trackData.artist));
-
-  const durationMs =
-    typeof track.duration_ms === "number" && track.duration_ms > 0 ? track.duration_ms : undefined;
-
-  return {
-    validTrack: {
-      artist: trackData.artist,
-      durationMs,
-      spotifyTrackId: trackData.spotifyTrackId,
-      spotifyUrl: `https://open.spotify.com/track/${trackData.spotifyTrackId}`,
-      title: trackData.title,
-      year: trackData.year,
-    },
-  };
-}
-
-/**
- * Derives factual ChronoTunes track metadata from raw Spotify playlist items.
- * Categorizes duplicates, unavailable items, and malformed items into clear diagnostic reports
- * to prevent catalog corruption.
- */
 export function deriveCatalogTracks(
   items: Array<RawSpotifyPlaylistItem | null | undefined>,
 ): CatalogDerivationResult {
-  const validTracks: DerivedSpotifyTrack[] = [];
-  const duplicates: CatalogDerivationIssue[] = [];
-  const malformed: CatalogDerivationIssue[] = [];
-  const unavailable: CatalogDerivationIssue[] = [];
-  const allIssues: CatalogDerivationIssue[] = [];
-
-  const seenSpotifyIds = new Set<string>();
-  const seenTrackKeys = new Set<string>();
-
-  for (let index = 0; index < items.length; index++) {
-    const outcome = processPlaylistItem(items[index], index, seenSpotifyIds, seenTrackKeys);
-
-    if (outcome.unavailable) {
-      allIssues.push(outcome.unavailable);
-      unavailable.push(outcome.unavailable);
-    } else if (outcome.malformed) {
-      allIssues.push(outcome.malformed);
-      malformed.push(outcome.malformed);
-    } else if (outcome.duplicate) {
-      allIssues.push(outcome.duplicate);
-      duplicates.push(outcome.duplicate);
-    } else if (outcome.validTrack) {
-      validTracks.push(outcome.validTrack);
+  const rows = items.map(sourceTrack);
+  const outcomes = decide({ derive: { items: rows } });
+  if (!validate(v.array(assessment), outcomes) || outcomes.length !== rows.length)
+    throw new Error("Invalid catalog assessment");
+  const result: CatalogDerivationResult = {
+    allIssues: [],
+    duplicates: [],
+    malformed: [],
+    totalExamined: rows.length,
+    unavailable: [],
+    validTracks: [],
+  };
+  for (const [index, outcome] of outcomes.entries()) {
+    const { id: spotifyTrackId, title, artist } = rows[index];
+    const { category, reason, details, year, duration } = outcome;
+    if (category === "valid" && year !== null) {
+      result.validTracks.push({
+        artist,
+        durationMs: duration ?? undefined,
+        spotifyTrackId,
+        spotifyUrl: `https://open.spotify.com/track/${spotifyTrackId}`,
+        title,
+        year,
+      });
+    } else if (reason && category !== "valid") {
+      const issue = {
+        index,
+        reason,
+        details,
+        artist: artist || undefined,
+        title: title || undefined,
+        spotifyTrackId: spotifyTrackId || undefined,
+      };
+      result.allIssues.push(issue);
+      result[category].push(issue);
     }
   }
-
-  return {
-    allIssues,
-    duplicates,
-    malformed,
-    totalExamined: items.length,
-    unavailable,
-    validTracks,
-  };
+  return result;
 }

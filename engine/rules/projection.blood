@@ -1,0 +1,34 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Projection {
+    phase: Option<Phase>,
+    status: Option<str>,
+    turn: Option<str>,
+    viewer: Option<str>,
+    seats: Option<Vec<str>>,
+    host: Option<bool>,
+    live: Option<bool>,
+}
+
+@derive(std.Json)
+priv struct Visibility {
+    phase: Phase,
+    finished: bool,
+    reveal: bool,
+    details: bool,
+    previews: bool,
+    mine: bool,
+    turn: Option<u64>,
+}
+
+priv fn projection(p: Projection) -> Visibility {
+    let phase = p.phase ?? .Placing
+    let seats = p.seats.clone().unwrap_or([])
+    Visibility {
+        phase, finished: p.status == .Some("finished"), reveal: phase == .Resolved,
+        details: p.host == .Some(true), previews: phase == .Betting || p.live == .Some(true),
+        mine: p.viewer.is_some() && p.turn == p.viewer,
+        turn: if p.turn is .Some(id) { seats.find_index({ seat => seat == id }) } else { .None },
+    }
+}

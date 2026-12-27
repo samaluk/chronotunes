@@ -1,6 +1,12 @@
-import { ConvexError, v } from "convex/values";
+import { project } from "./lib/projection";
+import { v } from "convex/values";
 
-import { baseTrackImportFields, validateTrackItem, withWholeYear } from "./lib/track_validation";
+import {
+  baseTrackImportFields,
+  validateBatch,
+  validateTrackItem,
+  withWholeYear,
+} from "./lib/track_validation";
 
 import { mutation, query } from "./_generated/server";
 
@@ -64,7 +70,7 @@ export const getForRound = query({
       return null;
     }
 
-    const isHost = lobby.hostSessionId === sessionId;
+    const isHost = project({ host: lobby.hostSessionId === sessionId }).details;
 
     if (!isHost) {
       return null;
@@ -117,7 +123,7 @@ export const getPublic = query({
       return null;
     }
 
-    if (round.phase !== "resolved") {
+    if (!project({ phase: round.phase }).reveal) {
       return null;
     }
 
@@ -144,13 +150,7 @@ export const importTracks = mutation({
   handler: async (ctx, args) => {
     const { tracks } = args;
 
-    if (tracks.length === 0) {
-      throw new ConvexError("At least one track must be provided");
-    }
-
-    if (tracks.length > 1000) {
-      throw new ConvexError("Cannot import more than 1000 tracks at once");
-    }
+    validateBatch(tracks.length);
 
     const importedIds: string[] = [];
     const now = Date.now();

@@ -1,0 +1,125 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct ImportItem {
+    title: str,
+    artist: str,
+    year: Option<f64>,
+    video: Option<str>,
+    mbid: Option<str>,
+    duration: Option<f64>,
+}
+
+priv fn batch_error(count: u64, replace: bool) -> str {
+    if replace {
+        if count == 0 { return "At least one track must be provided for catalog replacement" }
+        if count > 2000 { return "Cannot import more than 2000 tracks in a single batch" }
+    } else {
+        if count == 0 { return "At least one track must be provided" }
+        if count > 1000 { return "Cannot import more than 1000 tracks at once" }
+    }
+    ""
+}
+
+priv fn valid_year(year: f64) -> bool {
+    year >= 1900.0 && year <= 2030.0 && year.to_i64().to_f64() == year
+}
+
+priv fn import_error(t: ImportItem) -> str {
+    if t.title.is_empty() { return "Track title is required" }
+    if t.artist.is_empty() { return "Track artist is required" }
+    if !valid_year(t.year ?? 0.0) { return "Track year must be between 1900 and 2030" }
+    if t.video == .Some("") { return "YouTube video ID must be a non-empty string if provided" }
+    if t.mbid == .Some("") { return "MusicBrainz ID must be a non-empty string if provided" }
+    if t.duration is .Some(ms) && ms < 0.0 { return "Duration must be a non-negative number if provided" }
+    ""
+}
+
+@derive(std.Json)
+priv struct SourceTrack {
+    missing: bool,
+    kind: Option<str>,
+    local: bool,
+    playable: Option<bool>,
+    title: str,
+    artist: str,
+    id: str,
+    canonical: str,
+    date: Option<str>,
+    year: Option<f64>,
+    digits: u64,
+    duration: Option<f64>,
+}
+
+@derive(std.Json)
+priv struct Assessment {
+    category: str,
+    reason: str,
+    details: str,
+    year: Option<i64>,
+    duration: Option<f64>,
+}
+
+priv fn issue(category: str, reason: str, details: str) -> Assessment {
+    Assessment { category: category.clone(), reason: reason.clone(), details: details.clone(), year: .None, duration: .None }
+}
+
+priv fn assess(t: SourceTrack, mut ids: Map<str,bool>, mut names: Map<str,bool>) -> Assessment {
+    if t.missing { return issue("unavailable","missing_track_data","Item does not contain track data (null or empty entry)") }
+    if t.kind is .Some(kind) && kind != "track" && !kind.is_empty() {
+        return issue("unavailable","missing_track_data","Non-track item of type \"$kind\"")
+    }
+    if t.local { return issue("unavailable","local_track","Local audio file not available on public Spotify catalog") }
+    if t.playable == .Some(false) { return issue("unavailable","unavailable_track","Track marked as unplayable or regionally restricted") }
+    if t.title.is_empty() { return issue("malformed","missing_title","Track title is missing or empty") }
+    if t.artist.is_empty() { return issue("malformed","missing_artist","Track artist information is missing or empty") }
+    if t.year is .Some(year) && !valid_year(year) {
+        return issue("malformed","invalid_year_range","Release year $year is outside supported range [1900, 2030]")
+    }
+    if t.year.is_none() || t.digits != 4 {
+        let date = t.date.clone().unwrap_or("missing")
+        return issue("malformed","missing_release_year","Release date \"$date\" could not be parsed into a valid year")
+    }
+    let id = t.id
+    if id.is_empty() { return issue("malformed","missing_track_data","Track is missing Spotify ID") }
+    if ids.get(id) ?? false { return issue("duplicates","duplicate_id","Duplicate Spotify track ID: $id") }
+    if names.get(t.canonical) ?? false {
+        let title = t.title
+        let artist = t.artist
+        return issue("duplicates","duplicate_title_artist","Duplicate title and artist: \"$title\" by $artist")
+    }
+    ids.insert(id.clone(),true)
+    names.insert(t.canonical.clone(),true)
+    let duration: Option<f64> = if t.duration is .Some(ms) && ms > 0.0 { .Some(ms) } else { .None }
+    Assessment { category: "valid", reason: "", details: "", year: .Some((t.year ?? 0.0).to_i64()), duration }
+}
+
+priv fn derive(items: Vec<SourceTrack>) -> Vec<Assessment> {
+    let ids = Map.new<str,bool>()
+    let names = Map.new<str,bool>()
+    let outcomes: Vec<Assessment> = []
+    for t in items { outcomes.push(assess(t,mut ids,mut names)) }
+    outcomes
+}
+
+priv fn reference(id: Option<str>, failed: bool) -> str {
+    if failed { return "resolver_error" }
+    if id.is_none() || id == .Some("") { return "no_video_found" }
+    "resolved"
+}
+
+priv fn duration(parts: Vec<Option<f64>>) -> Option<f64> {
+    if parts.is_empty() || parts.len() > 3 { return .None }
+    let value: f64 = 0.0
+    for part in parts {
+        let .Some(n) = part else { return .None }
+        value = value * 60.0 + n
+    }
+    if parts.len() > 1 { return .Some(value * 1000.0) }
+    if value < 0.0 { return .None }
+    .Some(value)
+}
+
+priv fn replace_requested(dry: bool, replace: bool, resolved: u64) -> bool {
+    !dry && replace && resolved > 0
+}

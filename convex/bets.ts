@@ -1,3 +1,4 @@
+import { project } from "./lib/projection";
 import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
@@ -57,7 +58,7 @@ export const listForRound = query({
 
     let betsToReturn = bets;
 
-    if (round.phase !== "betting" && !lobby.settings.showLiveBets) {
+    if (!project({ phase: round.phase, live: lobby.settings.showLiveBets }).previews) {
       betsToReturn = bets.filter((bet) => bet.lockedIn || bet.declinedToBet);
     }
 

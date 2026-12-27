@@ -1,6 +1,7 @@
+import { decide } from "./lib/wasm";
 import { ConvexError, v } from "convex/values";
 
-import { validateTrackItem } from "./lib/track_validation";
+import { validateBatch, validateTrackItem } from "./lib/track_validation";
 
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
@@ -90,37 +91,21 @@ export function parseCsvLine(line: string): CsvTrackImportItem | null {
 }
 
 export function parseDurationToMs(durationRaw: string | undefined): number | undefined {
-  if (!durationRaw) {
-    return;
-  }
-
-  if (!durationRaw.includes(":")) {
-    const milliseconds = Number.parseInt(durationRaw, 10);
-    if (!Number.isNaN(milliseconds) && milliseconds >= 0) {
-      return milliseconds;
-    }
-    return;
-  }
-
-  const parts = durationRaw.split(":").map(Number);
-  if (parts.length === 2 && !parts.includes(Number.NaN)) {
-    return (parts[0] * 60 + parts[1]) * 1000;
-  }
-  if (parts.length === 3 && !parts.includes(Number.NaN)) {
-    return (parts[0] * 60 * 60 + parts[1] * 60 + parts[2]) * 1000;
-  }
-  return;
+  const parts = durationRaw?.includes(":")
+    ? durationRaw.split(":").map(Number)
+    : [Number.parseInt(durationRaw ?? "", 10)];
+  const result = decide({ duration: { parts } });
+  if (result === null) return;
+  if (typeof result !== "number") throw new Error("Invalid duration response");
+  return result;
 }
-
-export function parseYear(dateStrRaw: string | undefined): number {
-  if (!dateStrRaw || dateStrRaw === "0000-00-00") {
-    return 2000;
-  }
-  const dateStr = normalizeText(dateStrRaw) ?? dateStrRaw;
-  const year = Number.parseInt(dateStr.split("-")[0], 10);
-  return Number.isNaN(year) ? 2000 : year;
+export function parseYear(value: string | undefined): number {
+  const raw = normalizeText(value);
+  const year = Number.parseInt(raw?.split("-")[0] ?? "", 10);
+  const result = decide({ csvYear: { year, placeholder: raw === "0000-00-00" } });
+  if (typeof result !== "number") throw new Error("Invalid year response");
+  return result;
 }
-
 export const importTracksFromCsv = internalMutation({
   args: {
     clearExisting: v.optional(v.boolean()),
@@ -139,13 +124,7 @@ export const importTracksFromCsv = internalMutation({
   handler: async (ctx, args) => {
     const { tracks, clearExisting } = args;
 
-    if (tracks.length === 0) {
-      throw new ConvexError("At least one track must be provided");
-    }
-
-    if (tracks.length > 1000) {
-      throw new ConvexError("Cannot import more than 1000 tracks at once");
-    }
+    validateBatch(tracks.length);
 
     let deletedCount = 0;
     if (clearExisting) {

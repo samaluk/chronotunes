@@ -39,6 +39,15 @@ pub fn root() -> u64 { 0 }
 @derive(std.Json)
 priv enum Task {
     @std.Json(rename_all: "camelCase") Draw { draw: Draw },
+    Project { input: Projection },
+    Replace { dry: bool, replace: bool, resolved: u64 },
+    CsvYear { year: Option<i64>, placeholder: bool },
+    Duration { parts: Vec<Option<f64>> },
+    Reference { id: Option<str>, failed: bool },
+    Year { value: f64 },
+    Derive { items: Vec<SourceTrack> },
+    Batch { count: u64, replace: bool },
+    Validate { item: ImportItem },
     Arrow { count: i64, forbidden: Option<i64>, at: i64, down: bool },
     Betting { input: Betting },
     Placing { input: Placing },
@@ -51,6 +60,15 @@ priv enum Task {
 priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
     let task = std.json.decode_bytes<Task>(request)?
     match task {
+        .Project { input } => std.json.encode<Visibility>(projection(input)),
+        .Replace { dry, replace, resolved } => std.json.encode<bool>(replace_requested(dry,replace,resolved)),
+        .CsvYear { year, placeholder } => std.json.encode<i64>(if placeholder { 2000 } else { year ?? 2000 }),
+        .Duration { parts } => std.json.encode<Option<f64>>(duration(parts)),
+        .Reference { id, failed } => std.json.encode<str>(reference(id,failed)),
+        .Year { value } => std.json.encode<bool>(valid_year(value)),
+        .Derive { items } => std.json.encode<Vec<Assessment>>(derive(items)),
+        .Batch { count, replace } => std.json.encode<str>(batch_error(count,replace)),
+        .Validate { item } => std.json.encode<str>(import_error(item)),
         .Arrow { count, forbidden, at, down } => std.json.encode<str>(arrow(count,forbidden,at,down)),
         .Betting { input } => std.json.encode<Interaction>(betting(move input)),
         .Placing { input } => std.json.encode<Interaction>(placing(move input)),

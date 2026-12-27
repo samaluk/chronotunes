@@ -1,3 +1,4 @@
+import { project } from "./lib/projection";
 import { v } from "convex/values";
 
 import { query } from "./_generated/server";
@@ -32,7 +33,7 @@ export const getCurrent = query({
       return null;
     }
 
-    const canSeeTrack = round.phase === "resolved";
+    const canSeeTrack = project({ phase: round.phase }).reveal;
 
     const track = await ctx.db.get(round.trackId);
 

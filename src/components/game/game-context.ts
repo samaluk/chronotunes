@@ -1,5 +1,6 @@
 "use client";
 
+import { project } from "@/convex/lib/projection";
 import { createContext, useContext } from "react";
 
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -100,14 +101,19 @@ export function deriveRoundState(args: {
 }): DerivedRoundState {
   const { currentRound, game, me, players } = args;
 
-  const turnPlayer = currentRound
-    ? (players.find((player) => player._id === currentRound.turnPlayerId) ?? null)
-    : null;
-
-  const isMyTurn = Boolean(currentRound && me) && currentRound?.turnPlayerId === me?._id;
-
-  const phase: RoundPhase = currentRound?.phase ?? "placing";
-
+  const {
+    turn,
+    phase,
+    mine: isMyTurn,
+    finished,
+  } = project({
+    turn: currentRound?.turnPlayerId,
+    viewer: me?._id,
+    seats: players.map((p) => p._id),
+    status: game?.status,
+    phase: currentRound?.phase,
+  });
+  const turnPlayer = turn === null ? null : (players[turn] ?? null);
   const track: TrackInfo | null = currentRound?.track
     ? {
         _id: currentRound.track.trackId,
@@ -119,7 +125,7 @@ export function deriveRoundState(args: {
     : null;
 
   return {
-    isGameFinished: game?.status === "finished",
+    isGameFinished: finished,
     isMyTurn,
     phase,
     track,

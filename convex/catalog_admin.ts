@@ -1,4 +1,5 @@
-import { ConvexError, v } from "convex/values";
+import { decide } from "./lib/wasm";
+import { v } from "convex/values";
 
 import {
   createMockPlaybackResolver,
@@ -13,7 +14,7 @@ import {
   deriveCatalogTracks,
 } from "./lib/spotify";
 import { fetchSpotifyPlaylist, type SpotifyPlaylistFetchResult } from "./lib/spotify_fetcher";
-import { baseTrackImportFields, validateTrackItem } from "./lib/track_validation";
+import { baseTrackImportFields, validateBatch, validateTrackItem } from "./lib/track_validation";
 
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation } from "./_generated/server";
@@ -73,13 +74,7 @@ export const replaceCatalog = internalMutation({
   handler: async (ctx, args) => {
     const { tracks, source = "spotify-playlist" } = args;
 
-    if (tracks.length === 0) {
-      throw new ConvexError("At least one track must be provided for catalog replacement");
-    }
-
-    if (tracks.length > 2000) {
-      throw new ConvexError("Cannot import more than 2000 tracks in a single batch");
-    }
+    validateBatch(tracks.length, true);
 
     // Step 1: Strictly validate ALL tracks before touching the database.
     for (const track of tracks) {
@@ -206,7 +201,15 @@ export const importSpotifyPlaylist = internalAction({
     );
 
     let replaceResult = null;
-    if (!dryRun && replaceExisting && playbackResolution.resolvedTracks.length > 0) {
+    if (
+      decide({
+        replace: {
+          dry: dryRun,
+          replace: replaceExisting,
+          resolved: playbackResolution.resolvedTracks.length,
+        },
+      }) === true
+    ) {
       replaceResult = await ctx.runMutation(internal.catalog_admin.replaceCatalog, {
         source: `spotify:${fetchResult.playlistId}`,
         tracks: playbackResolution.resolvedTracks.map((t) => ({

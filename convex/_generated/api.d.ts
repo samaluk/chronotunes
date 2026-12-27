@@ -20,6 +20,7 @@ import type * as lib_game_context from "../lib/game_context.js";
 import type * as lib_game_moves from "../lib/game_moves.js";
 import type * as lib_lobby_settings from "../lib/lobby_settings.js";
 import type * as lib_playback_resolver from "../lib/playback_resolver.js";
+import type * as lib_projection from "../lib/projection.js";
 import type * as lib_rules_engine from "../lib/rules_engine.js";
 import type * as lib_sessions from "../lib/sessions.js";
 import type * as lib_spotify from "../lib/spotify.js";
@@ -62,6 +63,7 @@ declare const fullApi: ApiFromModules<{
   "lib/game_moves": typeof lib_game_moves;
   "lib/lobby_settings": typeof lib_lobby_settings;
   "lib/playback_resolver": typeof lib_playback_resolver;
+  "lib/projection": typeof lib_projection;
   "lib/rules_engine": typeof lib_rules_engine;
   "lib/sessions": typeof lib_sessions;
   "lib/spotify": typeof lib_spotify;
