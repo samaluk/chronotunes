@@ -4,7 +4,7 @@ import { expect, test } from "vite-plus/test";
 import type { Id } from "../_generated/dataModel";
 import recordedGames from "../test/fixtures/recorded_games.json";
 import { askEngine } from "../../engine/bridge/wasm";
-import { execute } from "./rules_engine";
+import { drawTrack, execute } from "./rules_engine";
 import type { Command, Position, Track } from "./rules_engine";
 
 // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion
@@ -136,4 +136,36 @@ test("deals a reproducible first round from a roster, catalog and seed", () => {
   expect(first.players.map((p) => p.coins)).toStrictEqual([4, 4, 4]);
   expect(first.game).toMatchObject({ turnOrder: ["p1", "p2", "p0"], turnPlayerId: "p0" });
   expect(first.round).toMatchObject({ phase: "placing", roundNumber: 1, track: { year: 1988 } });
+});
+
+test("a seeded deal and recorded commands replay through catalog exhaustion", () => {
+  const catalog = [1950, 1976, 1988, 2001].map((year, index) => ({ trackId: card(index), year }));
+  const draw = { catalog, minYear: 1950, maxYear: 2025, seed: 853, used: [] };
+  const replay = () => {
+    const first = execute(lobby(3), { deal: { draw, startingCoins: 3 } });
+    const round = first.round;
+    if (!round) throw new Error("Expected one round");
+    const playerId = round.turnPlayerId;
+    const [firstBet, secondBet] = first.players.filter((p) => p.playerId !== playerId);
+    const moves: Command[] = [
+      { previewPlacement: { playerId, index: 1 } },
+      { submitPlacement: { playerId } },
+      { previewBet: { playerId: firstBet.playerId, index: 0 } },
+      { lockBet: { playerId: firstBet.playerId } },
+      { declineBet: { playerId: secondBet.playerId } },
+      { resolveRound: {} },
+    ];
+    const resolved = moves.reduce((position, command) => execute(position, command), first);
+    const used = [
+      round.track.trackId,
+      ...resolved.players.flatMap((p) => p.timeline.map((c) => c.trackId)),
+    ];
+    const track = drawTrack({ ...draw, used });
+    return { first, resolved, finished: execute(resolved, { nextRound: { track } }) };
+  };
+  const game = replay();
+  expect(replay()).toStrictEqual(game);
+  expect(game.resolved.round?.phase).toBe("resolved");
+  expect(game.finished.game).toMatchObject({ status: "finished", currentRoundNumber: 1 });
+  expect(game.finished.game?.winnerPlayerId).toBe(game.first.round?.turnPlayerId);
 });

@@ -1126,3 +1126,26 @@ test("a game stored by the old rules carries on", async () => {
     winnerPlayerId: hostId,
   });
 });
+
+test("concurrent locks on one slot charge exactly one player", async () => {
+  const { guest, host, t } = await setupWrongPlacement({ guests: 2 });
+  const bettors = [guest(1), guest(2)];
+  await Promise.all(
+    bettors.map((args) => t.mutation(api.bets.preview, { ...args, proposedIndex: 0 })),
+  );
+  const before = await t.query(api.players.list, { lobbyId: host.lobbyId });
+  const locks = await Promise.allSettled(
+    bettors.map((args) => t.mutation(api.bets.lockIn, { ...args, expectedIndex: 0 })),
+  );
+  expect(locks.filter((lock) => lock.status === "fulfilled")).toHaveLength(1);
+  const rejected = locks.find((lock) => lock.status === "rejected");
+  expect(String(rejected?.reason)).toContain("That placement slot is already taken");
+  const bets = await t.query(api.bets.listForRound, { lobbyId: host.lobbyId });
+  const locked = bets.filter((b) => b.lockedIn);
+  expect(locked).toHaveLength(1);
+  const after = await t.query(api.players.list, { lobbyId: host.lobbyId });
+  for (const player of before) {
+    const current = after.find((p) => p._id === player._id);
+    expect(current?.coins).toBe(player.coins - (locked[0]?.playerId === player._id ? 1 : 0));
+  }
+});
