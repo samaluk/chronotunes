@@ -27,7 +27,7 @@ test("host transfer picks the first matching participant and moves host authorit
   const { code } = lobby.record;
 
   await backend.mutation(api.lobbies.transferHost, { code, newHostSessionId, sessionId });
-  expect(await backend.query(api.lobbies.get, { code })).toMatchObject({
+  expect(await backend.run((ctx) => ctx.db.get(lobby.id))).toMatchObject({
     hostSessionId: newHostSessionId,
   });
   const players = await backend.query(api.players.list, { lobbyId: lobby.id });
@@ -74,7 +74,7 @@ test("host transfer checks authorization and self-transfer before participant me
     "Cannot transfer host to yourself",
   );
   await expect(transfer(hostSession, outsider)).rejects.toThrow("You are not in this lobby");
-  expect(await backend.query(api.lobbies.get, { code })).toMatchObject({
+  expect(await backend.run((ctx) => ctx.db.get(lobby.id))).toMatchObject({
     hostSessionId: hostSession,
   });
 });
@@ -969,4 +969,17 @@ describe("lobbies", () => {
     expect(lobby?.settings.allowGuessTitleArtist).toBe(true);
     expect(lobby?.settings.showLiveBets).toBe(false);
   });
+});
+
+test("public room snapshots never carry the credentials for another seat", async () => {
+  const t = convexTest(schema, modules);
+  const lobby = await factories.lobbies.create(t, "host-private", "Host");
+  await factories.players.create(t, lobby.id, { sessionId: "guest-private" });
+  const room = await t.query(api.lobbies.get, { code: lobby.record.code });
+  const players = await t.query(api.players.list, { lobbyId: lobby.id });
+  expect(room).not.toHaveProperty("hostSessionId");
+  expect(players).toHaveLength(2);
+  for (const player of players) {
+    expect(player).not.toHaveProperty("sessionId");
+  }
 });

@@ -15,7 +15,7 @@ import { TimelineCard } from "./timeline-card";
 export interface PlayerTimelineModalProps {
   onOpenChange: (open: boolean) => void;
   open: boolean;
-  player: Doc<"players">;
+  player: Omit<Doc<"players">, "sessionId">;
 }
 
 export function PlayerTimelineModal({

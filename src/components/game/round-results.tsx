@@ -180,7 +180,7 @@ function CardAwards({
   turnPlayerId,
 }: {
   meId: Id<"players"> | undefined;
-  playersById: Map<Id<"players">, Doc<"players">>;
+  playersById: Map<Id<"players">, Omit<Doc<"players">, "sessionId">>;
   resolution: NonNullable<
     NonNullable<ReturnType<typeof useGame>["state"]["currentRound"]>["resolution"]
   >;
@@ -221,7 +221,7 @@ function BetRow({
 }: {
   bet: BetWithPlayer;
   isMe: boolean;
-  player: Doc<"players">;
+  player: Omit<Doc<"players">, "sessionId">;
 }): React.ReactNode {
   const statusStyles = getBetStatusStyles(bet.status);
 
@@ -264,7 +264,7 @@ function BettingResults({
 }: {
   bets: BetWithPlayer[];
   meId: Id<"players"> | undefined;
-  playersById: Map<Id<"players">, Doc<"players">>;
+  playersById: Map<Id<"players">, Omit<Doc<"players">, "sessionId">>;
 }): React.ReactNode {
   const rows = bets.flatMap((bet) => {
     const player = playersById.get(bet.playerId);

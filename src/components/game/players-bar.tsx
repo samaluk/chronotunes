@@ -1,6 +1,5 @@
 "use client";
 
-import { useSessionId } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
 import { Coins, Crown, Music, Star, User, UserRound } from "lucide-react";
 
@@ -10,20 +9,18 @@ import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 
 export interface PlayersBarProps {
-  currentSessionId?: string | null;
+  viewerId?: Id<"players"> | null;
   highlightPlayerId?: Id<"players"> | null;
   lobbyId: Id<"lobbies">;
-  onPlayerClick?: (player: Doc<"players">) => void;
+  onPlayerClick?: (player: Omit<Doc<"players">, "sessionId">) => void;
 }
 
 export const PlayersBar = ({
   lobbyId,
-  currentSessionId: propSessionId,
+  viewerId,
   highlightPlayerId,
   onPlayerClick,
 }: PlayersBarProps): React.ReactNode => {
-  const [hookSessionId] = useSessionId();
-  const currentSessionId = propSessionId ?? hookSessionId ?? null;
   const players = useQuery(api.players.list, { lobbyId });
 
   if (players === undefined) {
@@ -40,7 +37,7 @@ export const PlayersBar = ({
     <div className="w-full">
       <div className="flex flex-wrap justify-center gap-3">
         {players.map((player) => {
-          const isCurrentUser = player.sessionId === currentSessionId;
+          const isCurrentUser = player._id === viewerId;
           const isTurnPlayer = player._id === highlightPlayerId;
           const { isHost } = player;
           const isLeader = player.timelineSize === maxTimelineSize && maxTimelineSize > 0;

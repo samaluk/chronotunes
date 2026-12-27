@@ -92,15 +92,15 @@ function GamePlayersBar(): React.ReactNode {
   const { state, actions, meta } = useGame();
   const { currentRound } = state;
   const { setSelectedPlayerForTimeline } = actions;
-  const { sessionId, lobbyId } = meta;
+  const { lobbyId } = meta;
 
-  const handlePlayerClick = (player: Doc<"players">): void => {
+  const handlePlayerClick = (player: Omit<Doc<"players">, "sessionId">): void => {
     setSelectedPlayerForTimeline(player);
   };
 
   return (
     <PlayersBar
-      currentSessionId={sessionId}
+      viewerId={state.me?._id}
       highlightPlayerId={currentRound?.turnPlayerId ?? null}
       lobbyId={lobbyId}
       onPlayerClick={handlePlayerClick}

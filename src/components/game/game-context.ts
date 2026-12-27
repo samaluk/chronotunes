@@ -40,21 +40,21 @@ export interface GameState {
   game: Doc<"games"> | null;
   isGameFinished: boolean;
   isMyTurn: boolean;
-  lobby: Doc<"lobbies"> | null;
-  me: Doc<"players"> | null;
+  lobby: Omit<Doc<"lobbies">, "hostSessionId"> | null;
+  me: Omit<Doc<"players">, "sessionId"> | null;
   phase: RoundPhase;
-  players: Doc<"players">[];
+  players: Omit<Doc<"players">, "sessionId">[];
   revealedTracks: RevealedTrack[];
-  selectedPlayerForTimeline: Doc<"players"> | null;
+  selectedPlayerForTimeline: Omit<Doc<"players">, "sessionId"> | null;
   showLiveBets: boolean;
   track: TrackInfo | null;
-  turnPlayer: Doc<"players"> | null;
+  turnPlayer: Omit<Doc<"players">, "sessionId"> | null;
   turnSeconds: number | undefined;
 }
 
 export interface GameActions {
   handleModalClose: () => void;
-  setSelectedPlayerForTimeline: (player: Doc<"players"> | null) => void;
+  setSelectedPlayerForTimeline: (player: Omit<Doc<"players">, "sessionId"> | null) => void;
 }
 
 export interface GameMeta {
@@ -85,7 +85,7 @@ export interface DerivedRoundState {
   isMyTurn: boolean;
   phase: RoundPhase;
   track: TrackInfo | null;
-  turnPlayer: Doc<"players"> | null;
+  turnPlayer: Omit<Doc<"players">, "sessionId"> | null;
 }
 
 /**
@@ -95,8 +95,8 @@ export interface DerivedRoundState {
 export function deriveRoundState(args: {
   currentRound: CurrentRound | null;
   game: Doc<"games"> | null;
-  me: Doc<"players"> | null;
-  players: Doc<"players">[];
+  me: Omit<Doc<"players">, "sessionId"> | null;
+  players: Omit<Doc<"players">, "sessionId">[];
 }): DerivedRoundState {
   const { currentRound, game, me, players } = args;
 

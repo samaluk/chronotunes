@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/toast-queue";
 
 import { api } from "@/convex/_generated/api";
 import { useRouter } from "@/i18n/routing";
+import { useRoomPresence } from "./use-room-presence";
 
 /** Session guard, leave mutation, clipboard action, and room queries. */
 export function useLobbyRoom(code: string) {
@@ -43,6 +44,7 @@ export function useLobbyRoom(code: string) {
     lobby?._id && sessionId ? { lobbyId: lobby._id, sessionId } : "skip",
   );
 
+  useRoomPresence(me?.lobbyId);
   return {
     handleCopyCode,
     handleLeaveLobby,

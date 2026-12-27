@@ -19,7 +19,7 @@ export interface TimelinePlacerProps {
   currentTrack: TrackInfo | null;
   existingPreviewIndex: number | null;
   lobbyId: Id<"lobbies">;
-  player: Doc<"players">;
+  player: Omit<Doc<"players">, "sessionId">;
   revealedTracks: RevealedTrack[];
   roundId: Id<"rounds">;
 }

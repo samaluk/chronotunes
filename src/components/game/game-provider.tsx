@@ -12,10 +12,10 @@ export interface GameProviderProps {
   code: string;
   currentRound: CurrentRound | null;
   game: Doc<"games"> | null;
-  lobby: Doc<"lobbies"> | null;
+  lobby: Omit<Doc<"lobbies">, "hostSessionId"> | null;
   lobbyId: Id<"lobbies">;
-  me: Doc<"players"> | null;
-  players: Doc<"players">[];
+  me: Omit<Doc<"players">, "sessionId"> | null;
+  players: Omit<Doc<"players">, "sessionId">[];
   revealedTracks: RevealedTrack[];
   sessionId: string | null;
 }
@@ -32,9 +32,10 @@ export function GameProvider({
   revealedTracks,
   sessionId,
 }: Readonly<GameProviderProps>): React.ReactNode {
-  const [selectedPlayerForTimeline, setSelectedPlayerForTimeline] = useState<Doc<"players"> | null>(
-    null,
-  );
+  const [selectedPlayerForTimeline, setSelectedPlayerForTimeline] = useState<Omit<
+    Doc<"players">,
+    "sessionId"
+  > | null>(null);
 
   const derived = deriveRoundState({ currentRound, game, me, players });
 

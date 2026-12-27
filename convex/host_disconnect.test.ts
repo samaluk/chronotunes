@@ -401,3 +401,32 @@ describe("checkHostTransfer with presence", () => {
     expect(originalHost?.isHost).toBe(false);
   });
 });
+
+test("a returning host recovers the same game before the grace period expires", async () => {
+  const t = convexTest(schema, modules);
+  register(t);
+  const sessionId = asSessionId("returning-host");
+  const { code } = await t.mutation(api.lobbies.create, { displayName: "Mira", sessionId });
+  const room = await t.query(api.lobbies.get, { code });
+  if (!room) throw new Error("Missing room");
+  const gameId = await t.run(async (ctx) => {
+    const game = await ctx.db.insert("games", {
+      lobbyId: room._id,
+      status: "active",
+      currentRoundNumber: 3,
+      turnOrder: [],
+      startedAt: Date.now(),
+    });
+    await ctx.db.patch(room._id, { activeGameId: game, status: "in_game" });
+    return game;
+  });
+  await t.mutation(internal.host_disconnect.checkHostDisconnect, {});
+  expect((await t.run((ctx) => ctx.db.get(gameId)))?.status).toBe("paused");
+  await t.mutation(api.presence.sendHeartbeat, { roomId: room._id, sessionId });
+  await t.mutation(internal.host_disconnect.checkHostDisconnect, {});
+  expect(await t.run((ctx) => ctx.db.get(gameId))).toMatchObject({
+    status: "active",
+    currentRoundNumber: 3,
+  });
+  expect((await t.query(api.lobbies.get, { code }))?.hostTransferDeadline).toBeUndefined();
+});

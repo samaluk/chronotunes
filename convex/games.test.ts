@@ -736,7 +736,10 @@ test("resolveAndNext handles no tracks available", async () => {
     player.timeline.length > best.timeline.length ? player : best,
   );
   expect(result.winnerPlayerId).toBe(leader._id);
-  await t.mutation(api.lobbies.leave, { code, sessionId: asSessionId(leader.sessionId) });
+  await t.mutation(api.lobbies.leave, {
+    code,
+    sessionId: asSessionId((await t.run((ctx) => ctx.db.get(leader._id)))?.sessionId ?? ""),
+  });
   expect(await t.query(api.games.getResults, { lobbyId: lobby._id })).toMatchObject({
     game: { status: "finished", winnerPlayerId: leader._id },
   });

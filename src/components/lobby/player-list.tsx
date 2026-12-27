@@ -1,6 +1,6 @@
 "use client";
 
-import { useSessionId } from "convex-helpers/react/sessions";
+import { useSessionQuery } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
 import { Crown, User } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -20,13 +20,12 @@ interface Player {
   displayName: string;
   isHost: boolean;
   lobbyId: Id<"lobbies">;
-  sessionId: string;
 }
 
 export function PlayerList({ lobbyId }: PlayerListProps): React.ReactNode {
   const t = useTranslations("players");
   const tCommon = useTranslations("common");
-  const [currentSessionId] = useSessionId();
+  const me = useSessionQuery(api.players.getMe, { lobbyId });
 
   const players = useQuery(api.players.list, { lobbyId });
 
@@ -45,7 +44,7 @@ export function PlayerList({ lobbyId }: PlayerListProps): React.ReactNode {
       </h3>
       <div className="grid gap-2">
         {players.map((player: Player) => {
-          const isCurrentUser = player.sessionId === currentSessionId;
+          const isCurrentUser = player._id === me?._id;
           return (
             <div
               className="flex items-center gap-3 rounded-lg border bg-card p-3 transition-colors"

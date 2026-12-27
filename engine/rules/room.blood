@@ -1,0 +1,204 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Settings {
+    @std.Json(rename_all: "camelCase") allow_bet_retraction: Option<bool>,
+    allow_guess_title_artist: Option<bool>,
+    betting_window_seconds: Option<f64>,
+    max_year: Option<f64>,
+    min_year: Option<f64>,
+    show_live_bets: Option<bool>,
+    starting_coins: Option<f64>,
+    target_timeline_size: Option<f64>,
+    turn_seconds: Option<f64>,
+}
+
+priv fn defaults() -> Settings {
+    Settings {
+        allow_bet_retraction: .Some(true), allow_guess_title_artist: .Some(true),
+        betting_window_seconds: .Some(15.0), max_year: .Some(2025.0), min_year: .Some(1950.0),
+        show_live_bets: .Some(true), starting_coins: .Some(3.0),
+        target_timeline_size: .Some(10.0), turn_seconds: .Some(30.0),
+    }
+}
+
+priv fn settings_error(s: Settings, current: Settings) -> str {
+    if s.target_timeline_size is .Some(n) {
+        if n < 5.0 || n > 15.0 { return "Target timeline size must be between 5 and 15" }
+        if n.to_i64().to_f64() != n { return "Target timeline size must be a whole number" }
+    }
+    if s.starting_coins is .Some(n) {
+        if n < 1.0 || n > 10.0 { return "Starting coins must be between 1 and 10" }
+        if n.to_i64().to_f64() != n { return "Starting coins must be a whole number" }
+    }
+    if s.turn_seconds is .Some(n) {
+        if n < 15.0 || n > 120.0 { return "Turn seconds must be between 15 and 120" }
+    }
+    if s.betting_window_seconds is .Some(n) {
+        if n < 5.0 || n > 60.0 { return "Betting window seconds must be between 5 and 60" }
+    }
+    if s.min_year is .Some(n) {
+        if n < 1900.0 || n > (s.max_year ?? current.max_year ?? 2030.0) { return "Invalid minimum year" }
+    }
+    if s.max_year is .Some(n) {
+        if n > 2030.0 || n < (s.min_year ?? current.min_year ?? 1900.0) { return "Invalid maximum year" }
+    }
+    ""
+}
+
+priv fn settings(current: Settings, changes: Settings) -> Settings {
+    Settings {
+        allow_bet_retraction: .Some(changes.allow_bet_retraction ?? current.allow_bet_retraction ?? true),
+        allow_guess_title_artist: .Some(changes.allow_guess_title_artist ?? current.allow_guess_title_artist ?? true),
+        betting_window_seconds: .Some(changes.betting_window_seconds ?? current.betting_window_seconds ?? 15.0),
+        max_year: .Some(changes.max_year ?? current.max_year ?? 2025.0),
+        min_year: .Some(changes.min_year ?? current.min_year ?? 1950.0),
+        show_live_bets: .Some(changes.show_live_bets ?? current.show_live_bets ?? true),
+        starting_coins: .Some(changes.starting_coins ?? current.starting_coins ?? 3.0),
+        target_timeline_size: .Some(changes.target_timeline_size ?? current.target_timeline_size ?? 10.0),
+        turn_seconds: .Some(changes.turn_seconds ?? current.turn_seconds ?? 30.0),
+    }
+}
+
+priv fn lobby_code(seed: u64) -> str {
+    let alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    let result: str = ""
+    for i in 0..6 {
+        let index = (seed >> (5 * i)) & 31
+        result.push(alphabet[index..index+1])
+    }
+    result
+}
+
+@derive(std.Json)
+priv struct Room {
+    action: str,
+    host: bool,
+    status: str,
+    member: Option<bool>,
+    target: Option<bool>,
+    same: Option<bool>,
+    remaining: Option<Vec<str>>,
+    current: Option<Settings>,
+    changes: Option<Settings>,
+    game: Option<str>,
+    expected: Option<str>,
+    length: Option<u64>,
+}
+
+@derive(std.Json)
+priv struct Plan {
+    error: str,
+    close: bool,
+    successor: Option<str>,
+    settings: Option<Settings>,
+    reset: Option<str>,
+}
+
+priv fn authorize(r: Room) -> str {
+    if r.action == "name" {
+        let n = r.length ?? 0
+        if n < 1 || n > 20 { return "Display name must be between 1 and 20 characters" }
+        return ""
+    }
+    if r.action == "join" {
+        if r.status != "lobby" { return "Cannot join lobby that is not in lobby status" }
+        if r.member == .Some(true) { return "You are already in this lobby" }
+        return ""
+    }
+    if r.action == "leave" {
+        if r.member != .Some(true) { return "You are not in this lobby" }
+        return ""
+    }
+    let permission = match r.action {
+        "start" => "start the game"
+        "next" => "start the next round"
+        "resolve" => "resolve the round"
+        "skip" => "skip a turn"
+        "reset" => "restart the game"
+        "settings" => "update settings"
+        "transfer" => "transfer host privileges"
+        _ => return "Unknown lobby action"
+    }
+    if !r.host { return "Only the host can $permission" }
+    if r.action == "start" && r.status != "lobby" { return "Game has already started" }
+    if r.action == "transfer" {
+        if r.same == .Some(true) { return "Cannot transfer host to yourself" }
+        if r.member != .Some(true) { return "You are not in this lobby" }
+        if r.target != .Some(true) { return "New host player is not in this lobby" }
+    }
+    if r.action == "reset" {
+        if r.status != "finished" { return "Game is not finished" }
+        if r.expected.is_some() && r.expected != r.game { return "The game has changed" }
+    }
+    if r.action == "settings" {
+        if r.status != "lobby" { return "Cannot update settings for a lobby that is not in lobby status" }
+        let .Some(current) = r.current else { return "Missing settings" }
+        let .Some(changes) = r.changes else { return "Missing changes" }
+        return settings_error(changes, current)
+    }
+    ""
+}
+
+priv fn room(r: Room) -> Plan {
+    let plan = Plan { error: authorize(r), close: false, successor: .None, settings: .None, reset: .None }
+    if !plan.error.is_empty() { return plan }
+    if r.action == "leave" && r.host {
+        let players = r.remaining.clone().unwrap_or([])
+        if players.is_empty() { plan.close = true } else { plan.successor = .Some(players[0].clone()) }
+    }
+    if r.action == "settings" && r.current is .Some(current) && r.changes is .Some(changes) {
+        plan.settings = .Some(settings(current, changes))
+    }
+    if r.action == "reset" { plan.reset = .Some("lobby"); plan.settings = r.current.clone() }
+    plan
+}
+
+@derive(std.Json)
+priv struct Heartbeat {
+    @std.Json(rename_all: "camelCase") room_id: str,
+    online: bool,
+    last_disconnected: i64,
+}
+
+@derive(std.Json)
+priv struct Presence {
+    room: str,
+    now: i64,
+    deadline: Option<i64>,
+    host: str,
+    seed: u64,
+    transfer: bool,
+    candidates: Vec<Participant>,
+}
+
+@derive(std.Json)
+priv struct Participant { id: str, entries: Vec<Heartbeat> }
+
+@derive(std.Json)
+priv struct Recovery { deadline: Option<i64>, successor: Option<str>, pause: bool, resume: bool }
+
+priv fn recover(p: Presence) -> Recovery {
+    let plan = Recovery { deadline: p.deadline, successor: .None, pause: false, resume: false }
+    let online: Vec<str> = []
+    for candidate in p.candidates {
+        if candidate.entries.any({ e => e.room_id == p.room && e.online && e.last_disconnected < p.now - 10000 }) {
+            online.push(candidate.id.clone())
+        }
+    }
+    if online.contains(p.host) {
+        plan.resume = p.deadline.is_some()
+        plan.deadline = .None
+    } else if p.deadline is .Some(at) {
+        if p.transfer && at < p.now && !online.is_empty() {
+            let seed = p.seed
+            plan.successor = .Some(online[pick(mut seed, online.len())].clone())
+            plan.deadline = .None
+            plan.resume = true
+        }
+    } else if !p.transfer {
+        plan.deadline = .Some(p.now + 30000)
+        plan.pause = true
+    }
+    plan
+}
