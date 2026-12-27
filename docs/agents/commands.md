@@ -147,5 +147,7 @@ vp run test:round
 The Playwright build replaces the media SDK. The journey blocks external requests and
 allows only the fixture's loopback socket. It exercises three browser profiles against
 the real Convex transactions, including a reload, contested preview, reveal, catalog
-exhaustion, rematch and host departure. The ordinary navigation suite uses its own
+exhaustion, rematch and host departure. A second journey closes the host browser and
+waits up to 105 seconds for presence expiry and automatic transfer. The remaining player
+must be able to start a game. The ordinary navigation suite uses its own
 in-process socket fixture and does not need a deployment.

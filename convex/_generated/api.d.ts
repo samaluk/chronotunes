@@ -10,7 +10,6 @@
 
 import type * as bets from "../bets.js";
 import type * as catalog_admin from "../catalog_admin.js";
-import type * as cron from "../cron.js";
 import type * as games from "../games.js";
 import type * as host_disconnect from "../host_disconnect.js";
 import type * as import_tracks from "../import_tracks.js";
@@ -51,7 +50,6 @@ import type {
 declare const fullApi: ApiFromModules<{
   bets: typeof bets;
   catalog_admin: typeof catalog_admin;
-  cron: typeof cron;
   games: typeof games;
   host_disconnect: typeof host_disconnect;
   import_tracks: typeof import_tracks;

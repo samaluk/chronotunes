@@ -23,7 +23,12 @@ const recovery = v.object({
   ),
 });
 
-async function reconcile(ctx: MutationCtx, lobby: Doc<"lobbies">, now: number, transfer: boolean) {
+export async function reconcile(
+  ctx: MutationCtx,
+  lobby: Doc<"lobbies">,
+  now: number,
+  transfer: boolean,
+) {
   const players = transfer ? await getLobbyPlayers(ctx, lobby._id) : [];
   const sessions = transfer ? players.map((p) => p.sessionId) : [lobby.hostSessionId];
   const candidates = await Promise.all(

@@ -430,3 +430,28 @@ test("a returning host recovers the same game before the grace period expires", 
   });
   expect((await t.query(api.lobbies.get, { code }))?.hostTransferDeadline).toBeUndefined();
 });
+
+test("an authenticated heartbeat advances only its own expired room without a cron scan", async () => {
+  const t = convexTest(schema, modules);
+  register(t);
+  const host = asSessionId("absent");
+  const sessionId = asSessionId("online");
+  const { code } = await t.mutation(api.lobbies.create, { sessionId: host, displayName: "Sol" });
+  const { lobbyId: roomId } = await t.mutation(api.lobbies.join, {
+    code,
+    sessionId,
+    displayName: "Kai",
+  });
+  const other = await t.mutation(api.lobbies.create, { sessionId: host, displayName: "Sol" });
+  const tokens = await t.mutation(api.presence.sendHeartbeat, {
+    sessionId,
+    roomId,
+    connection: "tab",
+  });
+  expect(tokens).not.toHaveProperty("roomToken");
+  expect((await t.query(api.lobbies.get, { code }))?.hostTransferDeadline).toBeGreaterThan(0);
+  await t.run((ctx) => ctx.db.patch(roomId, { hostTransferDeadline: Date.now() - 1 }));
+  await t.mutation(api.presence.sendHeartbeat, { sessionId, roomId, connection: "tab" });
+  expect((await t.query(api.players.getMe, { lobbyId: roomId, sessionId }))?.isHost).toBe(true);
+  expect((await t.query(api.lobbies.get, other))?.hostTransferDeadline).toBeUndefined();
+});
