@@ -18,7 +18,6 @@ export function GameHeader() {
         mine: isMyTurn ?? false,
         name: turnPlayer?.displayName,
         correct: currentRound?.resolution?.turnPlayerWasCorrect,
-        timer: Boolean(currentRound?.startedAt && bettingWindowSeconds),
         media: Boolean(track),
       },
     },
@@ -27,8 +26,9 @@ export function GameHeader() {
     timer: (
       <GameTimer
         className={isMyTurn ? "bg-warning/10 dark:bg-warning/15" : ""}
-        startedAt={currentRound?.startedAt ?? 0}
-        totalSeconds={bettingWindowSeconds ?? 0}
+        startedAt={currentRound?.startedAt}
+        submittedAt={currentRound?.placement?.submittedAt}
+        totalSeconds={bettingWindowSeconds}
       />
     ),
     media: <YouTubePlayer youtubeVideoId={track?.youtubeVideoId ?? ""} />,

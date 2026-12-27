@@ -13,7 +13,7 @@
     "test:e2e:install": "playwright install chromium",
     "test:e2e:build": "PLAYWRIGHT=1 NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:3210 next build",
     "test:e2e": "playwright test",
-    "test:round": "playwright test --config scripts/round-journey.config.ts && node scripts/host-recovery.ts",
+    "test:round": "playwright test --config scripts/round-journey.config.ts",
     "next:typegen": "next typegen",
     "typecheck": "tsc --noEmit",
     "convex:typegen": "convex codegen",

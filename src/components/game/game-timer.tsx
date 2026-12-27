@@ -5,8 +5,9 @@ export interface GameTimerProps {
   className?: string;
   lowTimeThreshold?: number;
   showProgress?: boolean;
-  startedAt: number;
-  totalSeconds: number;
+  startedAt?: number;
+  submittedAt?: number;
+  totalSeconds?: number;
   variant?: "betting" | "turn";
 }
 
@@ -14,6 +15,7 @@ const TIMER_TICK_MS = 100;
 
 export const GameTimer = ({
   startedAt,
+  submittedAt,
   totalSeconds,
   lowTimeThreshold = 10,
   showProgress = true,
@@ -26,14 +28,15 @@ export const GameTimer = ({
     const interval = setInterval(() => setNow(Date.now()), TIMER_TICK_MS);
     return () => clearInterval(interval);
   }, []);
-  const timeRemaining = totalSeconds - (now - startedAt) / 1000;
 
   const renderView = useView();
   return renderView(
     view({
       clock: {
         input: {
-          remaining: timeRemaining,
+          now,
+          startedAt,
+          submittedAt,
           total: totalSeconds,
           low: lowTimeThreshold,
           betting: variant === "betting",
