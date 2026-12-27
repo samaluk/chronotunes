@@ -1,3 +1,4 @@
+import { findCurrentRound } from "./lib/game_context";
 import { decide } from "../engine/bridge/wasm";
 import { validate } from "convex-helpers/validators";
 import { v } from "convex/values";
@@ -32,19 +33,8 @@ export const listForRound = query({
   handler: async (ctx, args): Promise<BetWithPlayer[]> => {
     const lobby = await ctx.db.get(args.lobbyId);
 
-    if (!lobby?.activeGameId) {
-      return [];
-    }
-
-    const game = await ctx.db.get(lobby.activeGameId);
-
-    if (!game?.currentRoundId) {
-      return [];
-    }
-
-    const round = await ctx.db.get(game.currentRoundId);
-
-    if (!round) {
+    const round = lobby && (await findCurrentRound(ctx, lobby));
+    if (!lobby || !round) {
       return [];
     }
 

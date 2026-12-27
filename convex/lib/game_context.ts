@@ -72,3 +72,10 @@ export async function getGameAndRound(
 
   return { game, round };
 }
+
+/** A live query can observe a lobby before the first deal or after a reset. */
+export async function findCurrentRound(ctx: QueryCtx, lobby: Doc<"lobbies">) {
+  if (!lobby.activeGameId) return null;
+  const game = await ctx.db.get(lobby.activeGameId);
+  return game?.currentRoundId ? await ctx.db.get(game.currentRoundId) : null;
+}

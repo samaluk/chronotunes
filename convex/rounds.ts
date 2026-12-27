@@ -1,3 +1,4 @@
+import { findCurrentRound } from "./lib/game_context";
 import { decide } from "../engine/bridge/wasm";
 import { validate } from "convex-helpers/validators";
 import { v } from "convex/values";
@@ -26,18 +27,7 @@ export const getCurrent = query({
 
     const lobby = await ctx.db.get(lobbyId);
 
-    if (!lobby?.activeGameId) {
-      return null;
-    }
-
-    const game = await ctx.db.get(lobby.activeGameId);
-
-    if (!game?.currentRoundId) {
-      return null;
-    }
-
-    const round = await ctx.db.get(game.currentRoundId);
-
+    const round = lobby && (await findCurrentRound(ctx, lobby));
     if (!round) {
       return null;
     }

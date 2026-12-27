@@ -1,3 +1,4 @@
+import { findCurrentRound } from "./lib/game_context";
 import { project } from "../engine/bridge/projection";
 import { v } from "convex/values";
 
@@ -76,18 +77,7 @@ export const getForRound = query({
       return null;
     }
 
-    if (!lobby.activeGameId) {
-      return null;
-    }
-
-    const game = await ctx.db.get(lobby.activeGameId);
-
-    if (!game?.currentRoundId) {
-      return null;
-    }
-
-    const round = await ctx.db.get(game.currentRoundId);
-
+    const round = await findCurrentRound(ctx, lobby);
     if (!round) {
       return null;
     }
