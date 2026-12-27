@@ -37,7 +37,7 @@ test("seed replaces existing tracks through the internal API", async () => {
   });
 
   const result = await t.mutation(internal.seed.seed, {});
-  const tracks = await t.query(api.tracks.list, {});
+  const tracks = await t.query(internal.tracks.list, {});
 
   expect(result.trackCount).toBeGreaterThan(0);
   expect(tracks).toHaveLength(result.trackCount);

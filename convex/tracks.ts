@@ -8,7 +8,7 @@ import {
   withWholeYear,
 } from "./lib/track_validation";
 
-import { mutation, query } from "./_generated/server";
+import { internalQuery, mutation, query } from "./_generated/server";
 
 export const get = query({
   args: { trackIds: v.array(v.id("tracks")) },
@@ -51,7 +51,7 @@ export const getPublicByIds = query({
   },
 });
 
-export const list = query({
+export const list = internalQuery({
   args: {},
   handler: async (ctx) => {
     const tracks = await ctx.db.query("tracks").collect();

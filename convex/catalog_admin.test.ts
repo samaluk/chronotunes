@@ -58,7 +58,7 @@ describe("replaceCatalog internal mutation", () => {
     expect(result.deletedCount).toBe(1);
     expect(result.importedCount).toBe(2);
 
-    const tracks = await t.query(api.tracks.list, {});
+    const tracks = await t.query(internal.tracks.list, {});
     expect(tracks).toHaveLength(2);
 
     const titles = tracks.map((t) => t.title);
@@ -109,7 +109,7 @@ describe("replaceCatalog internal mutation", () => {
     ).rejects.toThrow(ConvexError);
 
     // Verify existing track is STILL present and untouched
-    const tracks = await t.query(api.tracks.list, {});
+    const tracks = await t.query(internal.tracks.list, {});
     expect(tracks).toHaveLength(1);
     expect(tracks[0]?.title).toBe("Safe Track");
   });
@@ -235,7 +235,7 @@ describe("offline end-to-end import pipeline", () => {
     expect(replaceResult.deletedCount).toBe(1);
     expect(replaceResult.importedCount).toBe(1);
 
-    const finalTracks = await t.query(api.tracks.list, {});
+    const finalTracks = await t.query(internal.tracks.list, {});
     expect(finalTracks).toHaveLength(1);
     expect(finalTracks[0]?.title).toBe("Imagine");
     expect(finalTracks[0]?.artist).toBe("John Lennon");
@@ -358,7 +358,7 @@ describe("importSpotifyPlaylist internal action", () => {
       expect(report.importedCount).toBe(1);
       expect(report.replaceResult?.importedCount).toBe(1);
 
-      const tracks = await t.query(api.tracks.list, {});
+      const tracks = await t.query(internal.tracks.list, {});
       expect(tracks).toHaveLength(1);
       expect(tracks[0]?.title).toBe("Thriller");
       expect(tracks[0]?.externalIds.youtubeVideoId).toBe("yt-thriller-123");

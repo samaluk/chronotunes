@@ -211,24 +211,29 @@ export const updateSettings = mutationWithSession({
 export const transferHost = mutationWithSession({
   args: {
     code: v.string(),
-    newHostSessionId: vSessionId,
+    newHostSessionId: v.optional(vSessionId),
+    newHostPlayerId: v.optional(v.id("players")),
   },
   handler: async (ctx, args) => {
-    const { code, newHostSessionId } = args;
+    const { code, newHostSessionId, newHostPlayerId } = args;
     const { sessionId } = ctx;
 
     const lobby = await getLobbyByCode(ctx, code);
 
     const [current, next] = await Promise.all([
       findLobbyParticipant(ctx, lobby._id, sessionId),
-      findLobbyParticipant(ctx, lobby._id, newHostSessionId),
+      newHostPlayerId
+        ? ctx.db.get(newHostPlayerId)
+        : newHostSessionId
+          ? findLobbyParticipant(ctx, lobby._id, newHostSessionId)
+          : null,
     ]);
     roomPlan({
       action: "transfer",
       host: lobby.hostSessionId === sessionId,
       member: Boolean(current),
-      target: Boolean(next),
-      same: sessionId === newHostSessionId,
+      target: next?.lobbyId === lobby._id,
+      same: sessionId === (next?.sessionId ?? newHostSessionId),
     });
     if (current && next) {
       await ctx.db.patch(current._id, { isHost: false });

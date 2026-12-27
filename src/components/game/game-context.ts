@@ -26,7 +26,7 @@ export interface CurrentRound {
   roundNumber: number;
   startedAt: number;
   track: {
-    trackId: Id<"tracks">;
+    trackId: Id<"tracks"> | Id<"rounds">;
     title?: string;
     artist?: string;
     year?: number;

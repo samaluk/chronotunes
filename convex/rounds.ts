@@ -50,7 +50,8 @@ export const getCurrent = query({
           youtubeVideoId: track.externalIds.youtubeVideoId ?? undefined,
         }
       : {
-          trackId: track._id,
+          // A stable playback key for loaded clients, unusable by catalog lookups.
+          trackId: round._id,
           youtubeVideoId: track.externalIds.youtubeVideoId ?? undefined,
         };
 

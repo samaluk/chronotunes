@@ -983,3 +983,20 @@ test("public room snapshots never carry the credentials for another seat", async
     expect(player).not.toHaveProperty("sessionId");
   }
 });
+
+test("transfer by public player id requires no knowledge of another session", async () => {
+  const t = convexTest(schema, modules);
+  const sessionId = asSessionId("owner-id");
+  const room = await factories.lobbies.create(t, sessionId, "Owner");
+  const next = await factories.players.create(t, room.id, { sessionId: "secret-id" });
+  const stranger = await factories.lobbies.create(t, "stranger-id", "Stranger");
+  const args = { code: room.record.code, sessionId };
+  await expect(
+    t.mutation(api.lobbies.transferHost, { ...args, newHostPlayerId: stranger.hostPlayerId }),
+  ).rejects.toThrow("New host player is not in this lobby");
+  await t.mutation(api.lobbies.transferHost, { ...args, newHostPlayerId: next.id });
+  expect(await t.query(api.players.list, { lobbyId: room.id })).toMatchObject([
+    { isHost: false },
+    { isHost: true },
+  ]);
+});

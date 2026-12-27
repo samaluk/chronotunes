@@ -17,7 +17,7 @@ export interface Player {
 }
 
 export interface TrackInfo {
-  _id: Id<"tracks">;
+  _id: Id<"tracks"> | Id<"rounds">;
   artist?: string;
   title?: string;
   year?: number;
