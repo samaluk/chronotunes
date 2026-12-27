@@ -1,0 +1,82 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Placing {
+    name: str,
+    timeline: Vec<Card>,
+    known: Vec<VisibleTrack>,
+    preview: Option<i64>,
+    pending: Option<i64>,
+    submitting: bool,
+    spectator: bool,
+    loaded: bool,
+}
+
+priv fn place_label(cards: Vec<Card>, index: i64) -> Node {
+    if cards.is_empty() { return msg("placing.emptyTimeline") }
+    if index <= 0 {
+        let year = cards[0].year
+        return msg("placing.beforeYear").attr("year","$year")
+    }
+    let i = index.to_u64()
+    if i >= cards.len() {
+        let year = cards[cards.len()-1].year
+        return msg("placing.afterYear").attr("year","$year")
+    }
+    let before = cards[i-1].year
+    let after = cards[i].year
+    msg("placing.betweenYears").attr("year1","$before").attr("year2","$after")
+}
+
+priv fn placing(move input: Placing) -> Interaction {
+    let result = interaction()
+    if !input.loaded { result.tree = loading("placing.loadingTrack"); return result }
+    sort_timeline(mut input.timeline)
+    let name = input.name
+    let disabled = input.submitting || input.spectator
+    let selected = input.pending ?? (input.preview ?? 0)
+    result.selected = if input.spectator { input.preview } else { .Some(selected) }
+    let slots: Vec<Node> = []
+    for i in 0..=input.timeline.len() {
+        let index = i.to_i64()
+        let active = result.selected == .Some(index)
+        let cls: str = "min-h-[56px] w-full rounded-xl border border-dashed px-4 py-3 text-left transition"
+        cls.push(if active { ACTIVE_SLOT } else { IDLE_SLOT })
+        if disabled { cls.push(" cursor-not-allowed opacity-60") }
+        let badge = if active { span(PICK_BADGE,msg("placing.yourPickWithName").attr("name",name)) } else { empty() }
+        slots.push(slot_button(index, active, disabled, cls, [
+            div("flex items-center justify-between gap-3", [
+                para("font-semibold text-foreground text-sm",place_label(input.timeline,index)),badge
+            ])
+        ]))
+        if i < input.timeline.len() { slots.push(timeline_card(input.timeline[i],input.known)) }
+    }
+    let title = if input.spectator { msg("playerTimeline.title").attr("name",name) } else { msg("placing.placeTheSong") }
+    let body: Vec<Node> = [
+        div("flex items-center justify-between",[el("h3","font-medium text-muted-foreground text-sm",[title])]),
+        div("space-y-2",move slots)
+    ]
+    if !input.spectator {
+        body.push(div("flex items-center justify-between border-t pt-4",[
+            para("font-medium text-foreground text-sm",place_label(input.timeline,selected)),
+            div("text-right",[
+                para("hidden text-muted-foreground text-xs sm:block",msg("placing.useArrowsToMove")),
+                para("hidden text-muted-foreground text-xs sm:block",msg("placing.pressEnterToConfirm")),
+                para("text-muted-foreground text-xs sm:hidden",msg("placing.tapButtonsToMove")),
+                para("text-muted-foreground text-xs sm:hidden",msg("placing.tapConfirmToPlace"))
+            ])
+        ]))
+        let content: Vec<Node> = if input.submitting { [icon("Loader2","mr-2 h-4 w-4 animate-spin"),msg("placing.submitting")] }
+            else { [icon("Check","mr-2 h-4 w-4"),msg("placing.confirmPlacement")] }
+        body.push(button("submit","lg","w-full",move content).disabled(disabled))
+        if !disabled {
+            result.keys.insert("Enter","submit")
+            let up = selected - 1
+            let down = selected + 1
+            result.keys.insert("ArrowUp", if up < 0 { "stop" } else { "preview:$up" })
+            result.keys.insert("ArrowDown", if down > input.timeline.len().to_i64() { "stop" } else { "preview:$down" })
+        }
+    }
+    result.tree = div("w-full space-y-4",move body)
+    result
+}

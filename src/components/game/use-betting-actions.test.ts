@@ -1,6 +1,20 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { nextIndexForDirection } from "./use-betting-actions";
+import { decide } from "../../../convex/lib/wasm";
+
+function nextIndexForDirection(
+  count: number,
+  forbidden: number | null,
+  at: number,
+  direction: string,
+  onForbidden: (index: number) => void,
+) {
+  const result = decide({ arrow: { count, forbidden, at, down: direction === "down" } });
+  if (typeof result !== "string") throw new Error("Invalid movement");
+  const [action, index] = result.split(":");
+  if (action === "shake") onForbidden(Number(index));
+  return action === "preview" ? Number(index) : null;
+}
 
 describe("nextIndexForDirection", () => {
   it("moves down within bounds", () => {

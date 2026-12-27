@@ -32,29 +32,6 @@ export interface RevealedTrack {
   youtubeVideoId?: string;
 }
 
-export interface SlotBetInfo {
-  lockedIn: boolean;
-  playerDisplayName: string;
-  playerId: Id<"players">;
-}
-
-export interface SlotInfo {
-  above?: TimelineEntry;
-  below?: TimelineEntry;
-  bets: SlotBetInfo[];
-  index: number;
-}
-
-export interface SlotState {
-  isActive: boolean;
-  isDisabled: boolean;
-  isTurnPlayerSlot: boolean;
-  label: string;
-  shouldDim: boolean;
-  showPreviewCoin: boolean;
-  slotBetsForIndex: SlotBetInfo[];
-}
-
 export interface RoundBet {
   playerId: Id<"players">;
   playerDisplayName: string;

@@ -115,9 +115,11 @@ interface Draw {
   used: Id<"tracks">[];
 }
 
-export function drawTrack(draw: Draw): Track | null {
+export function drawTrack(draw: Draw): { trackId: Id<"tracks">; year: number } | null {
   const result = decide({ draw: { draw } });
-  if (!validate(v.union(track, v.null()), result)) {
+  if (
+    !validate(v.union(v.object({ trackId: v.id("tracks"), year: v.number() }), v.null()), result)
+  ) {
     throw new Error("Invalid catalog draw");
   }
   return result;

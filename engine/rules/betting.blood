@@ -1,0 +1,243 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Seat {
+    @std.Json(rename: "_id") id: str,
+    @std.Json(rename: "displayName") name: str,
+    @std.Json(rename: "isHost") host: bool,
+    coins: i64,
+}
+
+@derive(std.Json)
+priv struct Wager {
+    @std.Json(rename_all: "camelCase") player_id: str,
+    player_display_name: str,
+    proposed_index: i64,
+    locked_in: bool,
+    declined_to_bet: bool,
+}
+
+@derive(std.Json)
+priv struct Betting {
+    me: Option<Seat>,
+    players: Vec<Seat>,
+    turn: Option<str>,
+    placement: Option<i64>,
+    bets: Vec<Wager>,
+    timeline: Vec<Card>,
+    known: Vec<VisibleTrack>,
+    optimistic: Option<i64>,
+    busy: str,
+    shake: Option<i64>,
+    notice: bool,
+    loaded: bool,
+}
+
+priv struct Rights {
+    viewer: str,
+    name: str,
+    coins: i64,
+    mine: bool,
+    lock: bool,
+    declined: bool,
+    preview: Option<i64>,
+    bet: bool,
+    decline: bool,
+    resolve: bool,
+    turn_name: Option<str>,
+}
+
+priv fn rights(b: Betting) -> Rights {
+    let r = Rights {
+        viewer: "", name: "", coins: 0, mine: false, lock: false, declined: false, preview: .None,
+        bet: false, decline: false, resolve: false, turn_name: .None,
+    }
+    for p in b.players {
+        if b.turn == .Some(p.id.clone()) { r.turn_name = .Some(p.name.clone()) }
+    }
+    let .Some(me) = b.me else { return r }
+    r.viewer = me.id.clone()
+    r.name = me.name.clone()
+    r.coins = me.coins
+    r.mine = b.turn == .Some(me.id.clone())
+    for w in b.bets {
+        if w.player_id != me.id { continue }
+        r.lock = w.locked_in
+        r.declined = w.declined_to_bet && !r.lock
+        if !r.lock && !r.declined { r.preview = .Some(w.proposed_index) }
+    }
+    r.decline = !r.mine && !r.lock && !r.declined
+    r.bet = r.decline && me.coins >= BET_COST
+    r.resolve = me.host && b.turn.is_some() && !b.players.any({ p =>
+        b.turn != .Some(p.id.clone()) && !b.bets.any({ w => w.player_id == p.id && (w.locked_in || w.declined_to_bet) })
+    })
+    r
+}
+
+priv fn occupied(b: Betting, r: Rights, index: i64) -> bool {
+    b.bets.any({ w => w.locked_in && w.player_id != r.viewer && w.proposed_index == index })
+}
+
+priv fn arrow(count: i64, forbidden: Option<i64>, at: i64, down: bool) -> str {
+    let step: i64 = if down { 1 } else { -1 }
+    let next = at + step
+    if next < 0 || next >= count { return "stop" }
+    if forbidden == .Some(next) {
+        let beyond = next + step
+        if beyond < 0 || beyond >= count { return "shake:$next" }
+        return "preview:$beyond"
+    }
+    "preview:$next"
+}
+
+priv fn bet_key(b: Betting, r: Rights, index: i64, down: bool) -> str {
+    let action = arrow(b.timeline.len().to_i64()+1,b.placement,index,down)
+    for w in b.bets {
+        let slot = w.proposed_index
+        if action == "preview:$slot" && w.locked_in && w.player_id != r.viewer { return "stop" }
+    }
+    action
+}
+
+priv fn coin(name: str, locked: bool, blocked: bool, preview: bool) -> Node {
+    let cls: str = "inline-flex h-7 items-center gap-1.5 rounded-full border px-2 font-medium text-xs"
+    cls.push(if locked { " border-success/50 bg-success/15 text-success dark:border-success/40 dark:bg-success/30 dark:text-success" }
+        else if blocked { " border-warning/50 bg-warning/15 text-warning dark:border-warning/40 dark:bg-warning/30 dark:text-warning" }
+        else { " border-muted-foreground/30 bg-background text-muted-foreground/80" })
+    if preview { cls.push(" ring-2 ring-primary/60") }
+    let glyph = if locked { "Lock" } else if blocked { "AlertTriangle" } else { "Clock" }
+    el("span",cls,[icon(glyph,"h-3.5 w-3.5"),span("max-w-[140px] truncate",txt(name))]).attr("title",name)
+}
+
+priv fn zone(b: Betting, r: Rights, index: i64, active: bool) -> Node {
+    let reserved = b.placement == .Some(index)
+    let taken = occupied(b,r,index)
+    let disabled = !r.bet || reserved || taken
+    let label = msg("betting.openSlot")
+    let chips: Vec<Node> = []
+    let mine = false
+    for w in b.bets {
+        if w.declined_to_bet || w.proposed_index != index { continue }
+        let own = w.player_id == r.viewer
+        if own { mine = true }
+        if w.locked_in { label = msg("betting.playersSlot").attr("name",w.player_display_name) }
+        chips.push(coin(w.player_display_name,w.locked_in,taken,own && !w.locked_in).key(w.player_id))
+    }
+    let open = chips.is_empty() && !reserved
+    if active && !mine { chips.push(coin(r.name,false,false,true).key("pending")) }
+    if reserved {
+        label = if r.turn_name is .Some(name) { msg("betting.turnPlayerPickWithName").attr("name",name) } else { msg("betting.turnPlayerPlacement") }
+        chips.push(span(PICK_BADGE,msg("common.newSong")).key("new"))
+    }
+    let cls: str = "min-h-14 w-full rounded-xl border px-4 py-3 text-left transition"
+    cls.push(if active { ACTIVE_SLOT } else { IDLE_SLOT })
+    if reserved { cls.push(" border-warning/40 bg-warning/10 text-warning dark:border-warning/50 dark:bg-warning/20 dark:text-warning") }
+    if open { cls.push(" border-dashed") }
+    if disabled { cls.push(" cursor-not-allowed") }
+    if disabled && !reserved { cls.push(" opacity-60") }
+    if b.shake == .Some(index) { cls.push(" animate-shake") }
+    if open && r.bet && !active { cls.push(" animate-pulse border-primary/30 ring-1 ring-primary/15") }
+    slot_button(index,active,disabled,cls,[
+        div("flex flex-wrap items-center justify-between gap-3",[
+            para("font-semibold text-foreground text-sm",label.clone()),
+            div("flex min-h-7 flex-wrap items-center justify-end gap-2",move chips)
+        ]),
+        el("labelText","",[label])
+    ])
+}
+
+priv fn confirm_bet(busy: bool) -> Node {
+    div("rounded-lg border bg-muted/30 p-3",[
+        div("flex items-center justify-between gap-3",[
+            div("",[
+                para("hidden font-medium text-foreground text-sm sm:block",msg("betting.pressEnterToConfirm")),
+                para("hidden text-muted-foreground text-xs sm:block",msg("betting.useArrowsToMove")),
+                para("font-medium text-foreground text-sm sm:hidden",msg("betting.tapConfirmToLock")),
+                para("text-muted-foreground text-xs sm:hidden",msg("betting.tapSlotToPreview"))
+            ]),
+            div("flex items-center gap-2",[
+                button("cancel","sm","",[icon("X","mr-1 h-4 w-4"),msg("common.cancel")]).attr("variant","ghost"),
+                button("lock","sm","",[icon("Check","mr-1 h-4 w-4"),msg("betting.confirmBet")]).disabled(busy)
+            ])
+        ])
+    ])
+}
+
+priv fn notice(glyph: str, key: str) -> Node {
+    let cls: str = "flex items-center justify-center gap-2 rounded-lg border p-3"
+    let label: str = "text-sm"
+    if glyph == "AlertTriangle" {
+        cls.push(" border-warning/40 bg-warning/10 text-warning dark:border-warning/50 dark:bg-warning/20 dark:text-warning")
+        label.push(" font-medium")
+    } else if glyph == "Check" {
+        cls.push(" border-success/40 bg-success/10 dark:border-success/50 dark:bg-success/20")
+        label.push(" font-medium text-success dark:text-success")
+    } else { cls.push(" bg-muted/50 text-muted-foreground") }
+    div(cls,[icon(glyph,"h-4 w-4"),span(label,msg(key))]).key(key)
+}
+
+priv fn betting(move b: Betting) -> Interaction {
+    let result = interaction()
+    if !b.loaded { result.tree = loading("common.loading"); return result }
+    sort_timeline(mut b.timeline)
+    let r = rights(b)
+    result.server = r.preview
+    let raw = if b.optimistic.is_some() { b.optimistic } else { r.preview }
+    if r.bet && raw is .Some(i) {
+        result.discarded = occupied(b,r,i)
+        if !result.discarded && raw != b.placement { result.selected = raw }
+        result.keys.insert("ArrowUp",bet_key(b,r,i,false))
+        result.keys.insert("ArrowDown",bet_key(b,r,i,true))
+        if r.preview.is_some() { result.keys.insert("Escape","cancel") }
+    }
+    let count = r.coins
+    let slots: Vec<Node> = []
+    for i in 0..=b.timeline.len() {
+        slots.push(zone(b,r,i.to_i64(),result.selected == .Some(i.to_i64())))
+        if i < b.timeline.len() { slots.push(timeline_card(b.timeline[i],b.known)) }
+    }
+    let body: Vec<Node> = [
+        div("flex items-center justify-between",[
+            div("",[
+                el("h3","font-medium text-muted-foreground text-sm",[msg("betting.placeYourBet")]),
+                para("mt-1 text-muted-foreground text-xs",msg("betting.placeBetDescription"))
+            ]),
+            div("flex items-center gap-2",[
+                icon("Coins","h-4 w-4 text-warning"),span("font-medium text-sm",msg("betting.betCoins").attr("count","$count"))
+            ])
+        ]),
+        div("space-y-4",move slots)
+    ]
+    if result.selected.is_some() { body.push(confirm_bet(!b.busy.is_empty() || r.preview.is_none())) }
+    if r.decline {
+        body.push(div("flex justify-end",[
+            button("decline","sm","",[icon("AlertTriangle","mr-2 h-4 w-4"),msg("betting.declineBet")])
+                .attr("variant","outline").disabled(b.busy == "decline")
+        ]))
+    }
+    if b.notice { body.push(notice("AlertTriangle","betting.previewDiscarded")) }
+    if r.mine { body.push(notice("Lock","betting.turnPlayerCannotBet")) }
+    if !r.lock && !r.declined && count < BET_COST { body.push(notice("Coins","betting.notEnoughCoins")) }
+    if r.declined { body.push(notice("AlertTriangle","betting.declinedToBet")) }
+    if r.lock { body.push(notice("Check","betting.yourBetLocked")) }
+    if r.resolve {
+        let content: Vec<Node> = if b.busy == "resolve" { [icon("Loader2","mr-2 h-4 w-4 animate-spin"),msg("timer.resolvingRound")] } else { [msg("timer.resolveRound")] }
+        body.push(div("flex items-center justify-center gap-2 rounded-lg border border-primary bg-primary/10 p-4",[
+            button("resolve","lg","",move content).disabled(b.busy == "resolve"),
+            para("text-muted-foreground text-xs",msg("timer.waitingForBets"))
+        ]))
+    }
+    let activity = match b.busy {
+        "lock" => "betting.lockingInBet"
+        "cancel" => "betting.cancellingBet"
+        "decline" => "betting.decliningBet"
+        _ => ""
+    }
+    if !activity.is_empty() {
+        body.push(div("flex items-center justify-center gap-2 rounded-lg bg-muted/50 p-2",[
+            icon("Loader2","h-4 w-4 animate-spin"),span("text-muted-foreground text-sm",msg(activity))
+        ]))
+    }
+    result.tree = div("w-full space-y-4",move body)
+    result
+}

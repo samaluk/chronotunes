@@ -1,10 +1,8 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { controls, useView } from "@/components/blood/view";
 
 import type { RevealedTrack, TimelineEntry } from "./betting-types";
-
-import { TimelinePlacementView } from "./timeline-placement-view";
 
 export interface TurnPlayerTimelineProps {
   existingPreviewIndex: number | null;
@@ -20,24 +18,20 @@ export function TurnPlayerTimeline({
   revealedTracks,
   existingPreviewIndex,
 }: TurnPlayerTimelineProps): React.ReactNode {
-  const t = useTranslations("placing");
-  const badgeLabel = t("yourPickWithName", { name: turnPlayerName });
-
-  return (
-    <div className="w-full space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="font-medium text-muted-foreground text-sm">
-          {turnPlayerName}&apos;s Timeline
-        </h3>
-      </div>
-
-      <TimelinePlacementView
-        badgeLabel={badgeLabel}
-        isDisabled={true}
-        revealedTracks={revealedTracks}
-        selectedIndex={existingPreviewIndex}
-        timeline={timeline}
-      />
-    </div>
+  const render = useView();
+  return render(
+    controls({
+      placing: {
+        input: {
+          name: turnPlayerName,
+          timeline,
+          known: revealedTracks,
+          preview: existingPreviewIndex,
+          submitting: false,
+          spectator: true,
+          loaded: true,
+        },
+      },
+    }).tree,
   );
 }

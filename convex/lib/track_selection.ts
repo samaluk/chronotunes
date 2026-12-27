@@ -23,7 +23,7 @@ export async function loadCatalog(
 export async function selectTrackForRound(
   ctx: QueryCtx,
   { gameId, minYear, maxYear }: { gameId: Id<"games">; minYear: number; maxYear: number },
-): Promise<Track | null> {
+): Promise<ReturnType<typeof drawTrack>> {
   const [catalog, rounds, game] = await Promise.all([
     loadCatalog(ctx, minYear, maxYear),
     ctx.db
