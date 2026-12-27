@@ -1,0 +1,137 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Roster {
+    players: Option<Vec<Person>>,
+    viewer: Option<str>,
+    turn: Option<str>,
+    clickable: bool,
+}
+
+priv fn avatar(mine: bool, leader: bool, host: bool) -> Node {
+    let tone = if mine { "bg-primary/20" } else { "bg-muted" }
+    let badge = if leader { "bg-warning" } else if host { "bg-info" } else { "bg-primary" }
+    let glyph = if leader { "Crown" } else if host { "Star" } else { "User" }
+    div("relative",[
+        div("flex h-10 w-10 items-center justify-center rounded-full $tone",[
+            if mine { icon("UserRound","h-5 w-5 text-primary") } else { icon("User","h-5 w-5 text-muted-foreground") }
+        ]),
+        if mine || leader || host {
+            div("absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full text-white $badge",[icon(glyph,"h-2.5 w-2.5")])
+        } else { empty() }
+    ])
+}
+
+priv fn roster(r: Roster) -> Node {
+    let .Some(players) = r.players else { return el("SkeletonPlayersBar","",[]) }
+    if players.is_empty() { return empty() }
+    let max: i64 = 0
+    for p in players { if (p.size ?? 0) > max { max = p.size ?? 0 } }
+    let rows: Vec<Node> = []
+    for i in 0..players.len() {
+        let p = players[i]
+        let mine = r.viewer == .Some(p.id.clone())
+        let turn = r.turn == .Some(p.id.clone())
+        let n = p.size ?? 0
+        let coins = (p.coins ?? 0.0).to_i64()
+        let cls: str = "relative flex min-w-40 items-center gap-2.5 rounded-xl border bg-card px-4 py-2.5 text-left transition-all duration-200 hover:shadow-md"
+        if turn { cls.push(" ring-2 ring-warning ring-offset-2 dark:ring-offset-background") }
+        if r.clickable { cls.push(" cursor-pointer hover:bg-muted/50") }
+        let color = if mine { "text-primary" } else { "text-foreground" }
+        let tone = if n > 0 { "font-medium text-foreground" } else { "" }
+        rows.push(el("button",cls,[
+            if turn { div("zoom-in absolute -top-2 left-1/2 -translate-x-1/2 animate-in rounded-full bg-warning px-2 py-0.5 font-bold text-2xs text-white shadow-sm",[msg("players.turn")]) } else { empty() },
+            avatar(mine,n == max && n > 0,p.host == .Some(true)),
+            div("min-w-0 flex-1",[
+                div("flex items-center gap-1.5",[
+                    span("truncate font-semibold text-sm $color",txt(p.name)).attr("title",p.name),
+                    if mine { span("rounded bg-primary/10 px-1.5 py-0.5 font-medium text-2xs text-primary",msg("players.you")) } else { empty() }
+                ]),
+                div("mt-0.5 flex items-center gap-2 text-muted-foreground text-xs",[
+                    el("span","inline-flex items-center gap-1 $tone",[icon("Music","h-3 w-3"),txt("$n")]),
+                    span("",txt("•")),el("span","inline-flex items-center gap-1",[icon("Coins","h-3 w-3 text-warning"),txt("$coins")])
+                ])
+            ])
+        ]).key(p.id).attr("type","button").attr("click","timeline").attr("index","$i"))
+    }
+    div("w-full",[div("flex flex-wrap justify-center gap-3",move rows)])
+}
+
+@derive(std.Json)
+priv struct Collection {
+    player: Option<Person>,
+    tracks: Option<Vec<VisibleTrack>>,
+    modal: bool,
+    open: bool,
+    mounted: bool,
+}
+
+priv fn collected(card: Card, tracks: Vec<VisibleTrack>, modal: bool) -> Node {
+    let placed = card.earned_by == .Placement
+    let tone = if placed { "bg-primary/20 text-primary" } else { "bg-warning/15 dark:bg-warning/30 text-warning dark:text-warning" }
+    let glyph = if modal { "Music" } else if placed { "Target" } else { "Trophy" }
+    let labels: Vec<Node> = []
+    let year = card.year
+    if tracks.find_index({ t => t.track_id == card.track_id }) is .Some(i) {
+        year = tracks[i].year
+        labels.push(para("truncate font-medium",txt(tracks[i].title)))
+        labels.push(para("truncate text-muted-foreground text-sm",txt(tracks[i].artist)))
+    } else {
+        if modal { return empty() }
+        glyph = "Music"
+        tone = "bg-muted text-muted-foreground"
+        let method = match card.earned_by { .Placement => "placedSelf", .Bet => "wonBet", .Initial => "initial" }
+        labels.push(para("truncate font-medium",msg("playerTimeline.unknown")))
+        labels.push(para("truncate text-muted-foreground text-xs",msg("playerTimeline.$method")))
+    }
+    let id = card.track_id
+    let n = card.earned_at_round_number
+    el("Card","flex flex-row items-center gap-3 p-3",[
+        div("flex h-10 w-10 shrink-0 items-center justify-center rounded-full $tone",[icon(glyph,"h-5 w-5")]),
+        div("min-w-0 flex-1",move labels),div("flex flex-col items-end gap-2",[el("Badge","",[txt("$year")])])
+    ]).key("$id-$n")
+}
+
+priv fn collection(c: Collection) -> Node {
+    let cards: Vec<Card> = []
+    let name: str = ""
+    let host = false
+    let n: i64 = 0
+    if c.player is .Some(p) {
+        name = p.name.clone()
+        host = p.host == .Some(true)
+        cards = p.timeline.clone().unwrap_or([])
+        n = p.size ?? 0
+    }
+    sort_timeline(mut cards)
+    let tracks = c.tracks.clone().unwrap_or([])
+    let rows: Vec<Node> = []
+    for card in cards { rows.push(collected(card,tracks,c.modal)) }
+    let body = div("space-y-2",move rows)
+    if cards.is_empty() {
+        body = div("flex flex-col items-center justify-center rounded-lg border border-dashed bg-muted/30 py-8",[
+            icon("Music","mb-2 h-8 w-8 text-muted-foreground"),
+            para("text-center text-muted-foreground text-sm",msg(if c.player.is_some() { "playerTimeline.noCards" } else { "common.loading" })),
+            if c.player.is_some() { para("mt-1 text-center text-muted-foreground text-xs",msg(if c.modal { "playerTimeline.noCardsDescription" } else { "playerTimeline.collect" })) } else { empty() }
+        ])
+    }
+    let count = span("text-muted-foreground text-xs",msg("playerTimeline.cardsCount").attr("count","$n"))
+    if !c.modal {
+        if !c.mounted || (!cards.is_empty() && c.tracks.is_none()) {
+            body = div("space-y-3",[div("h-16 animate-pulse rounded bg-muted",[]),div("h-16 animate-pulse rounded bg-muted",[])])
+        }
+        return div("w-full space-y-3",[
+            div("flex items-center justify-between",[
+                el("h3","font-medium text-muted-foreground text-sm",[msg("playerTimeline.mine")]),
+                if cards.is_empty() && c.player.is_some() { count } else { empty() }
+            ]),body
+        ])
+    }
+    el("Dialog","",[el("DialogContent","",[
+        el("DialogHeader","",[el("DialogTitle","flex items-center gap-2",[
+            span("",msg("playerTimeline.title").attr("name",name)),
+            if host { span("rounded bg-info/15 px-2 py-0.5 text-2xs text-info dark:bg-info/30 dark:text-info",msg("playerTimeline.hostBadge")) } else { empty() }
+        ])]),
+        div("dialog-body-scroll space-y-4 overflow-y-auto",[div("flex items-center justify-between text-muted-foreground text-sm",[count]),body])
+    ])]).attr("open",if c.open { "true" } else { "false" })
+}

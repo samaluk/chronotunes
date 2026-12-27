@@ -39,6 +39,8 @@ pub fn root() -> u64 { 0 }
 @derive(std.Json)
 priv enum Task {
     @std.Json(rename_all: "camelCase") Draw { draw: Draw },
+    Collection { input: Collection },
+    Roster { input: Roster },
     Lobby { input: LobbyView },
     Options { input: Options },
     Entry { input: EntryEvent },
@@ -68,6 +70,8 @@ priv enum Task {
 priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
     let task = std.json.decode_bytes<Task>(request)?
     match task {
+        .Collection { input } => std.json.encode<Node>(collection(input)),
+        .Roster { input } => std.json.encode<Node>(roster(input)),
         .Lobby { input } => std.json.encode<Node>(lobby_view(input)),
         .Options { input } => std.json.encode<Node>(options(input)),
         .Entry { input } => std.json.encode<EntryView>(entry(move input)),

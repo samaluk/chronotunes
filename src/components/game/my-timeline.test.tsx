@@ -1,3 +1,5 @@
+import { NextIntlClientProvider } from "next-intl";
+import messages from "../../../messages/en.json";
 import { render, screen } from "@testing-library/react";
 import type { GenericId } from "convex/values";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
@@ -118,7 +120,12 @@ describe("MyTimeline", () => {
       <GameContext.Provider value={createGameContext(mockPlayer)}>{children}</GameContext.Provider>
     );
 
-    render(<MyTimeline />, { wrapper: TestWrapper });
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <MyTimeline />
+      </NextIntlClientProvider>,
+      { wrapper: TestWrapper },
+    );
 
     expect(screen.queryByText("No cards yet")).not.toBeNull();
     expect(screen.queryByText("Place songs on your timeline to collect cards")).not.toBeNull();
@@ -147,7 +154,12 @@ describe("MyTimeline", () => {
       <GameContext.Provider value={createGameContext(mockPlayer)}>{children}</GameContext.Provider>
     );
 
-    render(<MyTimeline />, { wrapper: TestWrapper });
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <MyTimeline />
+      </NextIntlClientProvider>,
+      { wrapper: TestWrapper },
+    );
 
     expect(screen.queryByText(CARD_REGEX)).toBeNull();
   });
@@ -185,7 +197,12 @@ describe("MyTimeline", () => {
       <GameContext.Provider value={createGameContext(mockPlayer)}>{children}</GameContext.Provider>
     );
 
-    render(<MyTimeline />, { wrapper: TestWrapper });
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <MyTimeline />
+      </NextIntlClientProvider>,
+      { wrapper: TestWrapper },
+    );
 
     expect(screen.queryByText("Song One")).not.toBeNull();
     expect(screen.queryByText("Song Two")).not.toBeNull();
@@ -216,7 +233,12 @@ describe("MyTimeline", () => {
       <GameContext.Provider value={createGameContext(mockPlayer)}>{children}</GameContext.Provider>
     );
 
-    const { container } = render(<MyTimeline />, { wrapper: TestWrapper });
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <MyTimeline />
+      </NextIntlClientProvider>,
+      { wrapper: TestWrapper },
+    );
 
     expect(container.querySelector(".lucide-target")).not.toBeNull();
   });
@@ -244,7 +266,12 @@ describe("MyTimeline", () => {
       <GameContext.Provider value={createGameContext(mockPlayer)}>{children}</GameContext.Provider>
     );
 
-    const { container } = render(<MyTimeline />, { wrapper: TestWrapper });
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <MyTimeline />
+      </NextIntlClientProvider>,
+      { wrapper: TestWrapper },
+    );
 
     expect(container.querySelector(".lucide-trophy")).not.toBeNull();
   });
@@ -272,7 +299,12 @@ describe("MyTimeline", () => {
       <GameContext.Provider value={createGameContext(mockPlayer)}>{children}</GameContext.Provider>
     );
 
-    render(<MyTimeline />, { wrapper: TestWrapper });
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <MyTimeline />
+      </NextIntlClientProvider>,
+      { wrapper: TestWrapper },
+    );
 
     const yearElements = screen.getAllByText("1990");
     expect(yearElements.length).toBeGreaterThanOrEqual(1);

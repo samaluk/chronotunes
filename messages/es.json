@@ -62,7 +62,9 @@
     "title": "Jugadores",
     "host": "Anfitrión",
     "coins": "{count} monedas",
-    "cards": "{count} {count, plural, =1 {carta} other {cartas}}"
+    "cards": "{count} {count, plural, =1 {carta} other {cartas}}",
+    "you": "Tú",
+    "turn": "TURNO"
   },
   "startGame": {
     "waitingForHost": "Esperando a que el anfitrión inicie el juego...",
@@ -271,12 +273,21 @@
     "noCards": "Aún no hay cartas",
     "noCardsDescription": "Las cartas aparecerán aquí a medida que avance el juego",
     "placed": "Colocada",
-    "won": "Ganada"
+    "won": "Ganada",
+    "mine": "Mi línea de tiempo",
+    "collect": "Coloca canciones en tu línea de tiempo para conseguir cartas",
+    "unknown": "Canción desconocida",
+    "placedSelf": "Colocada por ti",
+    "wonBet": "Ganada en una apuesta",
+    "initial": "Carta inicial"
   },
   "player": {
     "loadingAudio": "Cargando audio...",
     "playingAudio": "Audio reproduciéndose",
     "tapToEnableAudio": "Toca para activar el audio",
-    "videoUnavailable": "Video no disponible"
+    "videoUnavailable": "Video no disponible",
+    "mute": "Silenciar",
+    "unmute": "Activar el sonido",
+    "volume": "Volumen"
   }
 }

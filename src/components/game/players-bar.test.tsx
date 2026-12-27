@@ -1,3 +1,5 @@
+import { NextIntlClientProvider } from "next-intl";
+import messages from "../../../messages/en.json";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { GenericId } from "convex/values";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -45,7 +47,11 @@ describe("PlayersBar", () => {
   it("renders a skeleton while the roster loads", () => {
     // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
     playersQueryMock.mockReturnValue(undefined);
-    const { container } = render(<PlayersBar lobbyId={mockLobbyId} />);
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <PlayersBar lobbyId={mockLobbyId} />
+      </NextIntlClientProvider>,
+    );
 
     expect(container.querySelector(".animate-pulse")).not.toBeNull();
   });
@@ -63,7 +69,11 @@ describe("PlayersBar", () => {
       }),
     ]);
 
-    render(<PlayersBar lobbyId={mockLobbyId} />);
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <PlayersBar lobbyId={mockLobbyId} />
+      </NextIntlClientProvider>,
+    );
 
     expect(screen.getByText("Host")).toBeInTheDocument();
     expect(screen.getByText("Rival")).toBeInTheDocument();

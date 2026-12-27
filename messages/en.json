@@ -62,7 +62,9 @@
     "title": "Players",
     "host": "Host",
     "coins": "{count} coins",
-    "cards": "{count} {count, plural, =1 {card} other {cards}}"
+    "cards": "{count} {count, plural, =1 {card} other {cards}}",
+    "you": "You",
+    "turn": "TURN"
   },
   "startGame": {
     "waitingForHost": "Waiting for host to start the game...",
@@ -271,12 +273,21 @@
     "noCards": "No cards yet",
     "noCardsDescription": "Cards will appear here as the game progresses",
     "placed": "Placed",
-    "won": "Won"
+    "won": "Won",
+    "mine": "My Timeline",
+    "collect": "Place songs on your timeline to collect cards",
+    "unknown": "Unknown Track",
+    "placedSelf": "Placed yourself",
+    "wonBet": "Won from bet",
+    "initial": "Initial placement"
   },
   "player": {
     "loadingAudio": "Loading audio...",
     "playingAudio": "Audio playing",
     "tapToEnableAudio": "Tap to enable audio",
-    "videoUnavailable": "Video unavailable"
+    "videoUnavailable": "Video unavailable",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "volume": "Volume"
   }
 }
