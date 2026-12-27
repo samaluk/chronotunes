@@ -39,6 +39,8 @@ pub fn root() -> u64 { 0 }
 @derive(std.Json)
 priv enum Task {
     @std.Json(rename_all: "camelCase") Draw { draw: Draw },
+    PublicBets { phase: Phase, live: bool, rows: Vec<BetFlags> },
+    PublicTrack { phase: Phase, round: str, track: PublicTrack },
     Level { input: Level },
     Stage { input: Stage },
     Screen { input: Screen },
@@ -73,6 +75,8 @@ priv enum Task {
 priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
     let task = std.json.decode_bytes<Task>(request)?
     match task {
+        .PublicBets { phase, live, rows } => std.json.encode<Vec<PublicBet>>(public_bets(phase, live, rows)),
+        .PublicTrack { phase, round, track } => std.json.encode<PublicTrack>(public_track(phase, round, track)),
         .Level { input } => std.json.encode<Volume>(level(input)),
         .Stage { input } => std.json.encode<Node>(stage(input)),
         .Screen { input } => std.json.encode<Node>(screen(input)),

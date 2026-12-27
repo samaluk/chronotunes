@@ -9,7 +9,6 @@ const projection = v.object({
   reveal: v.boolean(),
   details: v.boolean(),
   finished: v.boolean(),
-  previews: v.boolean(),
 });
 
 export function project(input: {
@@ -19,7 +18,6 @@ export function project(input: {
   viewer?: string;
   seats?: string[];
   host?: boolean;
-  live?: boolean;
 }) {
   const result = decide({ project: { input } });
   if (!validate(projection, result)) throw new Error("Invalid viewer projection");
