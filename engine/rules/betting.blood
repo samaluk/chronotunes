@@ -5,14 +5,14 @@ priv struct Seat {
     @std.Json(rename: "_id") id: str,
     @std.Json(rename: "displayName") name: str,
     @std.Json(rename: "isHost") host: bool,
-    coins: i64,
+    coins: Option<f64>,
 }
 
 @derive(std.Json)
 priv struct Wager {
     @std.Json(rename_all: "camelCase") player_id: str,
     player_display_name: str,
-    proposed_index: i64,
+    proposed_index: Option<f64>,
     locked_in: bool,
     declined_to_bet: bool,
 }
@@ -26,7 +26,7 @@ priv struct Betting {
     me: Option<Seat>,
     players: Vec<Seat>,
     turn: Option<str>,
-    placement: Option<i64>,
+    placement: Option<f64>,
     bets: Vec<Wager>,
     timeline: Vec<Card>,
     known: Vec<VisibleTrack>,
@@ -62,16 +62,16 @@ priv fn rights(b: Betting) -> Rights {
     let .Some(me) = b.me else { return r }
     r.viewer = me.id.clone()
     r.name = me.name.clone()
-    r.coins = me.coins
+    r.coins = coins(me.coins)
     r.mine = b.turn == .Some(me.id.clone())
     for w in b.bets {
         if w.player_id != me.id { continue }
         r.lock = w.locked_in
         r.declined = w.declined_to_bet && !r.lock
-        if !r.lock && !r.declined { r.preview = .Some(w.proposed_index) }
+        if !r.lock && !r.declined { r.preview = .Some(stored_slot(w.proposed_index)) }
     }
     r.decline = !r.mine && !r.lock && !r.declined
-    r.bet = !r.mine && !r.lock && me.coins >= BET_COST
+    r.bet = !r.mine && !r.lock && r.coins >= BET_COST
     r.resolve = me.host && b.turn.is_some() && !b.players.any({ p =>
         b.turn != .Some(p.id.clone()) && !b.bets.any({ w => w.player_id == p.id && (w.locked_in || w.declined_to_bet) })
     })
@@ -79,7 +79,7 @@ priv fn rights(b: Betting) -> Rights {
 }
 
 priv fn occupied(b: Betting, r: Rights, index: i64) -> bool {
-    b.bets.any({ w => w.locked_in && w.player_id != r.viewer && w.proposed_index == index })
+    b.bets.any({ w => w.locked_in && w.player_id != r.viewer && stored_slot(w.proposed_index) == index })
 }
 
 priv fn arrow(count: i64, forbidden: Option<i64>, at: i64, down: bool) -> str {
@@ -95,9 +95,9 @@ priv fn arrow(count: i64, forbidden: Option<i64>, at: i64, down: bool) -> str {
 }
 
 priv fn bet_key(b: Betting, r: Rights, index: i64, down: bool) -> str {
-    let action = arrow(b.timeline.len().to_i64()+1,b.placement,index,down)
+    let action = arrow(b.timeline.len().to_i64()+1,visible_slot(b.placement),index,down)
     for w in b.bets {
-        let slot = w.proposed_index
+        let slot = stored_slot(w.proposed_index)
         if action == "preview:$slot" && w.locked_in && w.player_id != r.viewer { return "stop" }
     }
     action
@@ -114,14 +114,14 @@ priv fn coin(name: str, locked: bool, blocked: bool, preview: bool) -> Node {
 }
 
 priv fn zone(b: Betting, r: Rights, index: i64, active: bool) -> Node {
-    let reserved = b.placement == .Some(index)
+    let reserved = visible_slot(b.placement) == .Some(index)
     let taken = occupied(b,r,index)
     let disabled = !r.bet || reserved || taken
     let label = msg("betting.openSlot")
     let chips: Vec<Node> = []
     let mine = false
     for w in b.bets {
-        if w.declined_to_bet || w.proposed_index != index { continue }
+        if w.declined_to_bet || stored_slot(w.proposed_index) != index { continue }
         let own = w.player_id == r.viewer
         if own { mine = true }
         if w.locked_in { label = msg("betting.playersSlot").attr("name",w.player_display_name) }
@@ -193,7 +193,7 @@ priv fn betting(move b: Betting) -> Interaction {
     }
     if r.bet && raw is .Some(i) {
         result.discarded = occupied(b,r,i)
-        if !result.discarded && raw != b.placement && i >= 0 && i <= b.timeline.len().to_i64() {
+        if !result.discarded && raw != visible_slot(b.placement) && i >= 0 && i <= b.timeline.len().to_i64() {
             result.selected = raw
         }
         result.keys.insert("ArrowUp",bet_key(b,r,i,false))

@@ -4,7 +4,7 @@ import { v } from "convex/values";
 
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { findCurrentRound, getLobbyPlayers, roundWagers } from "./lib/game_context";
+import { getLobbyPlayers, roundWagers } from "./lib/game_context";
 import { randomSeed } from "./lib/track_selection";
 import { decide } from "../engine/bridge/wasm";
 import { handover } from "./lib/lobby_settings";
@@ -12,7 +12,7 @@ import { applyHandover } from "./lobbies";
 
 const recovery = v.object({
   roster: v.boolean(),
-  reassign: v.boolean(),
+  turn: v.union(v.id("players"), v.null()),
   absences,
   ...handover.fields,
   successor: v.union(v.string(), v.null()),
@@ -23,15 +23,16 @@ async function readRoster(
   lobby: Doc<"lobbies">,
   host: Awaited<ReturnType<typeof observe>>,
 ) {
-  const [players, round] = await Promise.all([
+  const [players, game] = await Promise.all([
     getLobbyPlayers(ctx, lobby._id),
-    lobby.status === "in_game" ? findCurrentRound(ctx, lobby) : null,
+    lobby.status === "in_game" && lobby.activeGameId ? ctx.db.get(lobby.activeGameId) : null,
   ]);
+  const round = game?.currentRoundId ? await ctx.db.get(game.currentRoundId) : null;
   const [{ candidates, seats }, bets] = await Promise.all([
     attendance(ctx, players, host),
     round?.phase === "betting" ? roundWagers(ctx, round._id) : [],
   ]);
-  return { candidates, seats, players, round, bets };
+  return { candidates, seats, players, round, bets, order: game?.turnOrder };
 }
 
 function recoveryPlan(input: unknown) {
@@ -66,24 +67,26 @@ export async function reconcile(
   };
   const pending = recoveryPlan({ ...input, candidates: [host], transfer: false });
   if (!pending.roster) return applyHandover(ctx, lobby, pending);
-  const { candidates, seats, players, round, bets } = await readRoster(ctx, lobby, host);
+  const { candidates, seats, players, round, bets, order } = await readRoster(ctx, lobby, host);
+  const previous = players.find((p) => p.sessionId === lobby.hostSessionId);
   const plan = recoveryPlan({
     ...input,
     transfer: true,
-    candidates,
+    candidates: candidates.map(({ entries }, i) => ({ id: players[i]._id, entries })),
+    host: previous?._id ?? host.id,
+    order,
     seats,
     turn: round?.turnPlayerId,
     phase: round?.phase,
     wagers: charges(bets),
   });
-  const successor = players.find((p) => p.sessionId === plan.successor);
+  const successor = players.find((p) => p._id === plan.successor);
   if (successor) {
-    const previous = players.find((p) => p.sessionId === lobby.hostSessionId);
     if (previous) await ctx.db.patch(previous._id, { isHost: false });
     await saveAbsences(ctx, round?._id, plan.absences);
-    if (round && plan.reassign) {
-      await ctx.db.patch(round.gameId, { turnPlayerId: successor._id });
-      await ctx.db.patch(round._id, { turnPlayerId: successor._id, placementPreview: undefined });
+    if (round && plan.turn) {
+      await ctx.db.patch(round.gameId, { turnPlayerId: plan.turn });
+      await ctx.db.patch(round._id, { turnPlayerId: plan.turn, placementPreview: undefined });
     }
   }
   await applyHandover(ctx, lobby, plan, successor);
