@@ -3,7 +3,8 @@ import { ConvexError, type Infer, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import { query } from "./_generated/server";
-import type { MutationCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { lobbyCode } from "../engine/bridge/entry";
 import { getLobbyPlayers } from "./lib/game_context";
 import {
   DEFAULT_SETTINGS,
@@ -14,14 +15,17 @@ import {
 } from "./lib/lobby_settings";
 import { mutationWithSession } from "./lib/sessions";
 
-const normalizeLobbyCode = (code: string) => code.trim().toUpperCase();
+function findLobby(ctx: QueryCtx, raw: string) {
+  const code = lobbyCode(raw);
+  if (!code) return null;
+  return ctx.db
+    .query("lobbies")
+    .withIndex("by_code", (q) => q.eq("code", code))
+    .first();
+}
 
 const getLobbyByCode = async (ctx: MutationCtx, code: string) => {
-  const lobby = await ctx.db
-    .query("lobbies")
-    .withIndex("by_code", (q) => q.eq("code", normalizeLobbyCode(code)))
-    .first();
-
+  const lobby = await findLobby(ctx, code);
   if (!lobby) {
     throw new ConvexError("Lobby not found");
   }
@@ -34,10 +38,9 @@ export const create = mutationWithSession({
     displayName: v.string(),
   },
   handler: async (ctx, args) => {
-    const { displayName } = args;
     const { sessionId } = ctx;
 
-    roomPlan({ action: "name", length: displayName.length });
+    const { name: displayName } = roomPlan({ action: "name", name: args.displayName });
 
     const code = await generateLobbyCode(ctx);
     const lobbyId = await ctx.db.insert("lobbies", {
@@ -74,10 +77,10 @@ export const join = mutationWithSession({
     displayName: v.string(),
   },
   handler: async (ctx, args) => {
-    const { code, displayName } = args;
+    const { code } = args;
     const { sessionId } = ctx;
 
-    roomPlan({ action: "name", length: displayName.length });
+    const { name: displayName } = roomPlan({ action: "name", name: args.displayName });
 
     const lobby = await getLobbyByCode(ctx, code);
 
@@ -152,13 +155,7 @@ export async function applyHandover(
 export const get = query({
   args: { code: v.string() },
   handler: async (ctx, args) => {
-    const { code } = args;
-
-    const lobby = await ctx.db
-      .query("lobbies")
-      .withIndex("by_code", (q) => q.eq("code", normalizeLobbyCode(code)))
-      .first();
-
+    const lobby = await findLobby(ctx, args.code);
     if (!lobby) return null;
     const {
       _id,

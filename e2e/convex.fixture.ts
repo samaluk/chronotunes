@@ -31,10 +31,12 @@ type ConnectionState = {
 type FixtureState = {
   connections: Set<ConnectionState>;
   released: boolean;
+  pendingFailure?: (reject: () => void) => void;
 };
 
 export interface ConvexFixtureControls {
   releaseLobby: () => void;
+  holdNextMutation: () => Promise<() => void>;
 }
 
 /**
@@ -48,7 +50,13 @@ export interface ConvexFixtureControls {
 export async function installConvexFixture(page: Page): Promise<ConvexFixtureControls> {
   const state: FixtureState = { connections: new Set(), released: false };
   await page.routeWebSocket(isConvexWebSocket, (route) => registerConnection(route, state));
-  return { releaseLobby: () => releaseLobby(state) };
+  return {
+    releaseLobby: () => releaseLobby(state),
+    holdNextMutation: () =>
+      new Promise((resolve) => {
+        state.pendingFailure = resolve;
+      }),
+  };
 }
 
 function registerConnection(route: WebSocketRoute, state: FixtureState): void {
@@ -58,7 +66,7 @@ function registerConnection(route: WebSocketRoute, state: FixtureState): void {
     serverVersion: { querySet: 0, timestamp: 0 },
   };
   state.connections.add(connection);
-  route.onMessage((rawMessage) => handleMessage(rawMessage, connection, state.released));
+  route.onMessage((rawMessage) => handleMessage(rawMessage, connection, state));
   route.onClose(() => state.connections.delete(connection));
 }
 
@@ -87,7 +95,7 @@ function flushPendingLobbyQueries(connection: ConnectionState): void {
 function handleMessage(
   rawMessage: string | Buffer,
   connection: ConnectionState,
-  released: boolean,
+  state: FixtureState,
 ): void {
   const message = parseMessage(rawMessage);
   if (message === null) {
@@ -95,11 +103,27 @@ function handleMessage(
   }
 
   if (message.type === "ModifyQuerySet") {
-    handleQuerySetModification(message, connection, released);
+    handleQuerySetModification(message, connection, state.released);
     return;
   }
 
   if (message.type === "Mutation") {
+    if (state.pendingFailure) {
+      const reject = state.pendingFailure;
+      delete state.pendingFailure;
+      reject(() =>
+        connection.route.send(
+          JSON.stringify({
+            type: "MutationResponse",
+            requestId: message.requestId,
+            success: false,
+            result: "Room request failed",
+            logLines: [],
+          }),
+        ),
+      );
+      return;
+    }
     handleMutation(message, connection);
   }
 }
