@@ -11,19 +11,20 @@ priv struct Request {
 @derive(std.Json)
 priv enum Response {
     @std.Json(rename_all: "camelCase") Accepted { position: Position, writes: Writes },
-    Rejected { reason: Rejection },
+    Rejected { reason: Rejection, message: str },
     Malformed { offset: u64, expected: str },
 }
 
 priv fn answer(request: [u8]) -> Response fails { std.json.Bad } {
     let asked = std.json.decode_bytes<Request>(request)?
     let previous = asked.position.round.clone()
+    let winner = recorded_winner(asked.position)
     match move (try execute(asked.position, asked.command, asked.expected_round_id)) {
         .Ok(position) => {
-            let changes = writes(previous,position,asked.command,asked.now ?? 0)
+            let changes = writes(previous, winner, position, asked.command, asked.now ?? 0)
             .Accepted { position, writes: changes }
         }
-        .Err(reason) => .Rejected { reason }
+        .Err(reason) => .Rejected { reason, message: rejection_message(asked.command,reason) }
     }
 }
 
@@ -87,7 +88,7 @@ priv enum Task {
     CliFailure { ran: bool, success: bool, valid: bool },
     References { items: Vec<Lookup> },
     Report { input: Report },
-    ValidSlot { index: Option<f64> },
+    SlotError { index: Option<f64> },
     Derive { items: Vec<Option<PlaylistItem>> },
     Import { items: Vec<ImportItem>, mode: str },
     Providers { token: bool, client: bool, secret: bool, video: bool },
@@ -150,7 +151,7 @@ priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
         .CliFailure { ran, success, valid } => std.json.encode<str>(cli_failure(ran,success,valid)),
         .References { items } => std.json.encode<References>(references(items)),
         .Report { input } => std.json.encode<str>(format_report(input)),
-        .ValidSlot { index } => std.json.encode<bool>(index is .Some(n) && safe(n)),
+        .SlotError { index } => std.json.encode<str>(if index is .Some(n) && safe(n) { "" } else { "Proposed index must be a whole number" }),
         .Derive { items } => std.json.encode<Derivation>(derive(items)),
         .Import { items, mode } => std.json.encode<ImportPlan>(plan_import(items,mode)),
         .Providers { token, client, secret, video } => std.json.encode<Providers>(providers(token,client,secret,video)),

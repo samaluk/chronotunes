@@ -1,12 +1,28 @@
 namespace chronotunes
 
 @derive(std.Json, Eq, Hash, Show)
+pub struct RoundHistory {
+    @std.Json(rename_all: "camelCase") pub track_id: str,
+    pub departed_deal: Option<Vec<str>>,
+}
+
+@derive(std.Json, Eq, Hash, Show)
+pub struct DealtCard { @std.Json(rename: "trackId") pub track_id: str }
+
+@derive(std.Json, Eq, Hash, Show)
+pub struct DrawHistory {
+    pub rounds: Vec<RoundHistory>,
+    pub timelines: Vec<Vec<DealtCard>>,
+}
+
+@derive(std.Json, Eq, Hash, Show)
 pub struct Draw {
     @std.Json(rename_all: "camelCase") pub catalog: Vec<Track>,
     pub min_year: i64,
     pub max_year: i64,
     pub seed: u64,
-    pub used: Vec<str>,
+    pub used: Option<Vec<str>>,
+    pub history: Option<DrawHistory>,
 }
 
 /// SplitMix64. Scaling the high word keeps the product within u64 for any Convex collection.
@@ -21,7 +37,16 @@ priv fn pick(mut state: u64, count: u64) -> u64 {
 
 priv fn eligible(draw: Draw) -> Vec<u64> {
     let used = Map.new<str, bool>()
-    for id in draw.used { used.insert(id.clone(), true) }
+    if draw.used is .Some(ids) { for id in ids { used.insert(id.clone(), true) } }
+    if draw.history is .Some(history) {
+        for round in history.rounds {
+            used.insert(round.track_id.clone(), true)
+            if round.departed_deal is .Some(ids) { for id in ids { used.insert(id.clone(), true) } }
+        }
+        for timeline in history.timelines {
+            for card in timeline { used.insert(card.track_id.clone(), true) }
+        }
+    }
     let available: Vec<u64> = []
     for i in 0..draw.catalog.len() {
         let track = draw.catalog[i]
