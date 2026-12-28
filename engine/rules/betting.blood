@@ -256,6 +256,6 @@ priv fn betting(move b: Betting) -> Interaction {
             icon("Loader2","h-4 w-4 animate-spin"),span("text-muted-foreground text-sm",msg(activity))
         ]))
     }
-    result.tree = div("w-full space-y-4",move body)
+    result.tree = div("w-full space-y-4",move body).attr("data-round-shortcuts","true")
     result
 }

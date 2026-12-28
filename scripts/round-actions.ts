@@ -395,3 +395,321 @@ test("a returning bettor waits for the saved preview before declining", async ({
   await expect(page.getByText(en.betting.declinedToBet)).toBeVisible();
   expect(errors).toStrictEqual([]);
 });
+
+test("language controls isolate keyboard events from a saved wager", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { turn, owner, lobbyId } = await deal([context, second, third], errors, heldActions().hold);
+  const { page } = owner;
+  await button(turn, en.placing.confirmPlacement).click();
+  await button(page, en.betting.openSlot).click();
+  await expect(button(page, en.betting.confirmBet)).toBeEnabled();
+  const language = button(page, en.locale.selectLanguage);
+  await language.press("Enter");
+  await button(page, "English").press("Escape");
+  await expect(language).toBeFocused();
+  await language.press("Enter");
+  await page.getByText(en.locale.selectLanguage, { exact: true }).click();
+  await expect(language).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(language).toHaveAttribute("aria-expanded", "false");
+  await expect(language).toBeFocused();
+  await expect(button(page, en.betting.confirmBet)).toBeEnabled();
+  await language.press("Enter");
+  await language.evaluate((trigger) => trigger.blur());
+  await page.keyboard.press("Escape");
+  await expect(language).toBeFocused();
+  await expect(language).toHaveAttribute("aria-expanded", "false");
+  await language.press("Enter");
+  await button(page, "Español").press("Tab");
+  await expect(button(page, en.lobby.leave)).toBeFocused();
+  await expect(language).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Escape");
+  await expect(button(page, en.betting.confirmBet)).toBeEnabled();
+  expect(await client.query(api.bets.listForRound, { lobbyId })).toMatchObject([
+    { proposedIndex: 1 },
+  ]);
+  await button(page, en.betting.confirmBet).press("Escape");
+  await expect(button(page, en.betting.confirmBet)).toHaveCount(0);
+  expect(await client.query(api.bets.listForRound, { lobbyId })).toStrictEqual([]);
+  expect(errors).toStrictEqual([]);
+});
+
+test("a second tab removing a preview cannot submit a second decline", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { capture, hold } = heldActions();
+  const { turn, owner } = await deal([context, second, third], errors, hold);
+  const { page } = owner;
+  await button(turn, en.placing.confirmPlacement).click();
+  await button(page, en.betting.openSlot).click();
+  const sibling = await page.context().newPage();
+  await sibling.goto(page.url());
+  await expect(button(sibling, en.betting.confirmBet)).toBeEnabled();
+  const request = capture("rounds:declineBet");
+  const decline = button(page, en.betting.declineBet);
+  await decline.click();
+  const pending = await request.first;
+  await button(sibling, en.common.cancel).click();
+  await expect(button(page, en.betting.confirmBet)).toHaveCount(0);
+  await expect(decline).toBeDisabled();
+  pending.forward();
+  await expect(toast(page, en.betting.failedToDecline)).toBeVisible();
+  request.stop();
+  await decline.click();
+  await expect(page.getByText(en.betting.declinedToBet)).toBeVisible();
+  expect(errors).toStrictEqual([]);
+});
+
+test("host transfers keep a pending decline and a queued cancellation", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { capture, hold } = heldActions();
+  const { owner, turn, turnName, code } = await deal([context, second, third], errors, hold);
+  const { page } = owner;
+  await button(turn, en.placing.confirmPlacement).click();
+  await button(page, en.betting.openSlot).click();
+  const decline = capture("rounds:declineBet");
+  const buttonDecline = button(page, en.betting.declineBet);
+  await buttonDecline.click();
+  const pending = await decline.first;
+  await makeGuestHost(page, code, turnName);
+  await expect(button(turn, en.game.resumeRound)).toBeEnabled();
+  await expect(buttonDecline).toBeDisabled();
+  pending.reject();
+  await expect(toast(page, en.betting.failedToDecline)).toBeVisible();
+  await button(page, en.common.cancel).click();
+  await expect(button(page, en.common.cancel)).toHaveCount(0);
+  const preview = capture("bets:preview");
+  const cancel = capture("bets:cancel");
+  await button(page, en.betting.openSlot).click();
+  const saved = await preview.first;
+  await page.keyboard.press("Escape");
+  await makeGuestHost(turn, code, owner.name);
+  await expect(button(turn, en.game.resumeRound)).toHaveCount(0);
+  saved.forward();
+  await expect(page.getByText(en.betting.cancellingBet)).toBeVisible();
+  (await cancel.first).forward();
+  await expect(button(page, en.common.cancel)).toHaveCount(0);
+  expect([decline.frames.length, preview.frames.length, cancel.frames.length]).toStrictEqual([
+    1, 1, 1,
+  ]);
+  expect(errors).toStrictEqual([]);
+});
+
+async function observePlayer(page: Page) {
+  await page.addInitScript(() => {
+    window.addEventListener("synthetic-player-state", (event) => {
+      if (event instanceof CustomEvent)
+        document.documentElement.dataset["playback"] = JSON.stringify(event.detail);
+    });
+  });
+}
+
+test("active games read saved player preferences independently without rewriting them", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { owner } = await deal([context, second, third], errors, heldActions().hold);
+  const { page } = owner;
+  await observePlayer(page);
+  for (const [volume, muted, display, silent] of [
+    [null, null, 80, false],
+    ["0", "false", 0, false],
+    ["42", "false", 42, false],
+    ["45", "true", 0, true],
+    ["-20", "false", 0, false],
+    ["275", "false", 100, false],
+    ["null", "false", 80, false],
+    ['"50"', "true", 0, true],
+    ["39", "null", 39, false],
+    ["37", '"no"', 37, false],
+    ["{", "true", 0, true],
+    ["[]", "{}", 80, false],
+    ["42.5", "false", 42.5, false],
+    ["1e999", "false", 80, false],
+    ["y", "n", 80, false],
+  ] as const) {
+    await page.evaluate(
+      ({ volume, muted }) => {
+        for (const [key, value] of [
+          ["chronotunes-volume", volume],
+          ["chronotunes-muted", muted],
+        ] as const) {
+          if (value === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, value);
+        }
+      },
+      { volume, muted },
+    );
+    await page.reload();
+    await expect(page.getByText(en.player.videoUnavailable)).toBeVisible();
+    await expect(page.getByRole("slider", { name: en.player.volume })).toHaveAttribute(
+      "aria-valuetext",
+      String(display),
+    );
+    await expect(button(page, silent ? en.player.unmute : en.player.mute)).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-playback",
+      JSON.stringify({ volume: display / 100, muted: silent, playing: true }),
+    );
+    expect(
+      await page.evaluate(() => [
+        localStorage.getItem("chronotunes-volume"),
+        localStorage.getItem("chronotunes-muted"),
+      ]),
+    ).toStrictEqual([volume, muted]);
+  }
+  expect(errors).toStrictEqual([]);
+});
+
+test("compact player gates audio and ignores late SDK notifications after failure", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { owner } = await deal([context, second, third], errors, heldActions().hold);
+  const { page } = owner;
+  await observePlayer(page);
+  await page.addInitScript(() => {
+    window.addEventListener("synthetic-player-start", (event) => {
+      if (!(event instanceof CustomEvent)) return;
+      event.preventDefault();
+      const handlers: unknown = event.detail;
+      if (!handlers || typeof handlers !== "object") throw new Error("Missing SDK callbacks");
+      const isCallback = (value: unknown): value is () => void => typeof value === "function";
+      for (const [name, callback] of Object.entries(handlers)) {
+        if (isCallback(callback)) window.addEventListener(name, callback);
+      }
+    });
+  });
+  const signal = async (name: string) =>
+    page.evaluate((type) => window.dispatchEvent(new Event(type)), name);
+  const playback = (volume: number, muted: boolean, playing: boolean) =>
+    expect(page.locator("html")).toHaveAttribute(
+      "data-playback",
+      JSON.stringify({ volume, muted, playing }),
+    );
+  await page.setViewportSize({ width: 767, height: 900 });
+  await page.reload();
+  await playback(0, true, false);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await playback(0.8, false, true);
+  await page.setViewportSize({ width: 767, height: 900 });
+  await button(page, en.player.tapToEnableAudio).click();
+  await signal("onPlay");
+  await expect(page.getByText(en.player.playingAudio)).toBeVisible();
+  await page.getByRole("slider", { name: en.player.volume }).press("ArrowDown");
+  await playback(0.79, false, true);
+  await button(page, en.player.mute).click();
+  await playback(0, true, true);
+  await button(page, en.player.unmute).click();
+  await playback(0.79, false, true);
+  await signal("onError");
+  await expect(page.getByText(en.player.videoUnavailable)).toBeVisible();
+  await signal("onReady");
+  await signal("onPlay");
+  await expect(page.getByText(en.player.videoUnavailable)).toBeVisible();
+  expect(errors).toStrictEqual([]);
+});
+
+async function checkMenuKeys(page: Page, label: string) {
+  const language = button(page, label);
+  for (const focus of ["heading", "document"]) {
+    await language.press("Enter");
+    if (focus === "heading") await page.getByText(label, { exact: true }).click();
+    else await language.evaluate((trigger) => trigger.blur());
+    for (const key of ["ArrowDown", "ArrowUp", "Enter"]) await page.keyboard.press(key);
+    await expect(language).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(language).toBeFocused();
+    await expect(language).toHaveAttribute("aria-expanded", "false");
+  }
+}
+
+for (const [locale, copy] of [
+  ["en", en],
+  ["es", es],
+] as const) {
+  test(`${locale} placing shortcuts leave focused controls alone`, async ({ browser, context }) => {
+    await using second = await browser.newContext({ serviceWorkers: "block" });
+    await using third = await browser.newContext({ serviceWorkers: "block" });
+    const errors: string[] = [];
+    const { hold, capture } = heldActions();
+    const { turn, owner, lobbyId } = await deal([context, second, third], errors, hold);
+    await turn
+      .context()
+      .addCookies([{ name: "locale", value: locale, url: "http://127.0.0.1:37856" }]);
+    await turn.setViewportSize({ width: 767, height: 900 });
+    await turn.addInitScript(() =>
+      window.addEventListener("synthetic-player-start", (event) => event.preventDefault()),
+    );
+    await turn.reload();
+    const first = turn.getByRole("button", {
+      name: /^(Before |Antes de )/,
+      pressed: true,
+      disabled: false,
+    });
+    await expect(first).toBeEnabled();
+    await expect(owner.page.getByRole("button", { name: /^Before /, pressed: true })).toBeVisible();
+    const submit = capture("rounds:submitPlacement");
+    const preview = capture("rounds:setPlacementPreview");
+    await checkMenuKeys(turn, copy.locale.selectLanguage);
+    const mute = button(turn, copy.player.mute);
+    await mute.press("ArrowDown");
+    await mute.press("Enter");
+    await expect(button(turn, copy.player.unmute)).toBeVisible();
+    expect(await turn.evaluate(() => localStorage.getItem("chronotunes-muted"))).toBe("true");
+    await button(turn, copy.player.unmute).press("Space");
+    const slider = turn.getByRole("slider", { name: copy.player.volume });
+    await slider.press("ArrowDown");
+    await expect(slider).toHaveValue("79");
+    await slider.press("ArrowUp");
+    await expect(slider).toHaveValue("80");
+    const enable = button(turn, copy.player.tapToEnableAudio);
+    await enable.press("ArrowDown");
+    await enable.press("Enter");
+    await expect(turn.getByText(copy.player.loadingAudio)).toBeVisible();
+    const timeline = turn.getByRole("button").filter({ hasText: owner.name }).first();
+    await timeline.press("ArrowDown");
+    await timeline.press("Enter");
+    await expect(turn.getByRole("dialog")).toBeVisible();
+    await turn.keyboard.press("Escape");
+    await expect(turn.getByRole("dialog")).toHaveCount(0);
+    expect(submit.frames).toHaveLength(0);
+    expect(preview.frames).toHaveLength(0);
+    expect(await client.query(api.rounds.getCurrent, { lobbyId })).toMatchObject({
+      phase: "placing",
+      placementPreview: { proposedIndex: 0 },
+    });
+    preview.stop();
+    await first.press("ArrowDown");
+    await expect(owner.page.getByRole("button", { name: /^After /, pressed: true })).toBeVisible();
+    if (locale === "es")
+      await turn.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+    await turn.keyboard.press("Enter");
+    (await submit.first).forward();
+    await expect(button(owner.page, en.betting.openSlot)).toBeEnabled();
+    expect(submit.frames).toHaveLength(1);
+    expect(errors).toStrictEqual([]);
+  });
+}

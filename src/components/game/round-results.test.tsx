@@ -132,6 +132,7 @@ const createContextValue = (
     me: mockPlayers[0],
     phase: "resolved" as const,
     players: mockPlayers,
+    timeline: [],
     revealedTracks: [],
     selectedPlayerForTimeline: null,
     showLiveBets: false,

@@ -4,7 +4,7 @@ import { BettingPanel } from "./betting-panel";
 import { useGame } from "./game-context";
 export function BettingPhaseContent() {
   const {
-    state: { lobby, me, players, currentRound, track, turnPlayer, revealedTracks },
+    state: { lobby, me, players, currentRound, track, timeline, revealedTracks },
   } = useGame();
   const renderView = useView();
   const tree = view({
@@ -30,7 +30,7 @@ export function BettingPhaseContent() {
         track={track}
         turnPlayerId={currentRound.turnPlayerId}
         turnPlayerPlacementIndex={currentRound.placement?.proposedIndex ?? null}
-        turnPlayerTimeline={turnPlayer?.timeline ?? currentRound.departedTimeline ?? []}
+        turnPlayerTimeline={timeline}
       />
     ),
   });

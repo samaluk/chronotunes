@@ -51,6 +51,7 @@ export interface GameState {
   showLiveBets: boolean;
   track: TrackInfo | null;
   turnPlayer: Omit<Doc<"players">, "sessionId"> | null;
+  timeline: Doc<"players">["timeline"];
   turnSeconds: number | undefined;
 }
 
@@ -97,7 +98,7 @@ export interface DerivedRoundState {
  * rendering.
  */
 export function deriveRoundState(args: {
-  selected?: Id<"players">;
+  selected?: string;
   currentRound: CurrentRound | null;
   game: Doc<"games"> | null;
   me: Omit<Doc<"players">, "sessionId"> | null;

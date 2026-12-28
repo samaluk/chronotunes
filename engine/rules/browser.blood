@@ -57,14 +57,14 @@ priv fn language_tree(s: Language, current: str, id: str) -> Node {
         children.push(div("absolute top-full right-0 z-50 mt-2 w-40 rounded-md border bg-popover p-1 shadow-lg",[
             div("px-2 py-1.5 font-semibold text-muted-foreground text-sm",[msg("locale.selectLanguage")]),
             div("space-y-1",[language_choice("en",current),language_choice("es",current)])
-        ]))
+        ]).attr("tabIndex","-1"))
     }
     if s.notice == "locale.failed" {
         children.push(para("absolute top-full right-0 z-40 mt-2 w-48 rounded-md border bg-popover p-3 text-sm text-destructive shadow-lg",msg(s.notice)).attr("role","alert"))
     } else if s.notice == "locale.saved" {
         children.push(para("sr-only",msg(s.notice)).attr("role","status"))
     }
-    div("relative",move children).attr("escape",if opened { "dismiss" } else { "" })
+    div("relative",move children).attr("blurOutside",if opened { "blur" } else { "" }).attr("escape",if opened { "dismiss" } else { "" })
 }
 
 priv fn language(locale: str, id: str, move state: Option<Language>, action: str) -> LanguageReply {
@@ -80,6 +80,8 @@ priv fn language(locale: str, id: str, move state: Option<Language>, action: str
     } else if action == "toggle" {
         s.open = !s.open
         s.notice = ""
+    } else if action == "blur" {
+        s.open = false
     } else if s.open && (action == "dismiss" || !language_name(action).is_empty()) {
         s.open = false
         if action != "dismiss" && action != locale {

@@ -23,7 +23,7 @@ priv fn avatar(mine: bool, leader: bool, host: bool) -> Node {
 }
 
 priv fn roster(r: Roster) -> Node {
-    let .Some(players) = r.players else { return el("SkeletonPlayersBar","",[]) }
+    let .Some(players) = r.players else { return loading_roster(true) }
     if players.is_empty() { return empty() }
     let max: i64 = 0
     for p in players { if (p.size ?? 0) > max { max = p.size ?? 0 } }
@@ -134,4 +134,25 @@ priv fn collection(c: Collection) -> Node {
         ])]),
         div("dialog-body-scroll space-y-4 overflow-y-auto",[div("flex items-center justify-between text-muted-foreground text-sm",[count]),body])
     ])]).attr("open",if c.open { "true" } else { "false" })
+}
+
+priv fn skeleton(cls: str) -> Node { el("Skeleton",cls,[]) }
+
+priv fn loading_roster(compact: bool) -> Node {
+    let rows: Vec<Node> = []
+    for i in 0..4 {
+        if compact {
+            rows.push(div("flex min-w-[140px] items-center gap-2 rounded-lg border bg-card px-3 py-2",[
+                skeleton("h-8 w-8 rounded-full"),
+                div("flex-1 space-y-1",[skeleton("h-4 w-16"),skeleton("h-3 w-12")])
+            ]).key("player-bar-$i"))
+        } else {
+            rows.push(div("flex items-center gap-3 rounded-lg border bg-card p-3",[
+                skeleton("h-10 w-10 rounded-full"),
+                div("flex-1 space-y-2",[skeleton("h-4 w-24"),skeleton("h-3 w-16")])
+            ]).key("player-$i"))
+        }
+    }
+    if compact { return div("w-full",[div("flex flex-wrap justify-center gap-2 sm:gap-3",move rows)]) }
+    div("space-y-3",[skeleton("h-6 w-32"),div("grid gap-2",move rows)])
 }

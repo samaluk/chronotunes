@@ -43,10 +43,14 @@ priv fn clear_request(mut s: Attempt) {
     s.queued = ""
 }
 
-priv fn forget_pick(mut s: Attempt) {
-    clear_request(mut s)
+priv fn clear_target(mut s: Attempt) {
     s.target = .None
     s.earlier = []
+}
+
+priv fn forget_pick(mut s: Attempt) {
+    clear_request(mut s)
+    clear_target(mut s)
 }
 
 priv fn previewing(name: str) -> bool {
@@ -78,14 +82,13 @@ priv fn open_bet(b: Betting, r: Rights, i: i64) -> bool {
 priv fn observe_slot(mut s: Attempt, server: Option<i64>) {
     if server == s.server { return }
     s.server = server
+    // Removing a preview still leaves Decline available. Only observe_bets
+    // can tell whether that decision has been consumed.
+    if s.command == "decline" || (server.is_some() && (s.command == "submit" || s.command == "lock" || s.command == "cancel")) {
+        clear_target(mut s)
+        return
+    }
     if server is .Some(i) {
-        // Once a confirmation has been sent, further slot updates change the
-        // selection for a retry but cannot authorize a second request.
-        if s.command == "submit" || s.command == "lock" || s.command == "cancel" || s.command == "decline" {
-            s.target = .None
-            s.earlier = []
-            return
-        }
         if (s.target != server || previewing(s.command)) &&
             s.earlier.find_index({ p => p.index == i }) is .Some(at) {
             s.earlier = [s.earlier[j].clone() for j in (at+1)..s.earlier.len()]
@@ -113,7 +116,13 @@ priv fn observe_bets(mut s: Attempt, b: Betting) {
     let lost: Option<i64> = .None
     if selected is .Some(i) {
         if r.bet && occupied(b,r,i) { lost = .Some(i) }
-        if (s.target.is_some() || s.command == "lock") && !open_bet(b,r,i) { forget_pick(mut s) }
+        if (s.target.is_some() || s.command == "lock") && !open_bet(b,r,i) {
+            // A coalesced update can leave the saved index unchanged while
+            // a rival takes the unpublished pick. Decline belongs to the
+            // seat, so only the authority checks above can retire it here.
+            clear_target(mut s)
+            if s.command != "decline" { clear_request(mut s) }
+        }
     }
     // A rejected preview leaves the previous saved slot (if any) untouched.
     // Returning to it is not a new choice. Keep the notice through callbacks.
@@ -225,9 +234,11 @@ priv fn complete_action(mut reply: ActionReply, a: InputEvent) {
     clear_request(mut reply.state)
     let published = previewing(name) && reply.state.published
     if a.ok != .Some(true) && !published {
-        // A different tab can restore the original value without any visible
-        // publication. Only a stale selection rejection disproves the target.
-        if previewing(name) || a.reason == .Some(STALE_PREVIEW) { forget_pick(mut reply.state) }
+        // Keep the target for transport failures. A sibling tab may have
+        // cancelled it without this subscription ever seeing the preview.
+        let missing = (name == "cancel" && a.reason == .Some(CANCEL_MISSING)) ||
+            (name == "lock" && a.reason == .Some(LOCK_MISSING))
+        if previewing(name) || missing || a.reason == .Some(STALE_PREVIEW) { forget_pick(mut reply.state) }
         reply.error = failure_key(name)
         return
     }
@@ -235,8 +246,7 @@ priv fn complete_action(mut reply: ActionReply, a: InputEvent) {
     let target = reply.state.target
     if !queued.is_empty() { issue(mut reply,queued,target) }
     if published || (previewing(name) && reply.state.target == reply.state.server) || name == "cancel" || name == "decline" || name == "lock" {
-        reply.state.target = .None
-        reply.state.earlier = []
+        clear_target(mut reply.state)
     }
 }
 
@@ -256,9 +266,10 @@ priv fn act(mut reply: ActionReply, input: Panel, a: InputEvent) {
 
 priv fn round_action(input: Panel, state: Option<Attempt>, action: Option<InputEvent>) -> ActionReply {
     let s = state.clone().unwrap_or(ready(input.scope,0))
-    // Placement belongs to the turn player. Transferring the host alone
-    // cannot change that player's slot or cancel a pending confirmation.
-    if input.placing.is_some() { s.scope.host = input.scope.host }
+    // A host transfer changes authority to resolve or resume. Personal
+    // placements and wagers still belong to the same seat and round.
+    let personal = input.betting.is_some() && s.command != "resolve" && s.command != "resume"
+    if input.placing.is_some() || personal { s.scope.host = input.scope.host }
     if s.scope != input.scope { s = ready(input.scope,s.serial) }
     if input.placing is .Some(p) {
         observe_slot(mut s,placement_preview(p))

@@ -1,18 +1,18 @@
 "use client";
-import { useReducer } from "react";
+import { usePlan } from "@/components/blood/use-plan";
+import { usePreferences } from "./use-preferences";
 import ReactPlayer from "react-player";
 import type { Config } from "react-player/types";
-import { useMediaQuery, useLocalStorage } from "usehooks-ts";
-import { element, record, useView } from "@/components/blood/view";
+import { useMediaQuery } from "usehooks-ts";
+import { element, useView } from "@/components/blood/view";
 import { decide } from "../../../engine/bridge/wasm";
 export interface YouTubePlayerProps {
   className?: string;
-  youtubeVideoId: string;
+  youtubeVideoId?: string;
+  game?: string;
+  round?: string;
+  track?: string;
 }
-
-const VOLUME_STORAGE_KEY = "chronotunes-volume";
-const MUTED_STORAGE_KEY = "chronotunes-muted";
-const MOBILE_BREAKPOINT = 768;
 
 const playerConfigSource = {
   file: { attributes: { disablepictureinpicture: "true" } },
@@ -29,68 +29,54 @@ const playerConfigSource = {
 
 const PLAYER_CONFIG: Config = playerConfigSource;
 
-function playback(input: unknown) {
-  const result = decide({ playback: { input } });
-  if (
-    !record(result) ||
-    !element(result["tree"]) ||
-    typeof result["status"] !== "string" ||
-    typeof result["enabled"] !== "boolean" ||
-    typeof result["playing"] !== "boolean" ||
-    typeof result["muted"] !== "boolean" ||
-    typeof result["volume"] !== "number"
-  )
-    throw new Error("Invalid playback response");
-  return {
-    tree: result["tree"],
-    status: result["status"],
-    enabled: result["enabled"],
-    playing: result["playing"],
-    muted: result["muted"],
-    volume: result["volume"],
-  };
+function compactQuery() {
+  const query = decide({ compact: {} });
+  if (typeof query !== "string") throw new Error("Invalid player breakpoint");
+  return query;
 }
 
-export function YouTubePlayer({ youtubeVideoId: video, className: cls = "" }: YouTubePlayerProps) {
+export function YouTubePlayer({
+  youtubeVideoId: video,
+  className: cls = "",
+  game,
+  round,
+  track,
+}: YouTubePlayerProps) {
   const renderView = useView();
-  const [volume] = useLocalStorage(VOLUME_STORAGE_KEY, 80);
-  const [muted] = useLocalStorage(MUTED_STORAGE_KEY, false);
-  const mobile = useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`, {
-    initializeWithValue: false,
+  const { volume, muted } = usePreferences();
+  const compact = useMediaQuery(compactQuery());
+  const { result, token, send } = usePlan("playback", {
+    source: { video, game, round, track },
+    cls,
+    volume,
+    muted,
+    compact,
   });
-  const input = { video, cls, volume, muted, mobile };
-  const initial = { video, enabled: false, status: "loading" };
-  const [previous, send] = useReducer(
-    (last: typeof initial, action: { event: string; source: string }) => {
-      if (action.source !== video) return last;
-      const next = playback({ ...last, ...input, event: action.event });
-      return { video, status: next.status, enabled: next.enabled };
-    },
-    initial,
-  );
-  const dispatch = (event: string) => send({ event, source: video });
-  const state = playback({
-    ...previous,
-    ...input,
-    event: video === previous.video ? "" : "change",
-  });
-  if (previous.video !== video) dispatch("change");
+  const { tree, playing, volume: gain, muted: silent } = result;
+  if (
+    !element(tree) ||
+    typeof playing !== "boolean" ||
+    typeof gain !== "number" ||
+    typeof silent !== "boolean"
+  )
+    throw new Error("Invalid playback response");
+  const dispatch = (event: string) => send({ token, event });
   const media = (
     <ReactPlayer
       config={PLAYER_CONFIG}
       controls={false}
       height="1px"
-      key={video}
-      muted={state.muted}
+      key={token}
+      muted={silent}
       onError={() => dispatch("error")}
       onPlay={() => dispatch("playing")}
       onStart={() => dispatch("playing")}
       onReady={() => dispatch("ready")}
-      playing={state.playing}
+      playing={playing}
       src={`https://www.youtube.com/watch?v=${video}`}
-      volume={state.volume}
+      volume={gain}
       width="1px"
     />
   );
-  return renderView(state.tree, dispatch, { media });
+  return renderView(tree, dispatch, { media });
 }

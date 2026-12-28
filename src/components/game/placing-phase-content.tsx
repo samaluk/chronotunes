@@ -6,7 +6,7 @@ import { TurnPlayerTimeline } from "./turn-player-timeline";
 
 export function PlacingPhaseContent() {
   const {
-    state: { lobby, currentRound, me, track, revealedTracks, turnPlayer, isMyTurn },
+    state: { lobby, currentRound, me, track, revealedTracks, turnPlayer, timeline, isMyTurn },
   } = useGame();
   const renderView = useView();
   const preview = currentRound?.placementPreview?.proposedIndex ?? null;
@@ -36,9 +36,9 @@ export function PlacingPhaseContent() {
       <TurnPlayerTimeline
         existingPreviewIndex={preview}
         revealedTracks={revealedTracks}
-        timeline={turnPlayer?.timeline ?? []}
+        timeline={timeline}
         timelineSize={turnPlayer?.timelineSize ?? 0}
-        turnPlayerName={turnPlayer?.displayName ?? "Player"}
+        turnPlayerName={turnPlayer?.displayName}
       />
     ),
   });

@@ -9,7 +9,7 @@ export interface TurnPlayerTimelineProps {
   revealedTracks: RevealedTrack[];
   timeline: TimelineEntry[];
   timelineSize: number;
-  turnPlayerName: string;
+  turnPlayerName?: string;
 }
 
 export function TurnPlayerTimeline({

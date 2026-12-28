@@ -1,5 +1,6 @@
 "use client";
 
+import { turnTimeline } from "./presentation";
 import { useRoundActions } from "./use-round-actions";
 import { useSessionId, useSessionMutation, useSessionQuery } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
@@ -61,6 +62,8 @@ function GameContent({ pending }: { pending: boolean }) {
     screen: {
       input: {
         pending,
+        game: state.game?._id,
+        roundGame: round?.gameId,
         lobby: Boolean(state.lobby),
         status: state.game?.status,
         phase: state.currentRound?.phase,
@@ -101,16 +104,15 @@ export interface GameViewProps {
 /** All session-guarded Convex queries for one mounted game view. */
 function useGameQueries(code: string, lobbyId: Id<"lobbies">, mounted: boolean) {
   const haveCode = mounted && code.length > 0;
-  const haveLobby = mounted && lobbyId !== undefined;
+  const lobbyArgs = mounted && lobbyId !== undefined ? { lobbyId } : "skip";
 
   const lobby = useQuery(api.lobbies.get, haveCode ? { code } : "skip");
-  const players = useQuery(api.players.list, haveLobby ? { lobbyId } : "skip");
-  const me = useSessionQuery(api.players.getMe, haveLobby ? { lobbyId } : "skip");
-  const game = useQuery(api.games.getCurrent, haveLobby ? { lobbyId } : "skip");
-  const currentRound = useQuery(api.rounds.getCurrent, haveLobby ? { lobbyId } : "skip");
+  const players = useQuery(api.players.list, lobbyArgs);
+  const me = useSessionQuery(api.players.getMe, lobbyArgs);
+  const game = useQuery(api.games.getCurrent, lobbyArgs);
+  const currentRound = useQuery(api.rounds.getCurrent, lobbyArgs);
 
-  const turnPlayer = players?.find((p) => p._id === currentRound?.turnPlayerId);
-  const timeline = turnPlayer?.timeline ?? currentRound?.departedTimeline ?? [];
+  const timeline = turnTimeline(players ?? [], currentRound);
   const turnPlayerTrackIds = timeline.map((t) => t.trackId);
 
   const revealedTracks = useQuery(
@@ -118,13 +120,13 @@ function useGameQueries(code: string, lobbyId: Id<"lobbies">, mounted: boolean) 
     turnPlayerTrackIds.length > 0 ? { trackIds: turnPlayerTrackIds } : "skip",
   );
 
-  return { currentRound, game, lobby, me, players, revealedTracks };
+  return { currentRound, game, lobby, me, players, revealedTracks, timeline };
 }
 
 export function GameView({ lobbyId, code }: GameViewProps) {
   const mounted = useIsClient();
   const [sessionId] = useSessionId();
-  const { lobby, game, me, players, currentRound, revealedTracks } = useGameQueries(
+  const { lobby, game, me, players, currentRound, revealedTracks, timeline } = useGameQueries(
     code,
     lobbyId,
     mounted,
@@ -132,6 +134,7 @@ export function GameView({ lobbyId, code }: GameViewProps) {
   const pending = !mounted || [lobby, game, players, currentRound].includes(undefined);
   return (
     <GameProvider
+      timeline={timeline}
       code={code}
       currentRound={currentRound ?? null}
       game={game ?? null}

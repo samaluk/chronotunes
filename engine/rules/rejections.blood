@@ -2,6 +2,9 @@ namespace chronotunes
 
 const STALE_PREVIEW: str = "Your selection has changed"
 
+const CANCEL_MISSING: str = "No bet to cancel"
+const LOCK_MISSING: str = "No bet to lock in"
+
 priv fn rejection_message(command: Command, reason: Rejection) -> str {
     match reason {
         .AlreadyPlaced => "Placement has already been submitted",
@@ -12,8 +15,8 @@ priv fn rejection_message(command: Command, reason: Rejection) -> str {
             _ => "Bet has already been locked in",
         }
         .BetMissing => match command {
-            .CancelBet { .. } => "No bet to cancel",
-            .LockBet { .. } => "No bet to lock in",
+            .CancelBet { .. } => CANCEL_MISSING,
+            .LockBet { .. } => LOCK_MISSING,
             _ => "No bet found",
         }
         .BetsMissing => "Not all players have placed bets or declined",
