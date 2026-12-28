@@ -1,0 +1,142 @@
+namespace chronotunes
+
+const PREFERENCE: str = "inline-flex items-center justify-center rounded-md border border-input bg-background p-2 font-medium text-sm ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+
+priv fn theme(effective: str) -> Node {
+    el("button",PREFERENCE,[
+        el("labelText","",[msg("theme.toggle")]),
+        icon("Sun","h-5 w-5 transition-opacity dark:opacity-0"),
+        icon("Moon","absolute h-5 w-5 opacity-0 transition-opacity dark:opacity-100")
+    ]).attr("type","button").attr("click",if effective == "dark" { "light" } else { "dark" })
+}
+
+@derive(std.Json)
+priv struct Language {
+    open: bool,
+    pending: str,
+    notice: str,
+}
+
+@derive(std.Json)
+priv struct LanguageReply {
+    tree: Node,
+    state: Language,
+    focus: bool,
+    write: str,
+}
+
+priv fn language_name(locale: str) -> str {
+    match locale {
+        "en" => "English"
+        "es" => "Español"
+        _ => ""
+    }
+}
+
+priv fn language_choice(locale: str, current: str) -> Node {
+    let selected = current == locale
+    let color = if selected { "bg-accent font-medium text-accent-foreground" } else { "hover:bg-accent hover:text-accent-foreground" }
+    el("button","flex w-full items-center rounded-sm px-2 py-1.5 text-sm transition-colors $color",[
+        if selected { icon("Check","mr-1 h-4 w-4 text-primary") } else { el("span","w-5",[]) },
+        txt(language_name(locale))
+    ]).key(locale).attr("lang",locale).attr("type","button").attr("click",locale).attr("aria-pressed","$selected")
+}
+
+priv fn language_tree(s: Language, current: str, id: str) -> Node {
+    let busy = !s.pending.is_empty()
+    let opened = s.open
+    let trigger = el("button",PREFERENCE,[
+        el("labelText","",[msg("locale.selectLanguage")]),
+        icon("Globe","mr-1 h-5 w-5"),
+        span("hidden sm:inline",txt(language_name(current)))
+    ]).attr("type","button").attr("click","toggle").attr("id",id)
+        .attr("aria-expanded","$opened").attr("aria-busy","$busy").disabled(busy)
+    let children: Vec<Node> = [trigger]
+    if opened {
+        children.push(div("fixed inset-0 z-40",[]).attr("aria-hidden","true").attr("click","dismiss"))
+        children.push(div("absolute top-full right-0 z-50 mt-2 w-40 rounded-md border bg-popover p-1 shadow-lg",[
+            div("px-2 py-1.5 font-semibold text-muted-foreground text-sm",[msg("locale.selectLanguage")]),
+            div("space-y-1",[language_choice("en",current),language_choice("es",current)])
+        ]).attr("tabIndex","-1"))
+    }
+    if s.notice == "locale.failed" {
+        children.push(para("absolute top-full right-0 z-40 mt-2 w-48 rounded-md border bg-popover p-3 text-sm text-destructive shadow-lg",msg(s.notice)).attr("role","alert"))
+    } else if s.notice == "locale.saved" {
+        children.push(para("sr-only",msg(s.notice)).attr("role","status"))
+    }
+    div("relative",move children).attr("blurOutside",if opened { "blur" } else { "" }).attr("escape",if opened { "dismiss" } else { "" })
+}
+
+priv fn language(locale: str, id: str, move state: Option<Language>, action: str) -> LanguageReply {
+    let s = state.unwrap_or(Language { open: false, pending: "", notice: "" })
+    let write = ""
+    let focus = false
+    if !s.pending.is_empty() {
+        if action == "saved" || action == "failed" {
+            s.pending = ""
+            s.notice = if action == "saved" { "locale.saved" } else { "locale.failed" }
+            focus = true
+        }
+    } else if action == "toggle" {
+        s.open = !s.open
+        s.notice = ""
+    } else if action == "blur" {
+        s.open = false
+    } else if s.open && (action == "dismiss" || !language_name(action).is_empty()) {
+        s.open = false
+        if action != "dismiss" && action != locale {
+            s.pending = action.clone()
+            write = action.clone()
+        } else { focus = true }
+    }
+    let tree = language_tree(s,locale,id)
+    LanguageReply { state: s, tree, write, focus }
+}
+
+@derive(std.Json)
+priv struct Connection {
+    mounted: bool,
+    online: bool,
+    offline: bool,
+    connected: bool,
+    previous: bool,
+    banner: bool,
+    label: bool,
+    extra: str,
+}
+
+priv fn connection(c: Connection) -> Node {
+    if !c.mounted { return empty() }
+    let base = if c.banner { "fixed right-0 bottom-0 left-0 z-50 flex items-center justify-center gap-2 px-4 py-2 font-medium text-sm" }
+        else { "flex items-center gap-2 rounded-full px-3 py-1.5 font-medium text-xs transition-all" }
+    let extra = c.extra
+    let (key, image, color) = if !c.online || c.offline {
+        ("network.offline",icon("WifiOff","h-3.5 w-3.5"),"bg-muted text-muted-foreground")
+    } else if c.connected {
+        return empty()
+    } else if c.previous {
+        ("network.reconnecting",icon("RefreshCw","h-3.5 w-3.5 animate-spin"),"bg-warning/15 text-warning dark:bg-warning/30 dark:text-warning")
+    } else {
+        ("network.connecting",icon("CircleDashed","h-3.5 w-3.5 animate-spin"),"bg-primary/10 text-primary")
+    }
+    div("$base $color $extra",[image,if c.label { span("",msg(key)) } else { el("labelText","",[msg(key)]) }]).attr("role","status")
+}
+
+priv fn recovery(missing: bool, inset: bool) -> Node {
+    if missing {
+        return div("flex min-h-screen flex-col items-center justify-center gap-6 bg-background p-6",[
+            div("flex items-center gap-2",[icon("Music","h-8 w-8 text-primary"),span("font-bold text-2xl text-foreground",msg("notFound.title"))]),
+            div("text-center",[para("font-semibold text-6xl text-foreground",txt("404")),para("mt-2 text-muted-foreground",msg("notFound.description"))]),
+            el("HomeLink","inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground transition-colors hover:bg-primary/80",[msg("common.returnHome")])
+        ])
+    }
+    let cls = if inset { "flex min-h-[200px] flex-col items-center justify-center rounded-xl border border-destructive/20 bg-card p-6" }
+        else { "flex min-h-screen flex-col items-center justify-center gap-2 bg-background p-6 text-center" }
+    let badge = div("flex h-10 w-10 items-center justify-center rounded-full bg-destructive/10",[icon("AlertCircle","h-5 w-5 text-destructive")])
+    let title = el("h2","font-semibold text-lg",[msg("error.somethingWrong")])
+    div(cls,[
+        div(if inset { "mb-4 flex items-center gap-3" } else { "flex flex-col items-center gap-6" },[badge,title]),
+        para("mb-4 max-w-md text-center text-muted-foreground text-sm",msg("error.unexpectedError")),
+        button("retry","default","",[icon("RefreshCw","mr-2 h-4 w-4"),msg("common.tryAgain")]).attr("variant","outline")
+    ])
+}

@@ -57,7 +57,7 @@ export function useLobbyRoom(raw: string) {
     lobby?._id && sessionId ? { lobbyId: lobby._id, sessionId } : "skip",
   );
   useRoomPresence(me?.lobbyId);
-  const { tree, send } = useRoomActions({
+  const { tree, send, report } = useRoomActions({
     id: lobby?._id,
     code,
     status: lobby?.status,
@@ -83,5 +83,5 @@ export function useLobbyRoom(raw: string) {
     }
     send({ token, ok: true });
   };
-  return { code, lobby, tree, dispatch };
+  return { code, lobby, tree, dispatch, report };
 }

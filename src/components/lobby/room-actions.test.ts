@@ -66,3 +66,11 @@ test("guards host commands across a live transfer and discards superseded edits"
     "settings.failedToSave",
   );
 });
+
+test("a queued placement holds Leave until the placement completes or fails", () => {
+  const active = { ...lobby, status: "in_game" };
+  const action = { event: "leave" };
+  const held = roomStep({ ...active, committing: true }, null, action);
+  expect(held.command).toBe("");
+  expect(roomStep({ ...active, committing: false }, held.state, action).command).toBe("leave");
+});

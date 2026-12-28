@@ -151,6 +151,18 @@ priv struct Room {
 }
 
 @derive(std.Json)
+priv struct NewLobby { status: str, settings: Settings }
+
+@derive(std.Json)
+priv struct NewSeat {
+    @std.Json(rename_all: "camelCase") display_name: str,
+    is_host: bool,
+    coins: i64,
+    timeline: Vec<Card>,
+    timeline_size: i64,
+}
+
+@derive(std.Json)
 priv struct ResetSeat {
     @std.Json(rename_all: "camelCase") coins: f64,
     timeline: Vec<Card>,
@@ -162,7 +174,8 @@ priv struct Reset { status: str, seat: ResetSeat, discard: Option<str> }
 
 @derive(std.Json)
 priv struct Plan {
-    name: str,
+    lobby: Option<NewLobby>,
+    seat: Option<NewSeat>,
     error: str,
     close: bool,
     successor: Option<str>,
@@ -208,7 +221,7 @@ priv fn inactive(room: Retirement) -> bool {
     true
 }
 
-priv fn authorize(r: Room, name: str) -> str {
+priv fn authorize(r: Room) -> str {
     if r.action == "retire" {
         let .Some(info) = r.retirement else { return "Missing retirement evidence" }
         if r.expected.is_none() || r.game != r.expected || info.game_lobby != .Some(info.lobby.clone()) {
@@ -216,10 +229,6 @@ priv fn authorize(r: Room, name: str) -> str {
         }
         if r.status != "finished" || info.status != .Some("finished") { return "Game is not finished" }
         if !inactive(info) { return "Cannot confirm 24 hours of inactivity for all players" }
-        return ""
-    }
-    if r.action == "name" {
-        if !name_error(name).is_empty() { return "Display name must be between 1 and 20 characters" }
         return ""
     }
     if r.action == "join" {
@@ -264,12 +273,25 @@ priv fn authorize(r: Room, name: str) -> str {
 }
 
 priv fn room(r: Room) -> Plan {
-    let name = clean(r.name.clone().unwrap_or(""))
     let plan = Plan {
-        error: authorize(r,name), name, close: false, successor: .None, settings: .None,
+        error: "", lobby: .None, seat: .None, close: false, successor: .None, settings: .None,
         reset: .None, promotion: .None, turn: .None, archive: false, reserved: [], replay: .None,
         absences: Absences { away: [], passes: [] },
     }
+    if r.action == "create" || r.action == "prepareJoin" {
+        let name = clean(r.name.clone().unwrap_or(""))
+        if !name_error(name).is_empty() {
+            plan.error = "Display name must be between 1 and 20 characters"
+            return plan
+        }
+        let creator = r.action == "create"
+        if creator { plan.lobby = .Some(NewLobby { status: "lobby", settings: defaults() }) }
+        plan.seat = .Some(NewSeat {
+            display_name: name, is_host: creator, coins: 0, timeline: [], timeline_size: 0,
+        })
+        return plan
+    }
+    plan.error = authorize(r)
     if !plan.error.is_empty() { return plan }
     if r.action == "leave" || r.action == "recover" || r.action == "resume" { departure(r,mut plan) }
     if r.action == "transfer" || plan.successor.is_some() { plan.promotion = .Some(promote(r.deadline)) }
@@ -305,6 +327,7 @@ priv struct Presence {
     candidates: Vec<Participant>,
     status: str,
     seats: Option<Vec<Attendance>>,
+    order: Option<Vec<str>>,
     turn: Option<str>,
     phase: Option<Phase>,
     wagers: Option<Vec<Charge>>,
@@ -322,7 +345,7 @@ priv struct Recovery {
     deadline: Option<i64>,
     successor: Option<str>,
     transition: Option<Transition>,
-    reassign: bool,
+    turn: Option<str>,
     absences: Absences,
 }
 
@@ -340,7 +363,15 @@ priv fn promote(deadline: Option<i64>) -> Promotion {
 priv fn hand_over(p: Presence, mut plan: Recovery) {
     let seats = p.seats.clone().unwrap_or([])
     plan.absences = absences(seats,p.phase,p.turn,p.wagers.clone().unwrap_or([]),false)
-    plan.reassign = p.phase == .Some(.Placing) && seats.any({ s => p.turn == .Some(s.id.clone()) && absent(s,false) })
+    let .Some(turn) = p.turn else { return }
+    if p.phase != .Some(.Placing) || !seats.any({ s => s.id == turn && absent(s,false) }) { return }
+    plan.turn = plan.successor.clone()
+    if turn == p.host { return }
+    let .Some(order) = p.order else { return }
+    if order.find_index({ id => id == turn }) is .Some(i) {
+        let connected = [s.id.clone() for s in seats if s.online == .Some(true) && !absent(s,false)]
+        if next_seated_player(connected,order,i) is .Some(next) { plan.turn = .Some(next.clone()) }
+    }
 }
 
 const GRACE_MS: i64 = 30000
@@ -358,7 +389,7 @@ priv fn host_seen(p: Presence) -> Option<i64> {
 priv fn recover(p: Presence) -> Recovery {
     let plan = Recovery {
         roster: false, deadline: p.deadline, successor: .None, transition: .None,
-        reassign: false, absences: Absences { away: [], passes: [] },
+        turn: .None, absences: Absences { away: [], passes: [] },
     }
     // A pre-upgrade host has no row. Only an observed host can disconnect in this room.
     let .Some(last) = host_seen(p) else { return plan }

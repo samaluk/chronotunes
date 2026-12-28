@@ -33,6 +33,10 @@ priv fn stored_slot(value: Option<f64>) -> i64 {
     SAFE_INTEGER
 }
 
+priv fn visible_slot(value: Option<f64>) -> Option<i64> {
+    if value.is_some() { .Some(stored_slot(value)) } else { .None }
+}
+
 priv fn stored(input: StoredNumbers) -> WholeNumbers {
     let target = (input.target ?? 0.0).ceil()
     let fallback = defaults().target_timeline_size ?? 10.0
@@ -45,6 +49,35 @@ priv fn stored(input: StoredNumbers) -> WholeNumbers {
 }
 
 @derive(std.Json)
+priv struct PlayerPatch {
+    @std.Json(rename_all: "camelCase") player_id: str,
+    @std.Json(omit_empty: true) coins: Option<i64>,
+    @std.Json(omit_empty: true) timeline: Option<Vec<Card>>,
+    @std.Json(omit_empty: true) timeline_size: Option<u64>,
+}
+
+@derive(std.Json)
+priv struct NewBet {
+    @std.Json(rename_all: "camelCase") player_id: str,
+    proposed_index: i64,
+    placed_at: i64,
+    locked_in: bool,
+    declined_to_bet: bool,
+    status: BetStatus,
+}
+
+/// Row numbers address the original wager list, even when a recording has no database IDs.
+@derive(std.Json)
+priv struct BetPatch {
+    @std.Json(rename_all: "camelCase") row: u64,
+    @std.Json(omit_empty: true) proposed_index: Option<i64>,
+    @std.Json(omit_empty: true) placed_at: Option<i64>,
+    @std.Json(omit_empty: true) locked_in: Option<bool>,
+    @std.Json(omit_empty: true) declined_to_bet: Option<bool>,
+    @std.Json(omit_empty: true) status: Option<BetStatus>,
+}
+
+@derive(std.Json)
 priv struct Writes {
     @std.Json(rename_all: "camelCase") lobby_status: Option<str>,
     started_at: Option<i64>,
@@ -53,24 +86,73 @@ priv struct Writes {
     preview_at: Option<i64>,
     submitted_at: Option<i64>,
     resolved_at: Option<i64>,
-    placed_at: Vec<Option<i64>>,
+    players: Vec<PlayerPatch>,
+    insert_bets: Vec<NewBet>,
+    update_bets: Vec<BetPatch>,
+    delete_bets: Vec<u64>,
+    winner_changed: bool,
     exhausted: bool,
 }
 
-priv fn wager_time(before: Round, bet: Bet, now: i64) -> Option<i64> {
-    let .Some(i) = find_bet(before, bet.player_id) else { return .Some(now) }
-    let previous = before.bets[i]
-    if previous.locked_in { return .None }
-    if previous.proposed_index != bet.proposed_index || previous.declined_to_bet != bet.declined_to_bet {
-        return .Some(now)
+priv fn player_writes(next: Position, command: Command) -> Vec<PlayerPatch> {
+    let changes: Vec<PlayerPatch> = []
+    let deal = command is .Deal { .. } || command is .StartGame { .. }
+    for p in next.players {
+        let charge = command is .LockBet { player_id, .. } && player_id == .Some(p.player_id.clone())
+        let award = command is .ResolveRound && next.round is .Some(r) &&
+            r.resolution is .Some(result) && result.awarded_player_ids.contains(p.player_id)
+        if !deal && !charge && !award { continue }
+        changes.push(PlayerPatch {
+            player_id: p.player_id.clone(),
+            coins: if deal || charge { .Some(p.coins) } else { .None },
+            timeline: if deal || award { .Some(p.timeline.clone()) } else { .None },
+            timeline_size: if deal || award { .Some(p.timeline.len()) } else { .None },
+        })
     }
+    changes
+}
+
+priv fn wager_writes(mut change: Writes, before: Round, round: Round, now: i64) {
+    if before.bets == round.bets { return }
+    for i in 0..before.bets.len() {
+        let old = before.bets[i]
+        let .Some(j) = round.bets.find_index({ b => b.bet_id == old.bet_id && b.player_id == old.player_id }) else {
+            change.delete_bets.push(i)
+            continue
+        }
+        let bet = round.bets[j]
+        if old == bet { continue }
+        let patch = BetPatch { row: i, proposed_index: .None, placed_at: .None, locked_in: .None,
+            declined_to_bet: .None, status: .None }
+        if !old.locked_in && (old.proposed_index != bet.proposed_index || old.declined_to_bet != bet.declined_to_bet) {
+            patch.placed_at = .Some(now)
+        }
+        if old.proposed_index != bet.proposed_index { patch.proposed_index = .Some(bet.proposed_index) }
+        if old.declined_to_bet != bet.declined_to_bet { patch.declined_to_bet = .Some(bet.declined_to_bet) }
+        if old.locked_in != bet.locked_in { patch.locked_in = .Some(bet.locked_in) }
+        if old.status != bet.status { patch.status = .Some(bet.status) }
+        change.update_bets.push(move patch)
+    }
+    for bet in round.bets {
+        if find_bet(before, bet.player_id).is_some() { continue }
+        change.insert_bets.push(NewBet {
+            player_id: bet.player_id.clone(), proposed_index: bet.proposed_index,
+            placed_at: now, locked_in: bet.locked_in, declined_to_bet: bet.declined_to_bet, status: bet.status,
+        })
+    }
+}
+
+priv fn recorded_winner(at: Position) -> Option<str> {
+    if at.game is .Some(game) { return game.winner_player_id.clone() }
     .None
 }
 
-priv fn writes(previous: Option<Round>, next: Position, command: Command, now: i64) -> Writes {
+priv fn writes(previous: Option<Round>, winner: Option<str>, next: Position, command: Command, now: i64) -> Writes {
     let change = Writes {
         lobby_status: .None, started_at: .None, ended_at: .None, opened_at: .None,
-        preview_at: .None, submitted_at: .None, resolved_at: .None, placed_at: [], exhausted: false,
+        preview_at: .None, submitted_at: .None, resolved_at: .None, exhausted: false,
+        winner_changed: winner != recorded_winner(next),
+        players: player_writes(next, command), insert_bets: [], update_bets: [], delete_bets: [],
     }
     if command is .Deal { .. } || command is .StartGame { .. } {
         change.lobby_status = .Some("in_game")
@@ -97,7 +179,7 @@ priv fn writes(previous: Option<Round>, next: Position, command: Command, now: i
     if before.placement_preview != round.placement_preview { change.preview_at = .Some(now) }
     if before.placement != round.placement { change.submitted_at = .Some(now) }
     if before.resolution.is_none() && round.resolution.is_some() { change.resolved_at = .Some(now) }
-    change.placed_at = [wager_time(before,bet,now) for bet in round.bets]
+    wager_writes(mut change, before, round, now)
     change
 }
 

@@ -46,12 +46,12 @@ export async function selectTrackForRound(
     roster ? null : ctx.db.get(gameId),
   ]);
   const players = roster ?? (game ? await getLobbyPlayers(ctx, game.lobbyId) : []);
-  const used = [...rounds, ...players.flatMap((player) => player.timeline)].map(
-    (entry) => entry.trackId,
-  );
   return drawTrack({
     ...catalog,
-    used: used.concat(rounds.flatMap((round) => round.departedDeal ?? [])),
+    history: {
+      rounds: rounds.map(({ trackId, departedDeal }) => ({ trackId, departedDeal })),
+      timelines: players.map(({ timeline }) => timeline.map(({ trackId }) => ({ trackId }))),
+    },
     seed: randomSeed(),
   });
 }

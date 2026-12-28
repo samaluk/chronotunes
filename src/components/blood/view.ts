@@ -1,6 +1,13 @@
 "use client";
 
 import {
+  AlertCircle,
+  CircleDashed,
+  Globe,
+  Moon,
+  RefreshCw,
+  Sun,
+  WifiOff,
   Settings2,
   ChevronDown,
   ChevronUp,
@@ -37,12 +44,8 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { attributes as propsFor, type Dispatch } from "./attributes";
 import HomeLink from "next/link";
-import { ErrorBoundary } from "@/components/ui/error-boundary";
-import {
-  SkeletonLobbyCode,
-  SkeletonPlayerList,
-  SkeletonPlayersBar,
-} from "@/components/ui/skeletons";
+import { catchError } from "next/error";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -67,9 +70,25 @@ export interface Interaction {
 
 type Translate = ReturnType<typeof useTranslations>;
 
+function InsetError({ retry }: { retry: () => void }) {
+  const render = useView();
+  return render(view({ recovery: { missing: false, inset: true } }), () => retry());
+}
+
+export const ErrorBoundary = catchError<{ fallback?: ReactNode }>(({ fallback }, { retry }) =>
+  fallback === undefined ? createElement(InsetError, { retry }) : fallback,
+);
+
 const components = new Map<string, ElementType>(
   Object.entries({
     AlertTriangle,
+    AlertCircle,
+    CircleDashed,
+    Globe,
+    Moon,
+    RefreshCw,
+    Sun,
+    WifiOff,
     Settings2,
     ChevronDown,
     ChevronUp,
@@ -112,9 +131,7 @@ const components = new Map<string, ElementType>(
     DialogTitle,
     HomeLink,
     ErrorBoundary,
-    SkeletonLobbyCode,
-    SkeletonPlayerList,
-    SkeletonPlayersBar,
+    Skeleton,
     Badge,
     Button,
     Card,
@@ -156,7 +173,7 @@ function nullableIndex(value: unknown): value is number | null {
   return value === null || Number.isSafeInteger(value);
 }
 
-function interaction(value: unknown): value is Interaction {
+export function interaction(value: unknown): value is Interaction {
   return (
     record(value) &&
     element(value["tree"]) &&

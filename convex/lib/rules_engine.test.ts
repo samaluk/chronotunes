@@ -180,6 +180,9 @@ test("the engine timestamps only the transitions made by the accepted move", () 
     accepted: { writes: { lobbyStatus: "in_game", startedAt: 101, openedAt: 101, endedAt: null } },
   });
   const first = execute(initial, command);
+  expect(move(initial, command).writes.players).toStrictEqual(
+    first.players.map((p) => ({ ...p, timelineSize: 1 })),
+  );
   const preview = execute(first, { previewPlacement: { playerId: player(0), index: 1 } });
   const submit = { submitPlacement: { playerId: player(0) } };
   expect(askEngine({ position: preview, command: submit, now: 102 })).toMatchObject({
@@ -188,14 +191,37 @@ test("the engine timestamps only the transitions made by the accepted move", () 
   const betting = execute(preview, submit);
   const wager = { previewBet: { playerId: player(1), index: 0 } };
   expect(askEngine({ position: betting, command: wager, now: 103 })).toMatchObject({
-    accepted: { writes: { placedAt: [103], submittedAt: null } },
+    accepted: {
+      writes: {
+        insertBets: [{ playerId: player(1), proposedIndex: 0, placedAt: 103 }],
+        submittedAt: null,
+        players: [],
+      },
+    },
   });
   const proposed = execute(betting, wager);
   const lock = { lockBet: { playerId: player(1) } };
   expect(askEngine({ position: proposed, command: lock, now: 104 })).toMatchObject({
-    accepted: { writes: { placedAt: [null] } },
+    accepted: {
+      writes: {
+        updateBets: [{ row: 0, lockedIn: true }],
+        players: [{ playerId: player(1), coins: 2 }],
+      },
+    },
   });
+  expect(move(proposed, lock).writes.updateBets).toStrictEqual([{ row: 0, lockedIn: true }]);
+  expect(move(proposed, { cancelBet: { playerId: player(1) } }).writes.deleteBets).toStrictEqual([
+    0,
+  ]);
   const locked = execute(proposed, lock);
+  expect(move(locked, { resolveRound: {} }).writes).toMatchObject({
+    winnerChanged: false,
+    updateBets: [{ row: 0, status: "lost" }],
+    players: [{ playerId: player(0), timelineSize: 2 }],
+  });
+  expect(
+    move({ ...locked, targetTimelineSize: 2 }, { resolveRound: {} }).writes.winnerChanged,
+  ).toBe(true);
   const result = execute(locked, { resolveRound: {} });
   expect(
     askEngine({ position: result, command: { nextRound: { track: null } }, now: 105 }),
@@ -215,4 +241,55 @@ test("legacy numeric storage uses the room default, whole coins and unplayable i
     slots: [0, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
   });
   expect(decide({ stored: { input: { ...input, target: 6.2 } } })).toMatchObject({ target: 7 });
+});
+
+test("a rejection includes both the reason and the command-specific wording", () => {
+  const position = lobby(2);
+  expect(askEngine({ position, command: { resolveRound: {} } })).toStrictEqual({
+    rejected: { reason: "gameNotActive", message: "Game is not active" },
+  });
+  expect(
+    askEngine({ position, command: { lockBet: { playerId: player(0) } }, expectedRoundId: "old" }),
+  ).toStrictEqual({
+    rejected: { reason: "staleRound", message: "This round is already over" },
+  });
+  const tracks = [1960, 1980, 2000].map((year, i) => ({ year, trackId: card(i) }));
+  const first = execute(position, {
+    startGame: { tracks, turnOrder: [player(0), player(1)], startingCoins: 3 },
+  });
+  expect(
+    askEngine({ position: first, command: { lockBet: { playerId: player(1) } } }),
+  ).toStrictEqual({
+    rejected: { reason: "wrongPhase", message: "Can only lock in bets during betting phase" },
+  });
+  expect(
+    askEngine({ position: first, command: { cancelBet: { playerId: player(1) } } }),
+  ).toStrictEqual({
+    rejected: { reason: "wrongPhase", message: "Can only cancel bets during betting phase" },
+  });
+});
+
+test("the draw excludes previous rounds, all timelines and a departed player's deal", () => {
+  const catalog = [1960, 1970, 1980, 1990, 2000, 2010].map((year, i) => ({
+    year,
+    trackId: card(i),
+  }));
+  const history = {
+    rounds: [{ trackId: card(1), departedDeal: [card(0)] }, { trackId: card(3) }],
+    timelines: [[{ trackId: card(2) }, { trackId: card(1) }], [{ trackId: card(4) }]],
+  };
+  const draw = { catalog, minYear: 1950, maxYear: 2020, seed: 878 };
+  expect(decide({ draw: { draw: { ...draw, history } } })).toStrictEqual(catalog[5]);
+  expect(decide({ draw: { draw: { ...draw, history, maxYear: 2000 } } })).toBeNull();
+  for (const seed of [1, 2, 853, 878]) {
+    const extended = [
+      ...catalog,
+      { year: 2012, trackId: card(6) },
+      { year: 2018, trackId: card(7) },
+    ];
+    const options = { ...draw, seed, catalog: extended };
+    expect(decide({ draw: { draw: { ...options, history } } })).toStrictEqual(
+      drawTrack({ ...options, used: [0, 1, 2, 3, 4].map(card) }),
+    );
+  }
 });

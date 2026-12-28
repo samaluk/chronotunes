@@ -1,5 +1,5 @@
 import { codeInput } from "./code-input";
-import type { ChangeEvent } from "react";
+import type { ChangeEvent, FocusEvent, KeyboardEvent } from "react";
 import type { useTranslations } from "next-intl";
 
 export type Dispatch = (action: string, index: number, value: string) => void;
@@ -75,6 +75,7 @@ function control(tag: string, props: Props, t: Translate, dispatch: Dispatch) {
 
 const allowed = [
   "role",
+  "lang",
   "aria-pressed",
   "aria-disabled",
   "aria-hidden",
@@ -82,6 +83,8 @@ const allowed = [
   "aria-busy",
   "aria-expanded",
   "data-testid",
+  "data-round-shortcuts",
+  "tabIndex",
   "type",
   "title",
   "variant",
@@ -105,6 +108,24 @@ export function attributes(
   };
   for (const key of allowed) if (props[key] !== undefined) result[key] = props[key];
   if (props["disabled"]) result["disabled"] = true;
+  const outside = props["blurOutside"];
+  if (outside) {
+    result["onBlur"] = (event: FocusEvent<HTMLElement>) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+        dispatch(outside, 0, "");
+      }
+    };
+  }
+  const escape = props["escape"];
+  if (escape !== undefined) {
+    result["onKeyDown"] = (event: KeyboardEvent) => {
+      event.stopPropagation();
+      if (event.key === "Escape" && escape) {
+        event.preventDefault();
+        dispatch(escape, 0, "");
+      }
+    };
+  }
   const press = props["press"];
   if (press) {
     result["onPointerDown"] = () => dispatch(press, 0, "");

@@ -1236,3 +1236,99 @@ test("pending room commands ignore edits until a failed request restores the sub
     });
   }
 });
+
+test("new seats start empty, even after a transfer and a rematch", async () => {
+  const t = convexTest(schema, modules);
+  await factories.tracks.createMany(t, 4);
+  const creator = asSessionId("creator");
+  const guest = asSessionId("guest");
+  const next = asSessionId("next");
+  const { code } = await t.mutation(api.lobbies.create, {
+    sessionId: creator,
+    displayName: "  Sol ",
+  });
+  const settings = (sessionId: typeof creator, startingCoins: number) =>
+    t.mutation(api.lobbies.updateSettings, { code, sessionId, settings: { startingCoins } });
+  await settings(creator, 7);
+  const { lobbyId } = await t.mutation(api.lobbies.join, {
+    code: code.toLowerCase(),
+    sessionId: guest,
+    displayName: "  Mar  ",
+  });
+  const roster = () => t.query(api.players.list, { lobbyId });
+  const before = await roster();
+  const empty = { coins: 0, timeline: [], timelineSize: 0 };
+  expect(before).toMatchObject([
+    { ...empty, displayName: "Sol", isHost: true },
+    { ...empty, displayName: "Mar", isHost: false },
+  ]);
+  expect(await t.query(api.lobbies.get, { code })).not.toHaveProperty("hostSessionId");
+  for (const row of before) expect(row).not.toHaveProperty("sessionId");
+  const host = { lobbyId, sessionId: guest };
+  await t.mutation(api.lobbies.transferHost, {
+    code,
+    sessionId: creator,
+    newHostPlayerId: before[1]._id,
+  });
+  const roles = [
+    { _id: before[0]._id, isHost: false },
+    { _id: before[1]._id, isHost: true },
+  ];
+  expect(await roster()).toMatchObject(roles.map((role) => ({ ...role, ...empty })));
+  const { gameId } = await t.mutation(api.games.start, host);
+  expect(await roster()).toMatchObject(
+    roles.map((role) => ({ ...role, coins: 7, timelineSize: 1 })),
+  );
+  await t.mutation(api.games.skipTurn, host);
+  await t.mutation(api.games.skipTurn, host);
+  await t.mutation(api.games.playAgain, { ...host, expectedGameId: gameId });
+  await settings(guest, 4);
+  await t.mutation(api.lobbies.join, { code, sessionId: next, displayName: "Luz" });
+  expect(await roster()).toMatchObject([
+    ...roles.map((role) => ({ ...role, ...empty, coins: 7 })),
+    { ...empty, displayName: "Luz", isHost: false },
+  ]);
+  await t.mutation(api.games.start, host);
+  const dealt = await roster();
+  expect(dealt).toHaveLength(3);
+  for (const row of dealt) {
+    expect(row.coins).toBe(4);
+    expect(row.timeline).toHaveLength(1);
+  }
+});
+
+test("invalid names take precedence over a missing lobby or an existing seat", async () => {
+  const t = convexTest(schema, modules);
+  const sessionId = asSessionId("member");
+  const room = await t.mutation(api.lobbies.create, { sessionId, displayName: "Sol" });
+  for (const code of ["!", room.code]) {
+    for (const displayName of ["  ", "x".repeat(21)]) {
+      await expect(t.mutation(api.lobbies.join, { sessionId, code, displayName })).rejects.toThrow(
+        "Display name must be between 1 and 20 characters",
+      );
+    }
+  }
+});
+
+test("blood prepares a new lobby only for the creator and empty seats for both roles", () => {
+  const prepare = (action: string, name: string) =>
+    decide({ room: { input: { action, name, host: false, status: "" } } });
+  const seat = { coins: 0, timeline: [], timelineSize: 0, displayName: "Sol" };
+  expect(prepare("create", " Sol ")).toMatchObject({
+    error: "",
+    lobby: { status: "lobby", settings: DEFAULT_SETTINGS },
+    seat: { ...seat, isHost: true },
+  });
+  expect(prepare("prepareJoin", " Sol ")).toMatchObject({
+    error: "",
+    lobby: null,
+    seat: { ...seat, isHost: false },
+  });
+  for (const action of ["create", "prepareJoin"]) {
+    expect(prepare(action, " ")).toMatchObject({
+      error: "Display name must be between 1 and 20 characters",
+      lobby: null,
+      seat: null,
+    });
+  }
+});

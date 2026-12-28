@@ -2,16 +2,20 @@
 
 import { useSessionMutation } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
-import { useFormatter, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useFormatter } from "next-intl";
+import { useResultDialog } from "./presentation";
 import { useView, view } from "@/components/blood/view";
 import { api } from "@/convex/_generated/api";
-import { runTrackedMutation } from "@/lib/run-safely";
+import { useRoundActions } from "./use-round-actions";
 import { useGame } from "./game-context";
 
 const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function RoundResults() {
+export function RoundResults({
+  present,
+}: {
+  present?: (content: React.ReactNode, open: boolean, close: () => void) => React.ReactNode;
+} = {}) {
   const {
     state,
     meta: { lobbyId },
@@ -20,15 +24,25 @@ export function RoundResults() {
   const resolution = currentRound?.resolution;
   const renderView = useView();
   const format = useFormatter();
-  const t = useTranslations("results");
-  const [busy, setLoading] = useState(false);
-  const [shown, setShown] = useState(false);
+  const { shown, open, close } = useResultDialog(lobbyId, state);
   const resolveAndNext = useSessionMutation(api.games.resolveAndNext);
+  const { busy, dispatch } = useRoundActions(
+    {
+      scope: {
+        lobby: lobbyId,
+        round: currentRound?._id,
+        game: currentRound?.gameId,
+        turn: currentRound?.turnPlayerId,
+        phase: currentRound?.phase,
+        host: me?.isHost ?? false,
+        viewer: me?._id,
+      },
+    },
+    {
+      advance: () => resolveAndNext({ lobbyId, roundId: currentRound?._id }),
+    },
+  );
   const bets = useQuery(api.bets.listForRound, lobbyId ? { lobbyId } : "skip");
-  useEffect(() => {
-    const timer = setTimeout(() => setShown(true), 300);
-    return () => clearTimeout(timer);
-  }, []);
   const tree = view({
     reveal: {
       input: {
@@ -51,11 +65,6 @@ export function RoundResults() {
       },
     },
   });
-  return renderView(tree, () => {
-    void runTrackedMutation({
-      errorLabel: t("failedToAdvance"),
-      mutation: () => resolveAndNext({ lobbyId, roundId: currentRound?._id }),
-      setLoading,
-    });
-  });
+  const content = renderView(tree, dispatch);
+  return present ? present(content, open, close) : content;
 }

@@ -1,5 +1,6 @@
 {
   "common": {
+    "player": "Jugador",
     "loading": "Cargando...",
     "error": "Ocurrió un error",
     "tryAgain": "Intentar de nuevo",
@@ -114,7 +115,7 @@
     "missingTurn": "El jugador salió y falta su línea de tiempo. El anfitrión puede repetir la canción. Se devolverán las monedas apostadas en esta ronda.",
     "replayTurn": "Repetir esta ronda",
     "resumeRound": "Continuar sin los jugadores desconectados",
-    "stillWaiting": "No se confirmó ninguna desconexión. Si alguien acaba de salir, vuelve a intentarlo en un momento.",
+    "stillWaiting": "Seguimos esperando la decisión actual. Si alguien acaba de salir, vuelve a comprobar en un momento.",
     "failedResume": "No se pudieron comprobar las conexiones. Vuelve a intentarlo.",
     "failedReplay": "No se pudo repetir la ronda",
     "noActiveGame": "No se encontró un juego activo"
@@ -126,6 +127,8 @@
     "placingTitle": "Ronda actual"
   },
   "placing": {
+    "failedPreview": "No se pudo previsualizar la posición. Inténtalo de nuevo.",
+    "failedSubmit": "No se pudo confirmar la posición. Inténtalo de nuevo.",
     "placeSong": "Coloca la canción en tu línea temporal",
     "playerPlacing": "El jugador está colocando la canción...",
     "dragDrop": "Arrastra y suelta la carta de canción en la posición correcta",
@@ -200,6 +203,7 @@
     "resolved": "Resultados"
   },
   "timer": {
+    "failedResolve": "No se pudo resolver la ronda. Inténtalo de nuevo.",
     "timeRemaining": "Tiempo restante",
     "timeUp": "Se acabó el tiempo",
     "allBetsIn": "¡Todas las apuestas están listas!",
@@ -276,7 +280,10 @@
     "title": "Página no encontrada",
     "description": "La página que buscas no existe o se ha movido."
   },
+  "theme": { "toggle": "Cambiar tema" },
   "locale": {
+    "failed": "No se pudo cambiar el idioma. Inténtalo de nuevo.",
+    "saved": "Idioma actualizado.",
     "selectLanguage": "Seleccionar idioma",
     "english": "Inglés",
     "spanish": "Español"

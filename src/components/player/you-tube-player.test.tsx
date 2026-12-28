@@ -37,8 +37,7 @@ test("displays error state when video ID is empty", () => {
 });
 
 test("displays error state when video ID is undefined", () => {
-  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion
-  renderPlayer({ youtubeVideoId: undefined as unknown as string });
+  renderPlayer({ youtubeVideoId: undefined });
 
   // oxlint-disable-next-line typescript/no-unsafe-call
   expect(screen.getByText(messages.player.videoUnavailable)).toBeInTheDocument();

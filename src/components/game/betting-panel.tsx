@@ -1,22 +1,16 @@
 "use client";
-import { storedSlot } from "../../../engine/bridge/slots";
 import { useSessionMutation } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
-import { useTranslations } from "next-intl";
-import { useState } from "react";
-import { controls, useView } from "@/components/blood/view";
+import { useView } from "@/components/blood/view";
 import { useShortcuts } from "@/components/blood/use-shortcuts";
-import { toast } from "@/components/ui/toast-queue";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { runSafely } from "@/lib/run-safely";
 import type { Player, RevealedTrack, TimelineEntry, TrackInfo } from "./betting-types";
-import { useForbiddenSlotShake } from "./use-forbidden-slot-shake";
-import { useResumeRound } from "./use-resume-round";
-import { usePreviewDiscarded } from "./use-preview-discarded";
+import { useRoundActions } from "./use-round-actions";
 
 export interface BettingPanelProps {
   lobbyId: Id<"lobbies">;
+  showLiveBets?: boolean;
   me: Player | null;
   players?: Player[];
   revealedTracks: RevealedTrack[];
@@ -29,83 +23,59 @@ export interface BettingPanelProps {
 
 function seat(player: Player) {
   const { _id, displayName, isHost, coins } = player;
-  return { _id, displayName, isHost, coins: Math.floor(coins) };
+  return { _id, displayName, isHost, coins };
 }
 export function BettingPanel(props: Readonly<BettingPanelProps>) {
   const { lobbyId, roundId, me } = props;
   const render = useView();
-  const t = useTranslations("betting");
-  const bets = useQuery(api.bets.listForRound, { lobbyId }) ?? [];
-  const resume = useResumeRound(lobbyId);
+  const saved = useQuery(api.bets.listForRound, { lobbyId });
+  const bets = saved ?? [];
+  const resume = useSessionMutation(api.lobbies.resumeRound);
   const preview = useSessionMutation(api.bets.preview);
   const lock = useSessionMutation(api.bets.lockIn);
   const cancel = useSessionMutation(api.bets.cancel);
   const decline = useSessionMutation(api.rounds.declineBet);
   const resolve = useSessionMutation(api.games.resolveRound);
-  const [busy, setBusy] = useState("");
-  const [local, setLocal] = useState<{
-    index: number;
-    server: number | null;
-    round: string;
-  } | null>(null);
-  const { shakeSlotIndex, triggerForbiddenSlot } = useForbiddenSlotShake();
-  const input = {
-    me: me && seat(me),
-    players: (props.players ?? []).map(seat),
-    turn: props.turnPlayerId,
-    placement:
-      props.turnPlayerPlacementIndex == null ? null : storedSlot(props.turnPlayerPlacementIndex),
-    timeline: props.turnPlayerTimeline,
-    known: props.revealedTracks,
-    bets: bets.map((bet) => ({
-      ...bet,
-      proposedIndex: storedSlot(bet.proposedIndex),
-    })),
-    optimistic: local,
-    round: roundId,
-    busy,
-    shake: shakeSlotIndex,
-    notice: false,
-    loaded: Boolean(props.track),
-  };
-  const snapshot = controls({ betting: { input } });
-  if (local && !snapshot.retain) setLocal(null);
-  const notice = usePreviewDiscarded(snapshot.discarded);
-  const view = notice ? controls({ betting: { input: { ...input, notice } } }) : snapshot;
-  const expected = view.selected ?? view.server;
-  const expectedIndex =
-    expected === Number.MAX_SAFE_INTEGER
-      ? bets.find((b) => b.playerId === me?._id)?.proposedIndex
-      : expected;
-  const selection = { lobbyId, roundId, expectedIndex };
-  const dispatch = async (action: string, index: number) => {
-    if (action === "shake") {
-      triggerForbiddenSlot(index);
-      toast.error(t("turnPlayerSlotBlocked"), { id: "turn-player-slot-blocked" });
-      return;
-    }
-    if (busy) return;
-    const commands = new Map<string, () => Promise<unknown>>([
-      ["preview", () => preview({ lobbyId, roundId, proposedIndex: index })],
-      ["lock", () => lock(selection)],
-      ["cancel", () => cancel(selection)],
-      ["decline", () => decline(selection)],
-      ["resume", () => resume(roundId, "betting")],
-      ["resolve", () => resolve({ lobbyId, roundId })],
-    ]);
-    const command = commands.get(action);
-    if (!command) return;
-    setBusy(action);
-    if (action === "preview") setLocal({ index, server: view.server, round: roundId });
-    const success = await runSafely(command, (error: unknown) => {
-      console.error(error);
-    });
-    if (success !== (action === "preview")) setLocal(null);
-    setBusy("");
-  };
-  const send = (action: string, index: number) => {
-    void dispatch(action, index);
-  };
-  useShortcuts(view.keys, send);
-  return render(view.tree, send);
+  const move = { lobbyId, roundId };
+  const { ui, dispatch, lookup } = useRoundActions(
+    {
+      betting: {
+        me: me && seat(me),
+        players: (props.players ?? []).map(seat),
+        turn: props.turnPlayerId,
+        placement: props.turnPlayerPlacementIndex,
+        timeline: props.turnPlayerTimeline,
+        known: props.revealedTracks,
+        bets,
+        round: roundId,
+        busy: "",
+        notice: false,
+        loaded: Boolean(props.track) && saved !== undefined,
+        live: props.showLiveBets,
+      },
+      scope: {
+        lobby: lobbyId,
+        round: roundId,
+        viewer: me?._id,
+        host: me?.isHost ?? false,
+        turn: props.turnPlayerId,
+        phase: "betting",
+      },
+    },
+    {
+      preview: ({ index }) => {
+        if (index === null) throw new Error("Missing bet slot");
+        return preview({ ...move, proposedIndex: index });
+      },
+      lock: ({ index }) => lock({ ...move, expectedIndex: index }),
+      cancel: ({ row, index }) =>
+        cancel({ ...move, expectedIndex: row === null ? index : bets[row].proposedIndex }),
+      decline: ({ row, index }) =>
+        decline({ ...move, expectedIndex: row === null ? index : bets[row].proposedIndex }),
+      resolve: () => resolve(move),
+      resume: () => resume({ ...move, phase: "betting" }),
+    },
+  );
+  useShortcuts(lookup, dispatch);
+  return render(ui.tree, dispatch);
 }

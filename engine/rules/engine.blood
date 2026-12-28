@@ -11,19 +11,20 @@ priv struct Request {
 @derive(std.Json)
 priv enum Response {
     @std.Json(rename_all: "camelCase") Accepted { position: Position, writes: Writes },
-    Rejected { reason: Rejection },
+    Rejected { reason: Rejection, message: str },
     Malformed { offset: u64, expected: str },
 }
 
 priv fn answer(request: [u8]) -> Response fails { std.json.Bad } {
     let asked = std.json.decode_bytes<Request>(request)?
     let previous = asked.position.round.clone()
+    let winner = recorded_winner(asked.position)
     match move (try execute(asked.position, asked.command, asked.expected_round_id)) {
         .Ok(position) => {
-            let changes = writes(previous,position,asked.command,asked.now ?? 0)
+            let changes = writes(previous, winner, position, asked.command, asked.now ?? 0)
             .Accepted { position, writes: changes }
         }
-        .Err(reason) => .Rejected { reason }
+        .Err(reason) => .Rejected { reason, message: rejection_message(asked.command,reason) }
     }
 }
 
@@ -46,7 +47,15 @@ priv enum Task {
     @std.Json(rename_all: "camelCase") Draw { draw: Draw },
     PublicBets { phase: Phase, live: bool, rows: Vec<BetFlags> },
     PublicTrack { phase: Phase, round: str, track: PublicTrack },
+    Theme { effective: str },
+    Supported { locale: str },
+    Language { locale: str, id: str, state: Option<Language>, action: str },
+    Connection { input: Connection },
+    Recovery { missing: bool, inset: bool },
     Level { input: Level },
+    ResultDialog { input: ViewScope, state: Option<ResultDialog>, action: Option<DialogEvent> },
+    Selection { input: SelectionInput, state: Option<TimelineSelection>, action: Option<SelectionEvent> },
+    TurnTimeline { turn: Option<str>, seats: Vec<str>, archive: bool },
     Stage { input: Stage },
     Screen { input: Screen },
     Collection { input: Collection },
@@ -60,7 +69,8 @@ priv enum Task {
     Standings { input: Final },
     Clock { input: ClockInput },
     Header { input: Header },
-    Playback { input: Media },
+    Compact {},
+    Playback { input: Media, state: Option<PlayerState>, action: Option<PlayerEvent> },
     Project { input: Projection },
     Maintenance { attached: bool, occupied: bool },
     Replace { dry: bool, replace: bool },
@@ -87,11 +97,12 @@ priv enum Task {
     CliFailure { ran: bool, success: bool, valid: bool },
     References { items: Vec<Lookup> },
     Report { input: Report },
-    ValidSlot { index: Option<f64> },
+    SlotError { index: Option<f64> },
     Derive { items: Vec<Option<PlaylistItem>> },
     Import { items: Vec<ImportItem>, mode: str },
     Providers { token: bool, client: bool, secret: bool, video: bool },
     Arrow { count: i64, forbidden: Option<i64>, at: i64, down: bool },
+    RoundAction { input: Panel, state: Option<Attempt>, action: Option<InputEvent> },
     Betting { input: Betting },
     Placing { input: Placing },
     Presence { input: Presence },
@@ -108,7 +119,15 @@ priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
     match task {
         .PublicBets { phase, live, rows } => std.json.encode<Vec<PublicBet>>(public_bets(phase, live, rows)),
         .PublicTrack { phase, round, track } => std.json.encode<PublicTrack>(public_track(phase, round, track)),
+        .Theme { effective } => std.json.encode<Node>(theme(effective)),
+        .Supported { locale } => std.json.encode<bool>(!language_name(locale).is_empty()),
+        .Language { locale, id, state, action } => std.json.encode<LanguageReply>(language(locale,id,move state,action)),
+        .Connection { input } => std.json.encode<Node>(connection(input)),
+        .Recovery { missing, inset } => std.json.encode<Node>(recovery(missing,inset)),
         .Level { input } => std.json.encode<Volume>(level(input)),
+        .ResultDialog { input, state, action } => std.json.encode<DialogPlan>(result_dialog(input,state,action)),
+        .Selection { input, state, action } => std.json.encode<SelectionPlan>(selection(input,state,action)),
+        .TurnTimeline { turn, seats, archive } => std.json.encode<Option<u64>>(turn_timeline(turn,seats,archive)),
         .Stage { input } => std.json.encode<Node>(stage(input)),
         .Screen { input } => std.json.encode<Node>(screen(input)),
         .Collection { input } => std.json.encode<Node>(collection(input)),
@@ -122,7 +141,8 @@ priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
         .Standings { input } => std.json.encode<Node>(standings(move input)),
         .Clock { input } => std.json.encode<Node>(clock_view(input)),
         .Header { input } => std.json.encode<Node>(header(input)),
-        .Playback { input } => std.json.encode<Playback>(playback(input)),
+        .Compact {} => std.json.encode<str>("(max-width: 767px)"),
+        .Playback { input, state, action } => std.json.encode<Playback>(playback(input,state,action)),
         .Project { input } => std.json.encode<Visibility>(projection(input)),
         .Maintenance { attached, occupied } => std.json.encode<str>(maintenance(attached, occupied)),
         .Replace { dry, replace } => std.json.encode<bool>(replace_requested(dry,replace)),
@@ -149,11 +169,12 @@ priv fn decide(request: [u8]) -> str fails { std.json.Bad } {
         .CliFailure { ran, success, valid } => std.json.encode<str>(cli_failure(ran,success,valid)),
         .References { items } => std.json.encode<References>(references(items)),
         .Report { input } => std.json.encode<str>(format_report(input)),
-        .ValidSlot { index } => std.json.encode<bool>(index is .Some(n) && safe(n)),
+        .SlotError { index } => std.json.encode<str>(if index is .Some(n) && safe(n) { "" } else { "Proposed index must be a whole number" }),
         .Derive { items } => std.json.encode<Derivation>(derive(items)),
         .Import { items, mode } => std.json.encode<ImportPlan>(plan_import(items,mode)),
         .Providers { token, client, secret, video } => std.json.encode<Providers>(providers(token,client,secret,video)),
         .Arrow { count, forbidden, at, down } => std.json.encode<str>(arrow(count,forbidden,at,down)),
+        .RoundAction { input, state, action } => std.json.encode<ActionReply>(round_action(input,state,action)),
         .Betting { input } => std.json.encode<Interaction>(betting(move input)),
         .Placing { input } => std.json.encode<Interaction>(placing(move input)),
         .Presence { input } => std.json.encode<Recovery>(recover(input)),

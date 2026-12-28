@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useSelection } from "./presentation";
 
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import type { RevealedTrack } from "./betting-types";
@@ -17,6 +17,7 @@ export interface GameProviderProps {
   me: Omit<Doc<"players">, "sessionId"> | null;
   players: Omit<Doc<"players">, "sessionId">[];
   revealedTracks: RevealedTrack[];
+  timeline: GameState["timeline"];
   sessionId: string | null;
 }
 
@@ -30,9 +31,10 @@ export function GameProvider({
   game,
   currentRound,
   revealedTracks,
+  timeline,
   sessionId,
 }: Readonly<GameProviderProps>): React.ReactNode {
-  const [selected, setSelected] = useState<Id<"players">>();
+  const { selected, select } = useSelection(lobbyId, { currentRound, game, me }, players);
   const derived = deriveRoundState({ currentRound, game, me, players, selected });
 
   const state: GameState = {
@@ -48,14 +50,15 @@ export function GameProvider({
     revealedTracks,
     selectedPlayerForTimeline: derived.selectedPlayerForTimeline,
     showLiveBets: lobby?.settings?.showLiveBets ?? false,
+    timeline,
     track: derived.track,
     turnPlayer: derived.turnPlayer,
     turnSeconds: lobby?.settings?.turnSeconds,
   };
 
   const actions: GameActions = {
-    handleModalClose: () => setSelected(undefined),
-    setSelectedPlayerForTimeline: (player) => setSelected(player?._id),
+    handleModalClose: () => select(),
+    setSelectedPlayerForTimeline: (player) => select(player?._id),
   };
 
   const meta: GameMeta = { code, lobbyId, sessionId };

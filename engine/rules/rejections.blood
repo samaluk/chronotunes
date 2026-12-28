@@ -1,0 +1,66 @@
+namespace chronotunes
+
+const STALE_PREVIEW: str = "Your selection has changed"
+
+const CANCEL_MISSING: str = "No bet to cancel"
+const LOCK_MISSING: str = "No bet to lock in"
+
+priv fn rejection_message(command: Command, reason: Rejection) -> str {
+    match reason {
+        .AlreadyPlaced => "Placement has already been submitted",
+        .BetLocked => match command {
+            .CancelBet { .. } => "Cannot cancel a locked bet",
+            .LockBet { .. } => "Bet is already locked in",
+            .PreviewBet { .. } => "Cannot change a locked bet",
+            _ => "Bet has already been locked in",
+        }
+        .BetMissing => match command {
+            .CancelBet { .. } => CANCEL_MISSING,
+            .LockBet { .. } => LOCK_MISSING,
+            _ => "No bet found",
+        }
+        .BetsMissing => "Not all players have placed bets or declined",
+        .GameAlreadyStarted => "Game has already started",
+        .GameNotActive => "Game is not active",
+        .IndexNegative => "Proposed index cannot be negative",
+        .IndexOutOfRange => "Proposed index is out of range",
+        .InvalidDeal => "Tracks or turn order do not match the players",
+        .IsTurnPlayer => match command {
+            .DeclineBet { .. } => "Turn player cannot decline to bet",
+            _ => "Turn player cannot place bets",
+        }
+        .NotEnoughCoins => match command {
+            .LockBet { .. } => "Not enough coins to lock in bet",
+            _ => "Not enough coins to place a bet",
+        }
+        .NotEnoughPlayers => "At least 2 players are required to start a game",
+        .NotEnoughTracks => "Not enough tracks for every player and the first round",
+        .NotTurnPlayer => match command {
+            .PreviewPlacement { .. } => "Only the turn player can preview placement",
+            _ => "Only the turn player can submit placement",
+        }
+        .PlayerMissing => "Player not found in this lobby",
+        .PreviewMissing => "Please preview your placement first",
+        .RoundMissing => match command {
+            .ResolveRound => "Cannot resolve round",
+            _ => "No current round in this game",
+        }
+        .SlotIsPlacement => "Cannot bet on the turn player's placement",
+        .SlotTaken => "That placement slot is already taken",
+        .StalePreview => STALE_PREVIEW,
+        .StaleRound => "This round is already over",
+        .TrackMissing => "Track not found",
+        .TurnPlayerMissing => "Turn player not found",
+        .WrongPhase => match command {
+            .CancelBet { .. } => "Can only cancel bets during betting phase",
+            .DeclineBet { .. } => "Can only decline bet during betting phase",
+            .LockBet { .. } => "Can only lock in bets during betting phase",
+            .NextRound { .. } => "Can only start next round when round is resolved",
+            .PreviewBet { .. } => "Can only place bets after placement is locked in",
+            .PreviewPlacement { .. } => "Can only preview placement during placing phase",
+            .ResolveRound => "Cannot resolve round",
+            .SubmitPlacement { .. } => "Can only submit placement during placing phase",
+            _ => "This move is not allowed in the current phase",
+        }
+    }
+}
