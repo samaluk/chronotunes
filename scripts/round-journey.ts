@@ -17,9 +17,21 @@ test("three independent sessions contend for one slot, reveal, exhaust the catal
   const browser = await chromium.launch();
   const errors: string[] = [];
   try {
-    const { page: host } = await seat(browser, "Sol", errors);
-    const { page: kai } = await seat(browser, "Kai", errors);
-    const { page: lou } = await seat(browser, "Lou", errors);
+    const { page: host } = await seat(
+      await browser.newContext({ serviceWorkers: "block" }),
+      "Sol",
+      errors,
+    );
+    const { page: kai } = await seat(
+      await browser.newContext({ serviceWorkers: "block" }),
+      "Kai",
+      errors,
+    );
+    const { page: lou } = await seat(
+      await browser.newContext({ serviceWorkers: "block" }),
+      "Lou",
+      errors,
+    );
     const pages = [host, kai, lou];
     await button(host, "Create Game").click();
     await host.waitForURL("**/lobby/*");

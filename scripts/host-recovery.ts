@@ -1,5 +1,5 @@
-import { test as base, expect, type Browser, type Page } from "@playwright/test";
-import { ConvexHttpClient } from "convex/browser";
+import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
+import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { validate } from "convex-helpers/validators";
 import { vSessionId } from "convex-helpers/server/sessions";
 import { api } from "../convex/_generated/api.js";
@@ -13,9 +13,14 @@ interface Recovery {
   errors: string[];
 }
 
-async function pair(browser: Browser, errors: string[]) {
-  const { page: host, present: hostPresent } = await seat(browser, "Sol", errors);
-  const { page: guest, present: guestPresent } = await seat(browser, "Kai", errors);
+interface Profiles {
+  sol: BrowserContext;
+  kai: BrowserContext;
+}
+
+async function pair({ sol, kai }: Profiles, errors: string[]) {
+  const { page: host, present: hostPresent } = await seat(sol, "Sol", errors);
+  const { page: guest, present: guestPresent } = await seat(kai, "Kai", errors);
   await button(host, "Create Game").click();
   await host.waitForURL("**/lobby/*");
   const code = new URL(host.url()).pathname.split("/").at(-1);
@@ -69,9 +74,9 @@ async function freshWindow(page: Page) {
   await expect(page.getByText("Time's up")).toHaveCount(0);
 }
 
-async function prepareRoom(browser: Browser, errors: string[], phase: Scenario) {
-  const { host, guest, code } = await pair(browser, errors);
-  if (phase === "lobby") return { departing: host, survivor: guest, action: "Start Game" };
+async function prepareRoom(profiles: Profiles, errors: string[], phase: Scenario) {
+  const { host, guest, code } = await pair(profiles, errors);
+  if (phase === "lobby") return { departing: host, survivor: guest, code };
   await button(host, "Start Game").click();
   if (phase === "standings") {
     for (let round = 0; round < 2; round += 1) {
@@ -82,7 +87,7 @@ async function prepareRoom(browser: Browser, errors: string[], phase: Scenario) 
     }
     await expect(guest.getByText("Game Over!")).toBeVisible();
     await expect(button(host, "Play Again")).toBeEnabled();
-    return { departing: host, survivor: guest, action: "Play Again" };
+    return { departing: host, survivor: guest, code };
   }
   const turn = await turnOf(host, guest);
   const bettor = turn === host ? guest : host;
@@ -103,22 +108,52 @@ async function prepareRoom(browser: Browser, errors: string[], phase: Scenario) 
   return {
     departing,
     survivor,
-    action: phase === "placing" ? "Confirm Placement" : "Resolve Round",
+    code,
   };
 }
 
+async function presenceGracePeriod(code: string) {
+  const client = new ConvexClient("http://127.0.0.1:37853");
+  const elapsed = Promise.withResolvers<void>();
+  const timeout = AbortSignal.timeout(105_000);
+  timeout.addEventListener("abort", () =>
+    elapsed.reject(new Error("Presence grace period did not complete")),
+  );
+  let pending = false;
+  try {
+    client.onUpdate(
+      api.lobbies.get,
+      { code },
+      (lobby) => {
+        if (!lobby) elapsed.reject(new Error("Lobby disappeared"));
+        else if (lobby.hostTransferDeadline !== undefined) pending = true;
+        else if (pending) elapsed.resolve();
+      },
+      elapsed.reject,
+    );
+    await elapsed.promise;
+  } finally {
+    await client.close();
+  }
+}
+
 function recover(phase: Scenario) {
-  return async ({ browser }: { browser: Browser }, use: (room: Recovery) => Promise<void>) => {
+  return async ({ profiles }: { profiles: Profiles }, use: (room: Recovery) => Promise<void>) => {
     const errors: string[] = [];
-    const { departing, survivor, action } = await prepareRoom(browser, errors, phase);
+    const { departing, survivor, code } = await prepareRoom(profiles, errors, phase);
     await departing.close();
-    await expect(button(survivor, action)).toBeEnabled({ timeout: 105_000 });
+    await presenceGracePeriod(code);
     await use({ departing, survivor, errors });
   };
 }
 
 const presenceExpiryAndSetup = { timeout: 135_000 };
-const test = base.extend<Record<Scenario, Recovery>>({
+const test = base.extend<Record<Scenario, Recovery> & { profiles: Profiles }>({
+  profiles: async ({ browser }, use) => {
+    await using sol = await browser.newContext({ serviceWorkers: "block" });
+    await using kai = await browser.newContext({ serviceWorkers: "block" });
+    await use({ sol, kai });
+  },
   lobby: [recover("lobby"), presenceExpiryAndSetup],
   placing: [recover("placing"), presenceExpiryAndSetup],
   betting: [recover("betting"), presenceExpiryAndSetup],
@@ -155,6 +190,7 @@ async function finishWithGuest({ departing, survivor, errors }: Recovery, overti
 
 test("the lobby guest takes over and starts a game with the returning host", async ({ lobby }) => {
   const { departing, survivor, errors } = lobby;
+  await expect(button(survivor, "Start Game")).toBeEnabled();
   const rejoined = await returnToRoom(departing, errors);
   await expect(rejoined.getByText("Waiting for host to start the game...")).toBeVisible();
   await expect(button(rejoined, "Start Game")).toHaveCount(0);
@@ -168,6 +204,7 @@ test("a delayed takeover starts betting at confirmation and reload keeps the rem
   placing,
 }) => {
   const { survivor } = placing;
+  await expect(button(survivor, "Confirm Placement")).toBeEnabled();
   await button(survivor, "Confirm Placement").click();
   await freshWindow(survivor);
   await expect(clock(survivor)).toHaveText(/^0:1[12]$/);
@@ -180,6 +217,7 @@ test("a delayed takeover starts betting at confirmation and reload keeps the rem
 });
 
 test("a pending preview lapses on takeover without restarting betting", async ({ betting }) => {
+  await expect(button(betting.survivor, "Resolve Round")).toBeEnabled();
   await expect(betting.survivor.getByText("Time's up")).toBeVisible();
   await expect(clock(betting.survivor)).toHaveText(/^-/);
   await nextWindow(betting);
@@ -189,6 +227,7 @@ test("a pending preview lapses on takeover without restarting betting", async ({
 test("a locked wager survives takeover and the returning guest can bet in overtime", async ({
   locked,
 }) => {
+  await expect(button(locked.survivor, "Resolve Round")).toBeEnabled();
   await expect(locked.survivor.getByText("Time's up")).toBeVisible();
   await nextWindow(locked);
   await expect(locked.survivor.getByText("Time's up")).toBeVisible({ timeout: 20_000 });
@@ -199,6 +238,7 @@ test("the successor sees the standings and starts a rematch without the former h
   standings,
 }) => {
   const { survivor, errors } = standings;
+  await expect(button(survivor, "Play Again")).toBeEnabled();
   await expect(survivor.getByText("Game Over!")).toBeVisible();
   await button(survivor, "Play Again").click();
   await button(survivor, "Start Game").click();
