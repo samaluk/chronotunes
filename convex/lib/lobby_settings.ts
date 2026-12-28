@@ -108,6 +108,7 @@ export interface RoomInput {
     | "transfer"
     | "settings"
     | "reset"
+    | "retire"
     | "start"
     | "skip"
     | "next"
@@ -135,6 +136,17 @@ export interface RoomInput {
   changes?: Partial<LobbySettings>;
   game?: string;
   expected?: string;
+  retirement?: {
+    lobby: string;
+    gameLobby?: string;
+    status?: string;
+    endedAt?: number;
+    now: number;
+    seats: {
+      createdAt: number;
+      heartbeat?: { roomId: string; online: boolean; lastDisconnected: number };
+    }[];
+  };
 }
 
 export function roomPlan(input: RoomInput): Infer<typeof plan> {

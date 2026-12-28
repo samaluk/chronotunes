@@ -17,7 +17,7 @@ priv fn api_artists(value: std.json.Value) -> Option<Vec<Option<Artist>>> {
 
 priv fn api_item(row: std.json.Value) -> PlaylistItem {
     let item = PlaylistItem {is_local:json_field(row,"is_local").as_bool(), track:.None}
-    let t = json_field(row,"track")
+    let t = row.get("item") catch { std.NotFound { .. } => json_field(row,"track") }
     if t is .Object { .. } {
         let a = json_field(t,"album")
         let album: Option<Album> = if a is .Object { .. } {
@@ -70,7 +70,7 @@ priv fn begin(id: str, embed: bool, cap: Option<u64>, strict: bool) -> Option<Pa
     let limit = std.num.min(cap ?? 500,BATCH_LIMIT)
     let state = Progress {id:id.clone(), embed, limit, offset:0, total:.None, name:.None, strict}
     let url = if embed { "https://open.spotify.com/embed/playlist/$id" } else {
-        "https://api.spotify.com/v1/playlists/$id?fields=name,tracks(items(is_local,track(id,name,type,is_local,is_playable,duration_ms,artists(name),album(name,release_date))),next,total)"
+        "https://api.spotify.com/v1/playlists/$id?fields=name,items(items(is_local,item(id,name,type,is_local,is_playable,duration_ms,artists(name),album(name,release_date))),next,offset,total)"
     }
     .Some(Page {state, url:if limit == 0 { .None } else { .Some(url) },items:[]})
 }
@@ -93,9 +93,14 @@ priv fn page(previous: Progress, raw: std.json.Value) -> Option<Page> {
     }
     if state.name.is_none() { state.name = json_field(raw,"name").as_str() }
     if supplied(raw,"tracks") is .Some(data) {
+        if supplied(raw,"items").is_some() { return .None }
         return read_rows(state,json_field(data,"items"),data,raw)
     }
-    read_rows(state,json_field(raw,"items"),raw,.Null)
+    let items = json_field(raw,"items")
+    if items is .Object { .. } {
+        return read_rows(state,json_field(items,"items"),items,raw)
+    }
+    read_rows(state,items,raw,.Null)
 }
 
 // A field can live beside the list or on its envelope, never in both places.
@@ -113,7 +118,10 @@ priv fn read_rows(previous: Progress, rows: std.json.Value, data: std.json.Value
         if state.total.is_some() && state.total != .Some(n) { return .None }
         state.total = .Some(n)
     }
-    let next = paging_field(data,outer,"next").unwrap_or(.Null)
+    let cursor = paging_field(data,outer,"next")
+    // A missing cursor cannot certify a nonempty replacement without a known total.
+    if state.strict && !state.embed && end > 0 && state.total.is_none() && cursor.is_none() { return .None }
+    let next = cursor.unwrap_or(.Null)
     let more = !(next is .Null)
     if more && (state.embed || next.as_str().is_none()) { return .None }
     if items.len() == 0 && (more || state.offset > 0) { return .None }
@@ -136,7 +144,8 @@ priv struct Cursor { origin: str, path: str, userinfo: bool, fragment: bool, off
 
 priv fn advance_page(state: Progress, url: Cursor) -> str {
     if url.origin != "https://api.spotify.com" || url.userinfo || url.fragment ||
-       url.path != "/v1/playlists/${state.id}/tracks" || url.offsets.len() != 1 ||
+       (url.path != "/v1/playlists/${state.id}/items" && url.path != "/v1/playlists/${state.id}/tracks") ||
+       url.offsets.len() != 1 ||
        url.offsets[0] != "${state.offset}" { return "reject" }
     if state.offset >= state.limit { "stop" } else { "continue" }
 }

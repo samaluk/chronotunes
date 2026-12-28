@@ -146,6 +146,7 @@ priv struct Room {
     changes: Option<Settings>,
     game: Option<str>,
     expected: Option<str>,
+    retirement: Option<Retirement>,
     name: Option<str>,
 }
 
@@ -177,7 +178,46 @@ priv struct Plan {
 
 const EXISTING_SEAT: str = "You are already in this lobby"
 
+const RETIRE_AFTER_MS: i64 = 86400000
+
+@derive(std.Json)
+priv struct SeatHistory {
+    @std.Json(rename_all: "camelCase") created_at: i64,
+    heartbeat: Option<Heartbeat>,
+}
+
+@derive(std.Json)
+priv struct Retirement {
+    @std.Json(rename_all: "camelCase") lobby: str,
+    game_lobby: Option<str>,
+    status: Option<str>,
+    ended_at: Option<i64>,
+    now: i64,
+    seats: Vec<SeatHistory>,
+}
+
+priv fn inactive(room: Retirement) -> bool {
+    let cutoff = room.now - RETIRE_AFTER_MS
+    let .Some(end) = room.ended_at else { return false }
+    if end <= 0 || end > cutoff || room.seats.is_empty() { return false }
+    for seat in room.seats {
+        let .Some(h) = seat.heartbeat else { return false }
+        if h.room_id != room.lobby || h.online || h.last_disconnected <= 0 ||
+           h.last_disconnected < seat.created_at || h.last_disconnected > cutoff { return false }
+    }
+    true
+}
+
 priv fn authorize(r: Room, name: str) -> str {
+    if r.action == "retire" {
+        let .Some(info) = r.retirement else { return "Missing retirement evidence" }
+        if r.expected.is_none() || r.game != r.expected || info.game_lobby != .Some(info.lobby.clone()) {
+            return "The game has changed"
+        }
+        if r.status != "finished" || info.status != .Some("finished") { return "Game is not finished" }
+        if !inactive(info) { return "Cannot confirm 24 hours of inactivity for all players" }
+        return ""
+    }
     if r.action == "name" {
         if !name_error(name).is_empty() { return "Display name must be between 1 and 20 characters" }
         return ""
@@ -236,7 +276,7 @@ priv fn room(r: Room) -> Plan {
     if r.action == "settings" && r.current is .Some(current) && r.changes is .Some(changes) {
         plan.settings = .Some(settings(current, changes))
     }
-    if r.action == "reset" && r.current is .Some(current) {
+    if (r.action == "reset" || r.action == "retire") && r.current is .Some(current) {
         plan.reset = .Some(Reset {
             status: "lobby", discard: r.game.clone(),
             seat: ResetSeat { coins: current.starting_coins ?? 3.0, timeline: [], timeline_size: 0 },

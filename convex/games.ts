@@ -2,7 +2,8 @@ import { project } from "../engine/bridge/projection";
 import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import { query } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
+import { attendance } from "./lib/attendance";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { discardGame, getLobbyPlayers } from "./lib/game_context";
 import { advanceGame, moveArgs, resolveCurrentRound, startGame } from "./lib/game_moves";
@@ -164,18 +165,58 @@ export const playAgain = mutationWithSession({
       expected: args.expectedGameId,
       game: lobby.activeGameId,
     });
-    if (!reset) throw new Error("Missing rematch state");
-    await ctx.db.patch(lobbyId, {
-      activeGameId: undefined,
-      status: reset.status,
-      hostTransferDeadline: undefined,
-    });
-
-    const players = await getLobbyPlayers(ctx, lobbyId);
-
-    await Promise.all(players.map((player) => ctx.db.patch(player._id, reset.seat)));
-    if (reset.discard) await discardGame(ctx, lobbyId, reset.discard);
-
+    await resetGame(ctx, lobbyId, reset, await getLobbyPlayers(ctx, lobbyId));
     return { success: true };
   },
 });
+
+// Read the room, standings and each seat's last connection in the same
+// transaction as the reset. Never accept timestamps from the operator.
+export const retireAbandoned = internalMutation({
+  args: { lobbyId: v.id("lobbies"), expectedGameId: v.id("games") },
+  returns: v.null(),
+  handler: async (ctx, { lobbyId, expectedGameId }) => {
+    const [lobby, game, players] = await Promise.all([
+      getLobbyOrThrow(ctx, lobbyId),
+      ctx.db.get(expectedGameId),
+      getLobbyPlayers(ctx, lobbyId),
+    ]);
+    const { candidates } = await attendance(ctx, players);
+    const { reset } = roomPlan({
+      action: "retire",
+      status: lobby.status,
+      expected: expectedGameId,
+      game: lobby.activeGameId,
+      current: lobby.settings,
+      retirement: {
+        lobby: lobbyId,
+        gameLobby: game?.lobbyId,
+        status: game?.status,
+        endedAt: game?.endedAt,
+        now: Date.now(),
+        seats: players.map(({ createdAt }, index) => ({
+          createdAt,
+          heartbeat: candidates[index].entries[0],
+        })),
+      },
+    });
+    await resetGame(ctx, lobbyId, reset, players);
+    return null;
+  },
+});
+
+async function resetGame(
+  ctx: MutationCtx,
+  lobbyId: Id<"lobbies">,
+  reset: ReturnType<typeof roomPlan>["reset"],
+  players: Doc<"players">[],
+) {
+  if (!reset) throw new Error("Missing rematch state");
+  await ctx.db.patch(lobbyId, {
+    activeGameId: undefined,
+    status: reset.status,
+    hostTransferDeadline: undefined,
+  });
+  await Promise.all(players.map((player) => ctx.db.patch(player._id, reset.seat)));
+  if (reset.discard) await discardGame(ctx, lobbyId, reset.discard);
+}

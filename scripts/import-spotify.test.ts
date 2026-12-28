@@ -321,3 +321,17 @@ for (const input of [
     }
   });
 }
+
+it("rejects conflicting deployment targets before starting the runner", () => {
+  for (const first of [["--deployment", "local"], ["--deployment=local"]]) {
+    for (const second of [["--deployment", "prod"], ["--deployment=prod"]]) {
+      const { calls, result } = exercise([playlist, ...first, "--replace", ...second]);
+      expect(calls).toHaveLength(0);
+      expect(result.code).toBe(1);
+    }
+    const repeat = exercise([playlist, ...first, "--deployment=local", "--dry-run"]);
+    expect(repeat.calls).toHaveLength(1);
+    expect(repeat.calls[0][6]).toBe("local");
+    expect(repeat.result.code).toBe(0);
+  }
+});

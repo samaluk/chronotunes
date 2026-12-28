@@ -19,6 +19,7 @@ const args = {
 };
 const next = (offset: number) =>
   `https://api.spotify.com/v1/playlists/${playlistInput}/tracks?offset=${offset}`;
+const itemsNext = next(1).replace("/tracks?", "/items?");
 const row = (index: number) => ({
   track: {
     id: `item-${index}`,
@@ -46,6 +47,14 @@ async function catalog() {
 }
 
 const incomplete: [string, unknown, unknown?][] = [
+  ["no completeness evidence", { items: [row(0)] }],
+  ["unconfirmed tail", { items: [row(0)], next: next(1) }, { items: [row(1)] }],
+  ["foreign items origin", page(2, itemsNext.replace("api.spotify.com", "example.invalid"))],
+  ["wrong items path", page(2, itemsNext.replace(playlistInput, "OtherCloud"))],
+  ["items userinfo", page(2, itemsNext.replace("api.spotify.com", "fiction@api.spotify.com"))],
+  ["items fragment", page(2, itemsNext + "#frag")],
+  ["duplicate items offset", page(2, itemsNext + "&offset=1")],
+  ["skipped items offset", page(2, itemsNext.replace("offset=1", "offset=2"))],
   ["short first page", page(2)],
   ["short tail", page(3, next(1)), page(3)],
   ["omitted total", page(3, next(1)), { items: [row(1)] }],
@@ -95,6 +104,7 @@ function playlistFixture(request: Request) {
   }
   if (url.searchParams.has("offset"))
     return Response.json({
+      next: null,
       items: [row(0), row(1), null, { track: { ...row(2).track, album: {} } }],
     });
   return Response.json({ tracks: { items: [row(0)], next: next(1) } });
@@ -206,6 +216,8 @@ test("a nested first page cannot hide an outer total or next cursor", async () =
   const { read, run, before, writes } = await catalog();
   const tracks = { items: [row(0)] };
   for (const raw of [
+    { tracks, items: { ...tracks, total: 1 } },
+    { items: { ...tracks, total: 1 }, total: 2 },
     { tracks, total: 2 },
     { tracks, next: "https://example.invalid/never" },
     { tracks: { ...tracks, next: null }, next: next(1) },
@@ -242,4 +254,86 @@ test("a valid outer cursor preserves duplicate rows and stops at the cap", async
     validCount: 1,
     duplicateCount: 1,
   });
+});
+
+test("imports current playlist items and flat continuation in provider order", async () => {
+  const { run, read, writes } = await catalog();
+  const requests: URL[] = [];
+  const result = await run(async (input) => {
+    const url = new URL(new Request(input).url);
+    if (url.hostname === "www.googleapis.com")
+      return Response.json({ items: [{ id: { videoId: "unavailable" } }] });
+    requests.push(url);
+    if (requests.length === 1)
+      return Response.json({
+        name: "Sky Notes",
+        items: { items: [{ item: row(3).track }], offset: 0, total: 5, next: itemsNext },
+      });
+    return Response.json({
+      items: [
+        { item: row(3).track },
+        { item: null, track: row(4).track },
+        { item: { ...row(2).track, album: {} } },
+        { item: row(1).track },
+      ],
+      offset: 1,
+      total: 5,
+      next: null,
+    });
+  });
+  expect(requests).toHaveLength(2);
+  expect(requests[0].searchParams.get("fields")).toBe(
+    "name,items(items(is_local,item(id,name,type,is_local,is_playable,duration_ms,artists(name),album(name,release_date))),next,offset,total)",
+  );
+  expect(requests[1].href).toBe(itemsNext);
+  expect(result).toMatchObject({
+    playlistName: "Sky Notes",
+    totalExamined: 5,
+    validCount: 2,
+    unavailableCount: 1,
+    duplicateCount: 1,
+    malformedCount: 1,
+    resolvedCount: 2,
+    importedCount: 2,
+  });
+  expect(writes()).toBe(1);
+  expect(await read()).toMatchObject(
+    [3, 1].map((i, index) => ({
+      _id: result.replaceResult?.trackIds[index],
+      title: `Azure Reed ${i}`,
+    })),
+  );
+});
+
+test("unconfirmed previews and empty pages leave the catalog untouched", async () => {
+  const { run, before, writes, read } = await catalog();
+  for (const options of [{ dryRun: true }, { replaceExisting: false }]) {
+    const result = await run(
+      async (input) =>
+        new URL(new Request(input).url).hostname === "www.googleapis.com"
+          ? Response.json({ items: [{ id: { videoId: "unavailable" } }] })
+          : Response.json({ items: [row(0)] }),
+      options,
+    );
+    expect(result).toMatchObject({ validCount: 1, importedCount: 0 });
+  }
+  for (const paging of [{ total: 0 }, { next: null }, {}]) {
+    expect(await run(async () => Response.json({ items: [], ...paging }))).toMatchObject({
+      totalExamined: 0,
+      replaceResult: null,
+    });
+  }
+  expect(writes()).toBe(0);
+  expect(await read()).toStrictEqual(before);
+});
+
+test("an earlier total can establish completeness on a tail without a cursor", async () => {
+  const { run } = await catalog();
+  let pageNumber = 0;
+  const report = await run(async (input) => {
+    if (new URL(new Request(input).url).hostname === "www.googleapis.com")
+      return Response.json({ items: [{ id: { videoId: "unavailable" } }] });
+    return Response.json(pageNumber++ === 0 ? page(2, next(1)) : { items: [row(1)] });
+  });
+  expect(report.importedCount).toBe(2);
 });

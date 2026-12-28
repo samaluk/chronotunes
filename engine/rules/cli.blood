@@ -51,7 +51,10 @@ priv fn invocation(args: Vec<Argument>) -> Option<Invocation> {
                 "--token" | "--spotify-token" => result.token = value,
                 "--client-id" => result.client_id = value,
                 "--client-secret" => result.client_secret = value,
-                "--deployment" => result.deployment = value,
+                "--deployment" => {
+                    if result.deployment.is_some() && result.deployment != value { return .None }
+                    result.deployment = value
+                },
                 _ => return .None,
             }
         }
