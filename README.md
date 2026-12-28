@@ -91,6 +91,20 @@ vp run import:spotify 37i9dQZF1DXcBWIGoYBM5M --replace
 - Missing, duplicate, unavailable, and malformed tracks produce categorized reports rather than corrupting the catalog.
 - Catalog replacement is performed via internal Convex administrative functions (`catalog_admin:replaceCatalog` and `catalog_admin:importSpotifyPlaylist`) that cannot be triggered through the public application API.
 - All tracks are validated before database mutations; if any batch item violates catalog invariants, the operation aborts without modifying the existing catalog.
+- A nonempty API replacement requires a matching total or an explicit terminal `next: null`. A preview can show rows without this evidence. Conflicting `--deployment` values stop the CLI before it launches Convex.
+- Any linked game blocks clearing the catalog, including paused rounds and finished standings. Players can use Play Again or have everyone leave the room.
+
+#### Retiring abandoned standings
+
+An operator can reset one abandoned **finished** game. This permanently removes its standings, rounds and bets and resets the players’ timelines and coins just like Play Again. The room code, settings, host, seats and sessions survive. There is no automatic cleanup.
+
+In the Convex dashboard, confirm the deployment and room code. Read the lobby’s `_id` and `activeGameId`, then verify the corresponding game points back to that lobby. Only proceed if those standings can be discarded. The following example targets local development. Substitute the verified IDs and explicitly select the intended deployment.
+
+```bash
+vp exec convex run games:retireAbandoned '{"lobbyId":"LOBBY_ID","expectedGameId":"GAME_ID"}' --deployment local
+```
+
+The internal mutation rechecks both links and both finished statuses in the reset transaction. The game must have ended at least 24 hours ago and every seat must have a recorded disconnect at least 24 hours old. A live tab, a recent return, missing presence history or a changed game blocks the reset. If blocked, leave the records intact. Retry catalog replacement separately once all linked games have been released.
 
 #### Service limitations
 

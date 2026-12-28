@@ -1,0 +1,151 @@
+namespace chronotunes
+
+// A missing or mistyped field affects its own row, not the rest of the playlist.
+priv fn json_field(value: std.json.Value, name: str) -> std.json.Value {
+    value.get(name) catch { std.NotFound { .. } => .Null }
+}
+
+priv fn api_artists(value: std.json.Value) -> Option<Vec<Option<Artist>>> {
+    let .List { items } = value else { return .None }
+    let result: Vec<Option<Artist>> = []
+    for i in 0..items.len() {
+        let name = json_field(items.get(i),"name").as_str()
+        if name.is_some() { result.push(.Some(Artist { name })) }
+    }
+    .Some(result)
+}
+
+priv fn api_item(row: std.json.Value) -> PlaylistItem {
+    let item = PlaylistItem {is_local:json_field(row,"is_local").as_bool(), track:.None}
+    let t = row.get("item") catch { std.NotFound { .. } => json_field(row,"track") }
+    if t is .Object { .. } {
+        let a = json_field(t,"album")
+        let album: Option<Album> = if a is .Object { .. } {
+            .Some(Album {name:json_field(a,"name").as_str(),release_date:json_field(a,"release_date").as_str()})
+        } else { .None }
+        item.track = .Some(SourceTrack {
+            album, artists:api_artists(json_field(t,"artists")), id:json_field(t,"id").as_str(),
+            name:json_field(t,"name").as_str(), kind:json_field(t,"type").as_str(),
+            is_local:json_field(t,"is_local").as_bool(), is_playable:json_field(t,"is_playable").as_bool(),
+            duration_ms:json_field(t,"duration_ms").as_f64(),
+        })
+    }
+    item
+}
+
+priv fn embed_item(row: std.json.Value) -> PlaylistItem {
+    let .Object { .. } = row else { return PlaylistItem {is_local:.None,track:.None} }
+    let id: Option<str> = .None
+    if json_field(row,"uri").as_str() is .Some(uri) && !uri.is_empty() {
+        for part in uri.split(":") { id = .Some(part.clone()) }
+    }
+    let credits: Vec<Option<Artist>> = []
+    if json_field(row,"subtitle").as_str() is .Some(name) && !name.is_empty() {
+        credits.push(.Some(Artist {name:.Some(name.clone())}))
+    }
+    PlaylistItem {is_local:.Some(false), track:.Some(SourceTrack {
+        id, album:.Some(Album {name:.None,release_date:.None}), artists:.Some(credits),
+        name:json_field(row,"title").as_str(), kind:json_field(row,"entityType").as_str(),
+        is_local:.None, is_playable:json_field(row,"isPlayable").as_bool(),
+        duration_ms:json_field(row,"duration").as_f64(),
+    })}
+}
+
+@derive(std.Json)
+priv struct Progress {
+    id: str, embed: bool, limit: u64, offset: u64, total: Option<u64>, name: Option<str>, strict: bool,
+}
+
+@derive(std.Json)
+priv struct Page {
+    state: Progress, url: Option<str>, items: Vec<PlaylistItem>,
+}
+
+priv fn begin(id: str, embed: bool, cap: Option<u64>, strict: bool) -> Option<Page> {
+    if id.is_empty() || id.len() > 64 { return .None }
+    for i in 0..id.len() {
+        let b = id.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != 45 && b != 95 { return .None }
+    }
+    let limit = std.num.min(cap ?? 500,BATCH_LIMIT)
+    let state = Progress {id:id.clone(), embed, limit, offset:0, total:.None, name:.None, strict}
+    let url = if embed { "https://open.spotify.com/embed/playlist/$id" } else {
+        "https://api.spotify.com/v1/playlists/$id?fields=name,items(items(is_local,item(id,name,type,is_local,is_playable,duration_ms,artists(name),album(name,release_date))),next,offset,total)"
+    }
+    .Some(Page {state, url:if limit == 0 { .None } else { .Some(url) },items:[]})
+}
+
+priv fn supplied(data: std.json.Value, key: str) -> Option<std.json.Value> {
+    try { .Some(data.get(key)?) } catch { std.NotFound { .. } => .None }
+}
+
+priv fn paging_field(data: std.json.Value, outer: std.json.Value, key: str) -> Option<std.json.Value> {
+    try { .Some(data.get(key)?) } catch { std.NotFound { .. } => supplied(outer,key) }
+}
+
+priv fn page(previous: Progress, raw: std.json.Value) -> Option<Page> {
+    let state = previous.clone()
+    if state.embed {
+        let props = json_field(json_field(raw,"props"),"pageProps")
+        let entity = json_field(json_field(json_field(props,"state"),"data"),"entity")
+        state.name = json_field(entity,"name").as_str()
+        return read_rows(state,json_field(entity,"trackList"),entity,.Null)
+    }
+    if state.name.is_none() { state.name = json_field(raw,"name").as_str() }
+    if supplied(raw,"tracks") is .Some(data) {
+        if supplied(raw,"items").is_some() { return .None }
+        return read_rows(state,json_field(data,"items"),data,raw)
+    }
+    let items = json_field(raw,"items")
+    if items is .Object { .. } {
+        return read_rows(state,json_field(items,"items"),items,raw)
+    }
+    read_rows(state,items,raw,.Null)
+}
+
+// A field can live beside the list or on its envelope, never in both places.
+priv fn read_rows(previous: Progress, rows: std.json.Value, data: std.json.Value, outer: std.json.Value) -> Option<Page> {
+    let .List { items } = rows else { return .None }
+    let state = previous.clone()
+    for key in ["offset","total","next"] {
+        if supplied(outer,key).is_some() && supplied(data,key).is_some() { return .None }
+    }
+    // Offsets count all provider rows, including unavailable, malformed and duplicate rows.
+    let end = state.offset + items.len()
+    if paging_field(data,outer,"offset") is .Some(offset) && offset.as_u64() != .Some(state.offset) { return .None }
+    if paging_field(data,outer,"total") is .Some(total) {
+        let .Some(n) = total.as_u64() else { return .None }
+        if state.total.is_some() && state.total != .Some(n) { return .None }
+        state.total = .Some(n)
+    }
+    let cursor = paging_field(data,outer,"next")
+    // A missing cursor cannot certify a nonempty replacement without a known total.
+    if state.strict && !state.embed && end > 0 && state.total.is_none() && cursor.is_none() { return .None }
+    let next = cursor.unwrap_or(.Null)
+    let more = !(next is .Null)
+    if more && (state.embed || next.as_str().is_none()) { return .None }
+    if items.len() == 0 && (more || state.offset > 0) { return .None }
+    if state.total is .Some(n) {
+        if end > n || (more && end == n) { return .None }
+        if !more && end < std.num.min(n,state.limit) { return .None }
+        if state.strict && n > state.limit { return .None }
+    }
+    if state.strict && (end > state.limit || (more && end == state.limit)) { return .None }
+    let parsed: Vec<PlaylistItem> = []
+    for i in 0..std.num.min(items.len(),state.limit-state.offset) {
+        parsed.push(if state.embed { embed_item(items.get(i)) } else { api_item(items.get(i)) })
+    }
+    state.offset = end
+    .Some(Page {state,url:next.as_str(),items:parsed})
+}
+
+@derive(std.Json)
+priv struct Cursor { origin: str, path: str, userinfo: bool, fragment: bool, offsets: Vec<str> }
+
+priv fn advance_page(state: Progress, url: Cursor) -> str {
+    if url.origin != "https://api.spotify.com" || url.userinfo || url.fragment ||
+       (url.path != "/v1/playlists/${state.id}/items" && url.path != "/v1/playlists/${state.id}/tracks") ||
+       url.offsets.len() != 1 ||
+       url.offsets[0] != "${state.offset}" { return "reject" }
+    if state.offset >= state.limit { "stop" } else { "continue" }
+}

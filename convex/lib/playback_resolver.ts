@@ -1,9 +1,11 @@
+import { ProviderError, providerRequest } from "./provider_http";
+import { providers } from "./providers";
 import { decide } from "../../engine/bridge/wasm";
 import { validate } from "convex-helpers/validators";
 import { type Infer, v } from "convex/values";
 import { canonicalTrackKey, derivedTrack, type DerivedSpotifyTrack } from "./spotify";
 
-const playbackIssue = v.object({
+export const playbackIssue = v.object({
   details: v.string(),
   reason: v.union(v.literal("no_video_found"), v.literal("resolver_error")),
   track: derivedTrack,
@@ -39,21 +41,23 @@ export async function resolveCatalogPlaybackReferences(
   resolver: PlaybackResolver,
   options: { concurrency?: number } = {},
 ): Promise<PlaybackResolutionResult> {
-  const concurrency = Math.max(1, options.concurrency ?? 5);
+  const groups = decide({ chunks: { count: tracks.length, concurrency: options.concurrency } });
+  if (!validate(v.array(v.array(v.number())), groups)) throw new Error("Invalid lookup schedule");
   const items = [];
-  for (let i = 0; i < tracks.length; i += concurrency) {
-    const chunk = tracks.slice(i, i + concurrency);
+  for (const group of groups) {
     const results = await Promise.all(
-      chunk.map(async (track) => {
+      group.map(async (index) => {
+        const track = tracks[index];
+        const { artist, spotifyTrackId, title, year } = track;
         try {
-          const { artist, spotifyTrackId, title, year } = track;
           const id = await resolver({ artist, spotifyTrackId, title, year });
-          return { track, id, failed: false };
+          return { track, id, failed: false, limited: false };
         } catch (error) {
           return {
             track,
             failed: true,
-            message: error instanceof Error ? error.message : undefined,
+            limited: error instanceof Error && error.message === "API rate limit exceeded",
+            failure: error instanceof ProviderError ? error.failure : undefined,
           };
         }
       }),
@@ -86,23 +90,15 @@ export function createMockPlaybackResolver(
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Creates an official YouTube Data API v3 resolver using an operator's API key.
- */
 export function createYouTubeApiPlaybackResolver(
   apiKey: string,
   fetchFn: typeof fetch = fetch,
 ): PlaybackResolver {
-  if (!apiKey.trim()) {
+  if (providers({ video: Boolean(apiKey.trim()) }).playback !== "youtube")
     throw new Error("YouTube API key is required to create YouTube API resolver");
-  }
-
-  return async (track) => {
-    const query = `${track.title} ${track.artist} official audio`;
+  return async ({ artist, title }) => {
+    const query = decide({ search: { artist, title } });
+    if (typeof query !== "string") throw new ProviderError("youtube");
     const params = new URLSearchParams({
       key: apiKey.trim(),
       maxResults: "1",
@@ -110,36 +106,14 @@ export function createYouTubeApiPlaybackResolver(
       q: query,
       type: "video",
     });
-
-    const response = await fetchFn(
+    const raw = await providerRequest(
+      fetchFn,
+      "youtube",
       `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
+      {},
     );
-
-    if (!response.ok) {
-      if (response.status === 429) {
-        throw new Error("YouTube API rate limit exceeded (HTTP 429). Please wait before retrying.");
-      }
-      const errorText = await response.text();
-      if (response.status === 403 && errorText.includes("quotaExceeded")) {
-        throw new Error(
-          "YouTube API daily quota exceeded. Quota resets daily at midnight Pacific Time.",
-        );
-      }
-      throw new Error(`YouTube API request failed (${response.status}): ${errorText}`);
-    }
-
-    const rawData: unknown = await response.json();
-    if (isRecord(rawData) && Array.isArray(rawData["items"])) {
-      const firstItem: unknown = rawData["items"][0];
-      if (
-        isRecord(firstItem) &&
-        isRecord(firstItem["id"]) &&
-        typeof firstItem["id"]["videoId"] === "string"
-      ) {
-        return firstItem["id"]["videoId"];
-      }
-    }
-
-    return null;
+    const id = decide({ videoId: { raw } });
+    if (id !== null && typeof id !== "string") throw new ProviderError("youtube");
+    return id;
   };
 }

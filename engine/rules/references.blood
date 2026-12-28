@@ -5,7 +5,8 @@ priv struct Lookup {
     track: DerivedTrack,
     id: Option<str>,
     failed: bool,
-    message: Option<str>,
+    failure: Option<Failure>,
+    limited: bool,
 }
 
 @derive(std.Json)
@@ -48,7 +49,9 @@ priv fn references(items: Vec<Lookup>) -> References {
             continue
         }
         let details = if item.failed {
-            item.message.clone().unwrap_or("Resolver error for \"$title\" by $artist")
+            if item.failure is .Some(f) { provider_error(f) }
+            else if item.limited { "API rate limit exceeded" }
+            else { "Resolver error for \"$title\" by $artist" }
         } else { "No YouTube video ID found for \"$title\" by $artist" }
         let reason = if item.failed { "resolver_error" } else { "no_video_found" }
         unresolved.push(Unresolved {track:track.clone(),reason,details})

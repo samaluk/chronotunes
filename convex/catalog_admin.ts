@@ -1,19 +1,14 @@
+import { validate } from "convex-helpers/validators";
+import { type Infer, v } from "convex/values";
 import { providers } from "./lib/providers";
 import { decide } from "../engine/bridge/wasm";
-import { v } from "convex/values";
-
 import {
   createYouTubeApiPlaybackResolver,
-  type PlaybackResolutionIssue,
+  playbackIssue,
   resolveCatalogPlaybackReferences,
-  type PlaybackResolutionResult,
 } from "./lib/playback_resolver";
-import {
-  type CatalogDerivationIssue,
-  type CatalogDerivationResult,
-  deriveCatalogTracks,
-} from "./lib/spotify";
-import { fetchSpotifyPlaylist, type SpotifyPlaylistFetchResult } from "./lib/spotify_fetcher";
+import { deriveCatalogTracks, issue } from "./lib/spotify";
+import { fetchSpotifyPlaylist } from "./lib/spotify_fetcher";
 import { catalogTrack, importBatch } from "./lib/track_validation";
 
 import { internal } from "./_generated/api";
@@ -43,136 +38,95 @@ export const replaceCatalog = internalMutation({
   },
 });
 
-export interface SpotifyImportReport {
-  dryRun: boolean;
-  duplicateCount: number;
-  duplicates: CatalogDerivationIssue[];
-  fetchSource: "api" | "embed";
-  importedCount: number;
-  malformed: CatalogDerivationIssue[];
-  malformedCount: number;
-  playlistId: string;
-  playlistName?: string;
-  replaceResult: {
-    deletedCount: number;
-    importedCount: number;
-    trackIds: string[];
-  } | null;
-  resolvedCount: number;
-  totalExamined: number;
-  unavailable: CatalogDerivationIssue[];
-  unavailableCount: number;
-  unresolvedCount: number;
-  unresolvedTracks: PlaybackResolutionIssue[];
-  validCount: number;
+const receipt = v.object({
+  deletedCount: v.number(),
+  importedCount: v.number(),
+  trackIds: v.array(v.string()),
+});
+const write = v.object({ source: v.string(), tracks: v.array(catalogTrack) });
+const report = v.object({
+  dryRun: v.boolean(),
+  duplicateCount: v.number(),
+  duplicates: v.array(issue),
+  fetchSource: v.union(v.literal("api"), v.literal("embed")),
+  importedCount: v.number(),
+  malformed: v.array(issue),
+  malformedCount: v.number(),
+  playlistId: v.string(),
+  playlistName: v.optional(v.string()),
+  replaceResult: v.union(v.null(), receipt),
+  resolvedCount: v.number(),
+  totalExamined: v.number(),
+  unavailable: v.array(issue),
+  unavailableCount: v.number(),
+  unresolvedCount: v.number(),
+  unresolvedTracks: v.array(playbackIssue),
+  validCount: v.number(),
+});
+export type SpotifyImportReport = Infer<typeof report>;
+
+const importArgs = v.object({
+  dryRun: v.optional(v.boolean()),
+  playlistInput: v.string(),
+  replaceExisting: v.optional(v.boolean()),
+  spotifyClientId: v.optional(v.string()),
+  spotifyClientSecret: v.optional(v.string()),
+  spotifyToken: v.optional(v.string()),
+  youtubeApiKey: v.optional(v.string()),
+});
+
+export async function importPlaylist(
+  args: Infer<typeof importArgs>,
+  fetchFn: typeof fetch,
+  persist: (batch: Infer<typeof write>) => Promise<Infer<typeof receipt>>,
+): Promise<SpotifyImportReport> {
+  const {
+    dryRun: dry = false,
+    replaceExisting = false,
+    spotifyClientId,
+    spotifyClientSecret,
+    spotifyToken,
+    youtubeApiKey,
+  } = args;
+  const replace = decide({ replace: { dry, replace: replaceExisting } });
+  if (typeof replace !== "boolean") throw new Error("Invalid replacement policy");
+  const {
+    items,
+    playlistId: id,
+    playlistName: name,
+    source,
+  } = await fetchSpotifyPlaylist(args.playlistInput, {
+    fetchFn,
+    requireComplete: replace,
+    credentials: {
+      clientId: spotifyClientId,
+      clientSecret: spotifyClientSecret,
+      token: spotifyToken,
+    },
+  });
+  const metadata = deriveCatalogTracks(items);
+  const provider = providers({ video: Boolean(youtubeApiKey?.trim()) });
+  const resolver =
+    provider.playback === "youtube"
+      ? createYouTubeApiPlaybackResolver(youtubeApiKey ?? "", fetchFn)
+      : async () => null;
+  const playback = await resolveCatalogPlaybackReferences(metadata.validTracks, resolver);
+  const batch = decide({ catalogWrite: { id, replace, resolved: playback.resolvedTracks } });
+  if (!validate(v.union(v.null(), write), batch)) throw new Error("Invalid catalog write");
+  const result = batch ? await persist(batch) : null;
+  const summary = decide({
+    summary: { id, name, source, dry, metadata, playback, receipt: result },
+  });
+  if (!validate(report, summary)) throw new Error("Invalid import report");
+  return summary;
 }
 
-function buildSpotifyImportReport(params: {
-  derivation: CatalogDerivationResult;
-  dryRun: boolean;
-  fetchResult: SpotifyPlaylistFetchResult;
-  replaceResult: { deletedCount: number; importedCount: number; trackIds: string[] } | null;
-  playbackResolution: PlaybackResolutionResult;
-}): SpotifyImportReport {
-  const { derivation, dryRun, fetchResult, replaceResult, playbackResolution } = params;
-
-  return {
-    dryRun,
-    duplicateCount: derivation.duplicateCount,
-    duplicates: derivation.duplicates,
-    fetchSource: fetchResult.source,
-    importedCount: replaceResult?.importedCount ?? 0,
-    malformed: derivation.malformed,
-    malformedCount: derivation.malformedCount,
-    playlistId: fetchResult.playlistId,
-    playlistName: fetchResult.playlistName,
-    replaceResult,
-    resolvedCount: playbackResolution.resolvedCount,
-    totalExamined: derivation.totalExamined,
-    unavailable: derivation.unavailable,
-    unavailableCount: derivation.unavailableCount,
-    unresolvedCount: playbackResolution.unresolvedCount,
-    unresolvedTracks: playbackResolution.unresolvedTracks,
-    validCount: derivation.validCount,
-  };
-}
-
-/**
- * Administrative action to fetch a Spotify playlist, derive validated metadata,
- * resolve external playback references, and optionally replace the catalog.
- *
- * Internal-only, callable via CLI (`convex run`) or deployment tooling.
- */
 export const importSpotifyPlaylist = internalAction({
-  args: {
-    dryRun: v.optional(v.boolean()),
-    playlistInput: v.string(),
-    replaceExisting: v.optional(v.boolean()),
-    spotifyClientId: v.optional(v.string()),
-    spotifyClientSecret: v.optional(v.string()),
-    spotifyToken: v.optional(v.string()),
-    youtubeApiKey: v.optional(v.string()),
-  },
-  handler: async (ctx, args): Promise<SpotifyImportReport> => {
-    const {
-      playlistInput,
-      replaceExisting = false,
-      dryRun = false,
-      spotifyClientId,
-      spotifyClientSecret,
-      spotifyToken,
-      youtubeApiKey,
-    } = args;
-
-    const fetchResult = await fetchSpotifyPlaylist(playlistInput, {
-      credentials: {
-        clientId: spotifyClientId,
-        clientSecret: spotifyClientSecret,
-        token: spotifyToken,
-      },
-    });
-
-    const derivation = deriveCatalogTracks(fetchResult.items);
-    const { playback } = providers({ video: Boolean(youtubeApiKey?.trim()) });
-    const playbackResolver =
-      playback === "youtube"
-        ? createYouTubeApiPlaybackResolver(youtubeApiKey ?? "")
-        : async () => null;
-
-    const playbackResolution = await resolveCatalogPlaybackReferences(
-      derivation.validTracks,
-      playbackResolver,
-    );
-
-    let replaceResult = null;
-    if (
-      decide({
-        replace: {
-          dry: dryRun,
-          replace: replaceExisting,
-          resolved: playbackResolution.resolvedCount,
-        },
-      }) === true
-    ) {
-      replaceResult = await ctx.runMutation(internal.catalog_admin.replaceCatalog, {
-        source: `spotify:${fetchResult.playlistId}`,
-        tracks: playbackResolution.resolvedTracks.map((t) => ({
-          artist: t.artist,
-          durationMs: t.durationMs,
-          spotifyTrackId: t.spotifyTrackId,
-          title: t.title,
-          year: t.year,
-          youtubeVideoId: t.youtubeVideoId,
-        })),
-      });
-    }
-
-    return buildSpotifyImportReport({
-      derivation,
-      dryRun,
-      fetchResult,
-      replaceResult,
-      playbackResolution,
-    });
-  },
+  args: importArgs.fields,
+  handler: async (ctx, args): Promise<SpotifyImportReport> =>
+    await importPlaylist(
+      args,
+      fetch,
+      async (batch) => await ctx.runMutation(internal.catalog_admin.replaceCatalog, batch),
+    ),
 });

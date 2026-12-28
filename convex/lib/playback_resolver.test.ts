@@ -222,7 +222,11 @@ test("preserves resolver order and distinguishes missing references from failed 
     resolvedTracks: [{ title: "First", youtubeVideoId: "unavailable" }],
     unresolvedTracks: [
       { reason: "no_video_found", track: { title: "Second" } },
-      { reason: "resolver_error", details: "Synthetic failure", track: { title: "Third" } },
+      {
+        reason: "resolver_error",
+        details: 'Resolver error for "Third" by Fiction',
+        track: { title: "Third" },
+      },
     ],
   });
 });

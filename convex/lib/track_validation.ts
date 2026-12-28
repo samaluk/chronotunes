@@ -49,7 +49,7 @@ const plan = v.object({
 
 export type Batch =
   | { csv: { content: string; replace: boolean } }
-  | { import: { items: TrackInput[]; mode: "append" | "catalog" | "csv" | "replaceCsv" } };
+  | { import: { items: TrackInput[]; mode: "append" | "seed" | "catalog" | "csv" | "replaceCsv" } };
 
 function importPlan(batch: Batch) {
   const result = decide(batch);
@@ -62,8 +62,32 @@ export function validateTrackItem(item: TrackInput): void {
   importPlan({ import: { items: [item], mode: "append" } });
 }
 
-export async function importBatch(ctx: MutationCtx, batch: Batch, source = "import") {
+async function checkReplacement(ctx: MutationCtx, code?: string) {
+  const [room, collision] = await Promise.all([
+    ctx.db
+      .query("lobbies")
+      .withIndex("by_active_game", (q) => q.gt("activeGameId", undefined))
+      .first(),
+    code
+      ? ctx.db
+          .query("lobbies")
+          .withIndex("by_code", (q) => q.eq("code", code))
+          .first()
+      : null,
+  ]);
+  const error = decide({ maintenance: { attached: Boolean(room), occupied: Boolean(collision) } });
+  if (typeof error !== "string") throw new Error("Invalid maintenance response");
+  if (error) throw new ConvexError(error);
+}
+
+export async function importBatch(
+  ctx: MutationCtx,
+  batch: Batch,
+  source = "import",
+  code?: string,
+) {
   const { accepted, clear, partial, skipped, message } = importPlan(batch);
+  if (clear) await checkReplacement(ctx, code);
   const existing = clear ? await ctx.db.query("tracks").collect() : [];
   await Promise.all(existing.map((track) => ctx.db.delete(track._id)));
   const createdAt = Date.now();

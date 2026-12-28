@@ -43,22 +43,22 @@ priv fn playlist(raw: str, hostname: Option<str>, path: Option<str>) -> Playlist
 priv struct Artist { name: Option<str> }
 
 @derive(std.Json)
-priv struct Album { release_date: Option<str> }
+priv struct Album { @std.Json(omit_empty: true) name: Option<str>, @std.Json(omit_empty: true) release_date: Option<str> }
 
 @derive(std.Json)
 priv struct SourceTrack {
-    @std.Json(rename: "type") kind: Option<str>,
-    is_local: Option<bool>,
-    is_playable: Option<bool>,
-    name: Option<str>,
-    artists: Option<Vec<Option<Artist>>>,
-    id: Option<str>,
-    album: Option<Album>,
-    duration_ms: Option<f64>,
+    @std.Json(rename: "type", omit_empty: true) kind: Option<str>,
+    @std.Json(omit_empty: true) is_local: Option<bool>,
+    @std.Json(omit_empty: true) is_playable: Option<bool>,
+    @std.Json(omit_empty: true) name: Option<str>,
+    @std.Json(omit_empty: true) artists: Option<Vec<Option<Artist>>>,
+    @std.Json(omit_empty: true) id: Option<str>,
+    @std.Json(omit_empty: true) album: Option<Album>,
+    @std.Json(omit_empty: true) duration_ms: Option<f64>,
 }
 
 @derive(std.Json)
-priv struct PlaylistItem { is_local: Option<bool>, track: Option<SourceTrack> }
+priv struct PlaylistItem { @std.Json(omit_empty: true) is_local: Option<bool>, track: Option<SourceTrack> }
 
 @derive(std.Json)
 priv struct DerivedTrack {
