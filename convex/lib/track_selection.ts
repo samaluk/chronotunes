@@ -1,8 +1,11 @@
+import { validate } from "convex-helpers/validators";
+import { v } from "convex/values";
+import { decide } from "../../engine/bridge/wasm";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { getLobbyPlayers } from "./game_context";
-import { drawTrack, type Track } from "./rules_engine";
-import { withWholeYear } from "./track_validation";
+import { drawTrack, type Draw } from "./rules_engine";
+import { wholeYears } from "./track_validation";
 
 export function randomSeed(): number {
   return Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
@@ -10,14 +13,23 @@ export function randomSeed(): number {
 
 export async function loadCatalog(
   ctx: QueryCtx,
-  minYear: number,
-  maxYear: number,
-): Promise<Track[]> {
+  min: number,
+  max: number,
+): Promise<Pick<Draw, "catalog" | "minYear" | "maxYear">> {
+  const range = decide({ yearRange: { min, max } });
+  if (!validate(v.object({ minYear: v.number(), maxYear: v.number(), until: v.number() }), range))
+    throw new Error("Invalid catalog range");
+  const { minYear, maxYear, until } = range;
   const rows = await ctx.db
     .query("tracks")
-    .withIndex("by_year", (q) => q.gte("year", minYear).lte("year", maxYear))
+    .withIndex("by_year", (q) => q.gte("year", minYear).lt("year", until))
     .collect();
-  return rows.map(({ _id, year }) => withWholeYear({ trackId: _id, year }));
+  const years = wholeYears(rows.map((row) => row.year));
+  return {
+    catalog: rows.map(({ _id }, i) => ({ trackId: _id, year: years[i] })),
+    minYear,
+    maxYear,
+  };
 }
 
 export async function selectTrackForRound(
@@ -38,10 +50,8 @@ export async function selectTrackForRound(
     (entry) => entry.trackId,
   );
   return drawTrack({
-    catalog,
+    ...catalog,
     used,
-    minYear: Math.floor(minYear),
-    maxYear: Math.floor(maxYear),
     seed: randomSeed(),
   });
 }

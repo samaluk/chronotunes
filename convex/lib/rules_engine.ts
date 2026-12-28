@@ -94,8 +94,23 @@ const REJECTIONS = {
 
 type Rejection = keyof typeof REJECTIONS;
 
+const writes = v.object({
+  lobbyStatus: v.union(schema.tables.lobbies.validator.fields.status, v.null()),
+  startedAt: orNull.index,
+  endedAt: orNull.index,
+  openedAt: orNull.index,
+  previewAt: orNull.index,
+  submittedAt: orNull.index,
+  resolvedAt: orNull.index,
+  placedAt: v.array(orNull.index),
+  exhausted: v.boolean(),
+});
+
+const accepted = v.object({ position, writes });
+export type Move = Infer<typeof accepted>;
+
 const response = v.union(
-  v.object({ accepted: v.object({ position }) }),
+  v.object({ accepted }),
   v.object({ rejected: v.object({ reason: v.string() }) }),
 );
 
@@ -192,17 +207,18 @@ function rejectionMessage(command: Command, reason: Rejection): string {
  * Applies a command, or throws the rejection as a `ConvexError`. `expectedRoundId` is the round the
  * caller was looking at. The engine rejects the command when the game has moved on.
  */
-export function execute(
-  current: Position,
-  command: Command,
-  expectedRoundId?: Id<"rounds">,
-): Position {
-  const reply = askEngine({ command, expectedRoundId: expectedRoundId ?? null, position: current });
+export function execute(current: Position, command: Command, expectedRoundId?: Id<"rounds">): Move {
+  const reply = askEngine({
+    now: Date.now(),
+    command,
+    expectedRoundId: expectedRoundId ?? null,
+    position: current,
+  });
   if (!validate(response, reply)) {
     throw new Error(`Unexpected reply from the rules engine: ${JSON.stringify(reply)}`);
   }
   if ("accepted" in reply) {
-    return reply.accepted.position;
+    return reply.accepted;
   }
   const { reason } = reply.rejected;
   throw new ConvexError(isRejection(reason) ? rejectionMessage(command, reason) : reason);

@@ -1,11 +1,13 @@
 import { convexTest } from "convex-test";
 import { expect, test } from "vite-plus/test";
 
+import { decide } from "../../engine/bridge/wasm";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { asSessionId } from "./sessions";
+import { selectTrackForRound } from "./track_selection";
 
 async function seedTracks(t: ReturnType<typeof convexTest>) {
   await t.run(async (ctx) => {
@@ -87,7 +89,6 @@ test("selectTrackForRound returns track within year range", async () => {
   const { gameId } = await createGameWithPlayers(t, 1980, 2000);
 
   const track = await t.run(async (ctx) => {
-    const { selectTrackForRound } = await import("./track_selection");
     return await selectTrackForRound(ctx, {
       gameId,
       maxYear: 2000,
@@ -110,7 +111,6 @@ test("selectTrackForRound never returns track already used in game", async () =>
   const { gameId } = await createGameWithPlayers(t, 1980, 2000);
 
   const firstTrack = await t.run(async (ctx) => {
-    const { selectTrackForRound } = await import("./track_selection");
     return await selectTrackForRound(ctx, {
       gameId,
       maxYear: 2000,
@@ -161,7 +161,6 @@ test("selectTrackForRound never returns track already used in game", async () =>
   });
 
   const secondTrack = await t.run(async (ctx) => {
-    const { selectTrackForRound } = await import("./track_selection");
     return await selectTrackForRound(ctx, {
       gameId,
       maxYear: 2000,
@@ -280,7 +279,6 @@ test("selectTrackForRound returns null if no tracks available", async () => {
   }
 
   const track = await t.run(async (ctx) => {
-    const { selectTrackForRound } = await import("./track_selection");
     return await selectTrackForRound(ctx, {
       gameId,
       maxYear: 2000,
@@ -314,7 +312,6 @@ test("selectTrackForRound respects year range boundaries", async () => {
   const { gameId } = await createGameWithPlayers(t, 1985, 1995);
 
   const track = await t.run(async (ctx) => {
-    const { selectTrackForRound } = await import("./track_selection");
     return await selectTrackForRound(ctx, {
       gameId,
       maxYear: 1995,
@@ -327,4 +324,41 @@ test("selectTrackForRound respects year range boundaries", async () => {
   expect(track!.year).toBeGreaterThanOrEqual(1985);
   // oxlint-disable-next-line typescript/no-non-null-assertion
   expect(track!.year).toBeLessThanOrEqual(1995);
+});
+
+test("a fractional legacy year projects, deals and draws at the same inclusive upper bound", async () => {
+  const t = convexTest(schema, modules);
+  const track = { title: "Boundary", artist: "Cloud Count", year: 1990.5 };
+  await expect(t.mutation(api.tracks.importTracks, { tracks: [track] })).rejects.toThrow(
+    "Track year must be between 1900 and 2030",
+  );
+  const trackIds = await t.run((ctx) =>
+    Promise.all(
+      [1989.99, 1990, 1990.1, 1990.25, 1990.5, 1990.99, 1991].map((year) =>
+        ctx.db.insert("tracks", {
+          ...track,
+          year,
+          createdAt: 1,
+          source: "fixture",
+          externalIds: {},
+          links: {},
+        }),
+      ),
+    ),
+  );
+  const projected = await t.query(api.tracks.getPublicByIds, { trackIds });
+  expect(projected.map((row) => row.year)).toStrictEqual([
+    1989, 1990, 1990, 1990, 1990, 1990, 1991,
+  ]);
+  const { gameId } = await createGameWithPlayers(t, 1990, 1990);
+  const remaining = await t.run((ctx) =>
+    selectTrackForRound(ctx, { gameId, minYear: 1990.8, maxYear: 1990.9 }),
+  );
+  expect(remaining?.year).toBe(1990);
+  expect(trackIds.slice(1, -1)).toContain(remaining?.trackId);
+  expect(decide({ yearRange: { min: 1990.8, max: 1990.9 } })).toStrictEqual({
+    minYear: 1990,
+    maxYear: 1990,
+    until: 1991,
+  });
 });

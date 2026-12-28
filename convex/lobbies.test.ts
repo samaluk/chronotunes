@@ -1023,3 +1023,53 @@ test("blood accepts a free tenth code and rejects ten collisions", () => {
     error: "Failed to generate unique lobby code",
   });
 });
+
+test.for([
+  { action: "transfer", deadline: undefined, status: "paused" },
+  { action: "leave", deadline: undefined, status: "paused" },
+  { action: "transfer", deadline: 0, status: "active" },
+  { action: "leave", deadline: 1, status: "active" },
+])(
+  "$action applies the promotion plan with deadline $deadline",
+  async ({ action, deadline, status }) => {
+    const t = convexTest(schema, modules);
+    const sessionId = asSessionId("former");
+    const { id, record, playerIds } = await factories.lobbies.createWithPlayers(t, sessionId, 1);
+    const game = await factories.games.create(t, id, playerIds, { status: "paused" });
+    await t.run((ctx) => ctx.db.patch(id, { hostTransferDeadline: deadline }));
+    const { code } = record;
+    const newHostPlayerId = playerIds[1];
+    if (action === "leave") await t.mutation(api.lobbies.leave, { code, sessionId });
+    else await t.mutation(api.lobbies.transferHost, { code, sessionId, newHostPlayerId });
+    const lobby = await t.query(api.lobbies.get, { code });
+    expect(lobby?.hostTransferDeadline).toBeUndefined();
+    expect(lobby?.activeGameId).toBe(game.id);
+    expect(await t.query(api.games.getCurrent, { lobbyId: id })).toMatchObject({
+      status,
+      startedAt: game.record.startedAt,
+    });
+    expect(
+      (await t.query(api.players.list, { lobbyId: id })).filter((p) => p.isHost).map((p) => p._id),
+    ).toStrictEqual([newHostPlayerId]);
+    expect(
+      decide({
+        room: {
+          input: {
+            action,
+            deadline,
+            host: true,
+            member: true,
+            target: true,
+            remaining: [newHostPlayerId],
+            status: "in_game",
+          },
+        },
+      }),
+    ).toMatchObject({
+      promotion: {
+        deadline: null,
+        transition: deadline === undefined ? null : { before: "paused", after: "active" },
+      },
+    });
+  },
+);

@@ -97,6 +97,7 @@ priv struct Room {
     action: str,
     host: bool,
     status: str,
+    deadline: Option<i64>,
     member: Option<bool>,
     target: Option<bool>,
     same: Option<bool>,
@@ -125,6 +126,7 @@ priv struct Plan {
     successor: Option<str>,
     settings: Option<Settings>,
     reset: Option<Reset>,
+    promotion: Option<Promotion>,
 }
 
 priv fn authorize(r: Room) -> str {
@@ -173,12 +175,13 @@ priv fn authorize(r: Room) -> str {
 }
 
 priv fn room(r: Room) -> Plan {
-    let plan = Plan { error: authorize(r), close: false, successor: .None, settings: .None, reset: .None }
+    let plan = Plan { error: authorize(r), close: false, successor: .None, settings: .None, reset: .None, promotion: .None }
     if !plan.error.is_empty() { return plan }
     if r.action == "leave" && r.host {
         let players = r.remaining.clone().unwrap_or([])
         if players.is_empty() { plan.close = true } else { plan.successor = .Some(players[0].clone()) }
     }
+    if r.action == "transfer" || plan.successor.is_some() { plan.promotion = .Some(promote(r.deadline)) }
     if r.action == "settings" && r.current is .Some(current) && r.changes is .Some(changes) {
         plan.settings = .Some(settings(current, changes))
     }
@@ -206,6 +209,8 @@ priv struct Presence {
     host: str,
     seed: u64,
     transfer: bool,
+    check: Option<str>,
+    game: Option<GameStatus>,
     candidates: Vec<Participant>,
     status: str,
     former: Option<str>,
@@ -222,15 +227,24 @@ priv struct Transition { before: GameStatus, after: GameStatus }
 
 @derive(std.Json)
 priv struct Recovery {
+    roster: bool,
     deadline: Option<i64>,
     successor: Option<str>,
     transition: Option<Transition>,
     away: bool,
     reassign: bool,
     pass: Option<Bet>,
+    @std.Json(rename: "placedAt") placed_at: Option<i64>,
 }
 
-priv fn resume() -> Transition { Transition { before: .Paused, after: .Active } }
+@derive(std.Json)
+priv struct Promotion { deadline: Option<i64>, transition: Option<Transition> }
+
+priv fn promote(deadline: Option<i64>) -> Promotion {
+    let result = Promotion { deadline: .None, transition: .None }
+    if deadline.is_some() { result.transition = .Some(Transition { before: .Paused, after: .Active }) }
+    result
+}
 
 /// Keep the mystery track and any committed decisions. Only an unfinished
 /// placement needs a new timeline. A paid bet still competes for the card.
@@ -243,17 +257,34 @@ priv fn hand_over(p: Presence, mut plan: Recovery) {
     } else if p.phase == .Some(.Betting) {
         if p.wager is .Some(w) && (w.locked_in || w.declined_to_bet == .Some(true)) { return }
         plan.pass = .Some(no_bet(id))
+        plan.placed_at = .Some(p.now)
     }
+}
+
+const GRACE_MS: i64 = 30000
+
+priv fn host_seen(p: Presence) -> Option<i64> {
+    for candidate in p.candidates {
+        if candidate.id != p.host { continue }
+        for e in candidate.entries {
+            if e.room_id == p.room { return .Some(e.last_disconnected) }
+        }
+    }
+    .None
 }
 
 priv fn recover(p: Presence) -> Recovery {
     let plan = Recovery {
-        deadline: p.deadline, successor: .None, transition: .None,
-        away: false, reassign: false, pass: .None,
+        roster: false, deadline: p.deadline, successor: .None, transition: .None,
+        away: false, reassign: false, pass: .None, placed_at: .None,
     }
     // A pre-upgrade host has no row. Only an observed host can disconnect in this room.
-    let observed = p.candidates.any({ c => c.id == p.host && c.entries.any({ e => e.room_id == p.room }) })
-    if !observed { return plan }
+    let .Some(last) = host_seen(p) else { return plan }
+    // A stored deadline owns its pause, including deadlines from older clients.
+    // If the game was paused already, use the room's disconnect clock instead.
+    let due: Option<i64> = if p.deadline.is_none() && p.game == .Some(.Paused) {
+        .Some(last + GRACE_MS)
+    } else { p.deadline }
     let online: Vec<str> = []
     for candidate in p.candidates {
         if candidate.entries.any({ e => e.room_id == p.room && e.online && e.last_disconnected < p.now - 10000 }) {
@@ -261,18 +292,22 @@ priv fn recover(p: Presence) -> Recovery {
         }
     }
     if online.contains(p.host) {
-        if p.deadline.is_some() { plan.transition = .Some(resume()) }
-        plan.deadline = .None
-    } else if p.deadline is .Some(at) {
-        if p.transfer && at < p.now && !online.is_empty() {
+        let change = promote(p.deadline)
+        plan.transition = change.transition
+        plan.deadline = change.deadline
+    } else if due is .Some(at) {
+        if at >= p.now || p.check == .Some("disconnect") { return plan }
+        if !p.transfer { plan.roster = true }
+        else if !online.is_empty() {
             let seed = p.seed
             plan.successor = .Some(online[pick(mut seed, online.len())].clone())
-            plan.deadline = .None
-            plan.transition = .Some(resume())
+            let change = promote(p.deadline)
+            plan.deadline = change.deadline
+            plan.transition = change.transition
             hand_over(p, mut plan)
         }
-    } else if !p.transfer {
-        plan.deadline = .Some(p.now + 30000)
+    } else if !p.transfer && p.check != .Some("transfer") {
+        plan.deadline = .Some(p.now + GRACE_MS)
         plan.transition = .Some(Transition { before: .Active, after: .Paused })
     }
     plan

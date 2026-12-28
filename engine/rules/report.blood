@@ -1,0 +1,93 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Replacement {
+    @std.Json(rename_all: "camelCase") deleted_count: u64,
+    imported_count: u64,
+}
+
+@derive(std.Json)
+priv struct Report {
+    @std.Json(rename_all: "camelCase") dry_run: bool,
+    playlist_id: str,
+    playlist_name: Option<str>,
+    fetch_source: str,
+    total_examined: u64,
+    valid_count: u64,
+    duplicate_count: u64,
+    malformed_count: u64,
+    unavailable_count: u64,
+    duplicates: Vec<ImportIssue>,
+    malformed: Vec<ImportIssue>,
+    unavailable: Vec<ImportIssue>,
+    resolved_count: u64,
+    unresolved_count: u64,
+    unresolved_tracks: Vec<Unresolved>,
+    replace_result: Option<Replacement>,
+}
+
+priv fn remaining_samples(mut lines: Vec<str>, count: u64) {
+    if count > 3 { lines.push("    ... and ${count-3} more") }
+}
+
+priv fn samples(mut lines: Vec<str>, label: str, rows: Vec<ImportIssue>, count: u64, credit: bool) {
+    if count == 0 { return }
+    lines.push("\n  Sample $label:")
+    for i in 0..std.num.min(rows.len(),3) {
+        let issue = rows[i]
+        let title = issue.title.clone().unwrap_or("Unknown")
+        let artist = issue.artist.clone().unwrap_or("Unknown")
+        let by = if credit { " by $artist" } else { "" }
+        lines.push("    - #${issue.index+1}: \"$title\"$by (${issue.details})")
+    }
+    remaining_samples(mut lines,count)
+}
+
+priv fn format_report(r: Report) -> str {
+    let source = if r.fetch_source == "api" { "Spotify Web API" } else { "Spotify Public Embed" }
+    let name = r.playlist_name.clone().unwrap_or("Unknown")
+    let mode = if r.dry_run { "DRY RUN (no catalog modification)" } else if r.replace_result.is_some() { "REPLACE CATALOG" } else { "VALIDATION ONLY" }
+    let divider = "================================================================"
+    let bar = "----------------------------------------------------------------"
+    let lines: Vec<str> = [
+        divider.clone(), "  ChronoTunes Spotify Playlist Import Report",divider.clone(),
+        "Playlist:    $name (${r.playlist_id})", "Source:      $source", "Mode:        $mode",bar.clone(),
+        "METADATA DERIVATION",
+        "  Total items examined:      ${r.total_examined}",
+        "  Valid tracks derived:      ${r.valid_count}",
+        "  Duplicates skipped:        ${r.duplicate_count}",
+        "  Malformed tracks:          ${r.malformed_count}",
+        "  Unavailable / local:       ${r.unavailable_count}",
+    ]
+    if r.valid_count > BATCH_LIMIT * 9 / 10 {
+        lines.push("  WARNING: Valid tracks (${r.valid_count}) approach the $BATCH_LIMIT-track single-batch limit.")
+    }
+    samples(mut lines,"Duplicates",r.duplicates,r.duplicate_count,true)
+    samples(mut lines,"Malformed Tracks",r.malformed,r.malformed_count,false)
+    samples(mut lines,"Unavailable Tracks",r.unavailable,r.unavailable_count,false)
+    lines.push(bar.clone())
+    lines.push("PLAYBACK RESOLUTION (YOUTUBE)")
+    lines.push("  Playable tracks resolved:  ${r.resolved_count}")
+    lines.push("  Unresolved tracks:         ${r.unresolved_count}")
+    if r.unresolved_count > 0 {
+        lines.push("\n  Sample Unresolved Tracks:")
+        for i in 0..std.num.min(r.unresolved_tracks.len(),3) {
+            let issue = r.unresolved_tracks[i]
+            lines.push("    - \"${issue.track.title}\" by ${issue.track.artist} (${issue.details})")
+        }
+        remaining_samples(mut lines,r.unresolved_count)
+    }
+    lines.push(bar)
+    lines.push("CATALOG STATUS")
+    if r.dry_run {
+        lines.push("  DRY RUN: Validation complete. Database was not modified.")
+    } else if r.replace_result is .Some(result) {
+        lines.push("  SUCCESS: Catalog replaced.")
+        lines.push("  Deleted existing tracks:   ${result.deleted_count}")
+        lines.push("  Imported new tracks:       ${result.imported_count}")
+    } else {
+        lines.push("  VALIDATION ONLY: No database changes requested. Use --replace to import.")
+    }
+    lines.push(divider)
+    std.text.join(lines,"\n")
+}

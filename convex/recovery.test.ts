@@ -1,8 +1,8 @@
 import presenceTest from "@convex-dev/presence/test";
 import { convexTest } from "convex-test";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { asSessionId } from "./lib/sessions";
 import schema from "./schema";
 import { modules } from "./test.setup";
@@ -57,6 +57,7 @@ async function deal(turn: typeof host, years = [1963, 1981, 1999, 2018]) {
   };
   return {
     t,
+    code,
     lobbyId,
     gameId,
     roundId,
@@ -252,3 +253,75 @@ test("a lock concurrent with promotion either settles once or yields to the auto
     },
   ]);
 });
+
+test("an expired grace period cannot resume a finished game or replace a reconnected host", async () => {
+  const { t, gameId, lobbyId, beat, drop, me } = await deal(host);
+  await drop();
+  await t.run((ctx) => ctx.db.patch(lobbyId, { hostTransferDeadline: 0 }));
+  await beat(host);
+  await beat(guest);
+  expect((await me(host))?.isHost).toBe(true);
+  expect((await t.run((ctx) => ctx.db.get(lobbyId)))?.hostTransferDeadline).toBeUndefined();
+  await drop();
+  await t.run(async (ctx) => {
+    await ctx.db.patch(lobbyId, { status: "finished", hostTransferDeadline: 0 });
+    await ctx.db.patch(gameId, { status: "finished", endedAt: 123 });
+  });
+  await beat(guest);
+  expect((await me(guest))?.isHost).toBe(true);
+  expect(await t.query(api.games.getCurrent, { lobbyId })).toMatchObject({
+    status: "finished",
+    endedAt: 123,
+  });
+});
+
+test("a transfer check alone cannot start a new pause or promote before expiry", async () => {
+  const { t, gameId, lobbyId, drop, me } = await deal(host);
+  await drop();
+  await t.mutation(internal.host_disconnect.checkHostTransfer, {});
+  expect((await t.run((ctx) => ctx.db.get(lobbyId)))?.hostTransferDeadline).toBeUndefined();
+  expect((await t.run((ctx) => ctx.db.get(gameId)))?.status).toBe("active");
+  await t.mutation(internal.host_disconnect.checkHostDisconnect, {});
+  expect((await t.run((ctx) => ctx.db.get(gameId)))?.status).toBe("paused");
+  await t.mutation(internal.host_disconnect.checkHostTransfer, {});
+  expect((await me(host))?.isHost).toBe(true);
+});
+
+test.each(["reconnect", "timeout", "checkHostTransfer", "transfer", "leave"])(
+  "%s after a disconnect preserves a pause that preceded the host's absence",
+  async (action) => {
+    const { t, gameId, lobbyId, code, drop, beat, me, kai } = await deal(host);
+    await t.run((ctx) => ctx.db.patch(gameId, { status: "paused" }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await drop();
+      await beat(guest);
+      vi.setSystemTime(Date.now() + 29_000);
+      await beat(guest);
+      expect((await me(host))?.isHost).toBe(true);
+      if (action === "timeout" || action === "checkHostTransfer") {
+        vi.setSystemTime(Date.now() + 2000);
+        if (action === "timeout") await beat(guest);
+        else await t.mutation(internal.host_disconnect.checkHostTransfer, {});
+      } else if (action === "reconnect") {
+        await beat(host);
+      } else if (action === "transfer") {
+        await t.mutation(api.lobbies.transferHost, {
+          code,
+          sessionId: host,
+          newHostPlayerId: kai._id,
+        });
+      } else {
+        await t.mutation(api.lobbies.leave, { code, sessionId: host });
+      }
+      expect((await me(guest))?.isHost).toBe(action !== "reconnect");
+      expect((await t.query(api.lobbies.get, { code }))?.hostTransferDeadline).toBeUndefined();
+      expect(await t.query(api.games.getCurrent, { lobbyId })).toMatchObject({
+        _id: gameId,
+        status: "paused",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

@@ -1,13 +1,13 @@
-import { storedSlot } from "../../engine/bridge/slots";
+import { decide } from "../../engine/bridge/wasm";
+import { storedSlot, storedNumbers } from "../../engine/bridge/slots";
 import type { SessionId } from "convex-helpers/server/sessions";
 import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { getGameContext, getLobbyPlayers } from "./game_context";
-import { DEFAULT_SETTINGS } from "./lobby_settings";
 import { execute } from "./rules_engine";
-import type { Command, Confirmation, Position, Track } from "./rules_engine";
+import type { Command, Confirmation, Move, Position, Track } from "./rules_engine";
 import { mutationWithSession } from "./sessions";
 import { loadCatalog, selectTrackForRound, randomSeed } from "./track_selection";
 import { withWholeYear } from "./track_validation";
@@ -23,15 +23,6 @@ interface Table {
 }
 
 export type RoundPosition = NonNullable<Position["round"]>;
-
-/** Older lobbies can hold a target of 0 or NaN, because nothing used it. */
-const storedTarget = (target: number): number =>
-  target >= 1 && Number.isSafeInteger(Math.ceil(target))
-    ? Math.ceil(target)
-    : DEFAULT_SETTINGS.targetTimelineSize;
-
-const storedCoins = (coins: number): number =>
-  Number.isSafeInteger(Math.floor(coins)) ? Math.floor(coins) : 0;
 
 const toTrack = ({ _id, year }: Pick<Doc<"tracks">, "_id" | "year">): Track =>
   withWholeYear({ trackId: _id, year });
@@ -51,20 +42,20 @@ async function loadTable(ctx: MutationCtx, lobbyId: Id<"lobbies">): Promise<Tabl
   return { bets, game, lobby, players, round: round ?? null, track };
 }
 
-function readRound(table: Table, round: Doc<"rounds">): RoundPosition {
+function readRound(table: Table, round: Doc<"rounds">, slots: number[]): RoundPosition {
   const { placement, placementPreview, resolution } = round;
   return {
-    bets: table.bets.map((bet) => ({
+    bets: table.bets.map((bet, i) => ({
       betId: bet._id,
       declinedToBet: bet.declinedToBet ?? false,
       lockedIn: bet.lockedIn,
       playerId: bet.playerId,
-      proposedIndex: storedSlot(bet.proposedIndex),
+      proposedIndex: slots[i + 2],
       status: bet.status,
     })),
     phase: round.phase,
-    placement: placement ? storedSlot(placement.proposedIndex) : null,
-    placementPreview: placementPreview ? storedSlot(placementPreview.proposedIndex) : null,
+    placement: placement ? slots[0] : null,
+    placementPreview: placementPreview ? slots[1] : null,
     resolution: resolution
       ? {
           awardedPlayerIds: resolution.awardedPlayerIds,
@@ -83,6 +74,15 @@ function readRound(table: Table, round: Doc<"rounds">): RoundPosition {
 
 function readPosition(table: Table): Position {
   const { game, lobby, players, round } = table;
+  const numbers = storedNumbers({
+    target: lobby.settings.targetTimelineSize,
+    coins: players.map((player) => player.coins),
+    slots: [
+      round?.placement?.proposedIndex ?? 0,
+      round?.placementPreview?.proposedIndex ?? 0,
+      ...table.bets.map((bet) => bet.proposedIndex),
+    ],
+  });
   return {
     game: game && {
       currentRoundNumber: game.currentRoundNumber,
@@ -91,14 +91,14 @@ function readPosition(table: Table): Position {
       turnPlayerId: game.turnPlayerId ?? null,
       winnerPlayerId: game.winnerPlayerId ?? null,
     },
-    players: players.map(({ _id, away, coins, timeline }) => ({
+    players: players.map(({ _id, away, timeline }, i) => ({
       away,
-      coins: storedCoins(coins),
+      coins: numbers.coins[i],
       playerId: _id,
       timeline: timeline.map(withWholeYear),
     })),
-    round: round && readRound(table, round),
-    targetTimelineSize: storedTarget(lobby.settings.targetTimelineSize),
+    round: round && readRound(table, round, numbers.slots),
+    targetTimelineSize: numbers.target,
   };
 }
 
@@ -125,30 +125,34 @@ async function saveBets(
   table: Table,
   roundId: Id<"rounds">,
   bets: RoundPosition["bets"],
+  timestamps: Move["writes"]["placedAt"],
 ): Promise<void> {
-  const placedAt = Date.now();
   const kept = new Set(bets.map((bet) => bet.betId));
   const stored = new Map(table.bets.map((bet) => [bet._id, bet]));
 
   await Promise.all([
     ...table.bets.filter((bet) => !kept.has(bet._id)).map((bet) => ctx.db.delete(bet._id)),
-    ...bets.map(async ({ betId, ...bet }) => {
+    ...bets.map(async ({ betId, ...bet }, i) => {
+      const placedAt = timestamps[i];
       const before = betId && stored.get(betId);
       if (!before) {
+        if (placedAt == null) throw new Error("Missing new wager time");
         await ctx.db.insert("roundBets", { ...bet, placedAt, roundId });
         return;
       }
       const { declinedToBet, lockedIn, proposedIndex, status } = bet;
-      const indexChanged = storedSlot(before.proposedIndex) !== proposedIndex;
-      if (indexChanged || (before.declinedToBet ?? false) !== declinedToBet) {
+      if (
+        placedAt != null ||
+        (before.declinedToBet ?? false) !== declinedToBet ||
+        before.lockedIn !== lockedIn ||
+        before.status !== status
+      ) {
         await ctx.db.patch(before._id, {
           declinedToBet,
-          placedAt: before.lockedIn ? before.placedAt : placedAt,
-          ...(indexChanged ? { proposedIndex } : {}),
+          lockedIn,
+          status,
+          ...(placedAt == null ? {} : { placedAt, proposedIndex }),
         });
-      }
-      if (before.lockedIn !== lockedIn || before.status !== status) {
-        await ctx.db.patch(before._id, { lockedIn, status });
       }
     }),
   ]);
@@ -159,37 +163,38 @@ async function saveRound(
   table: Table,
   gameId: Id<"games">,
   next: RoundPosition,
+  writes: Move["writes"],
 ): Promise<Id<"rounds">> {
-  const now = Date.now();
-  if (next.roundId === null) {
+  const { openedAt, previewAt, submittedAt, resolvedAt, placedAt } = writes;
+  if (openedAt !== null) {
     return await ctx.db.insert("rounds", {
       gameId,
       phase: next.phase,
       roundNumber: next.roundNumber,
-      startedAt: now,
+      startedAt: openedAt,
       trackId: next.track.trackId,
       turnPlayerId: next.turnPlayerId,
     });
   }
-  const before = table.round && readRound(table, table.round);
-  if (next.placementPreview !== null && next.placementPreview !== before?.placementPreview) {
+  if (!next.roundId) throw new Error("Missing existing round ID");
+  if (next.placementPreview !== null && previewAt !== null) {
     await ctx.db.patch(next.roundId, {
-      placementPreview: { proposedIndex: next.placementPreview, updatedAt: now },
+      placementPreview: { proposedIndex: next.placementPreview, updatedAt: previewAt },
     });
   }
-  if (next.placement !== null && next.placement !== before?.placement) {
-    await ctx.db.patch(next.roundId, {
-      phase: next.phase,
-      placement: { proposedIndex: next.placement, submittedAt: now },
-    });
-  }
-  if (next.resolution && !before?.resolution) {
+  if (next.placement !== null && submittedAt !== null) {
     await ctx.db.patch(next.roundId, {
       phase: next.phase,
-      resolution: { ...next.resolution, resolvedAt: now },
+      placement: { proposedIndex: next.placement, submittedAt },
     });
   }
-  await saveBets(ctx, table, next.roundId, next.bets);
+  if (next.resolution && resolvedAt !== null) {
+    await ctx.db.patch(next.roundId, {
+      phase: next.phase,
+      resolution: { ...next.resolution, resolvedAt },
+    });
+  }
+  if (writes.endedAt === null) await saveBets(ctx, table, next.roundId, next.bets, placedAt);
   return next.roundId;
 }
 
@@ -197,38 +202,40 @@ async function saveRound(
 async function savePosition(
   ctx: MutationCtx,
   table: Table,
-  next: Position,
+  { position: next, writes }: Move,
 ): Promise<{ gameId: Id<"games">; roundId: Id<"rounds"> | null }> {
   if (!next.game) {
     throw new Error("The rules engine returned no game");
   }
   const { currentRoundNumber, status, turnOrder } = next.game;
   const turnPlayerId = next.game.turnPlayerId ?? undefined;
+  const { startedAt, endedAt, lobbyStatus } = writes;
   const gameId =
-    table.game?._id ??
-    (await ctx.db.insert("games", {
-      currentRoundNumber,
-      lobbyId: table.lobby._id,
-      startedAt: Date.now(),
-      status,
-      turnOrder,
-      turnPlayerId,
-    }));
-
+    startedAt === null
+      ? table.game?._id
+      : await ctx.db.insert("games", {
+          currentRoundNumber,
+          lobbyId: table.lobby._id,
+          startedAt,
+          status,
+          turnOrder,
+          turnPlayerId,
+        });
+  if (!gameId) throw new Error("Missing existing game ID");
   await savePlayers(ctx, table, next);
-  const roundId = next.round && (await saveRound(ctx, table, gameId, next.round));
-
+  const roundId = next.round && (await saveRound(ctx, table, gameId, next.round, writes));
   if (roundId && roundId !== table.game?.currentRoundId) {
     await ctx.db.patch(gameId, { currentRoundId: roundId, currentRoundNumber, turnPlayerId });
   }
-  if (!table.game) {
-    await ctx.db.patch(table.lobby._id, { activeGameId: gameId, status: "in_game" });
-  } else if (status === "finished") {
-    const winnerPlayerId = next.game.winnerPlayerId ?? undefined;
-    await ctx.db.patch(gameId, { endedAt: Date.now(), status, winnerPlayerId });
-    await ctx.db.patch(table.lobby._id, { status: "finished" });
-  } else if (next.game.winnerPlayerId && !table.game.winnerPlayerId) {
-    await ctx.db.patch(gameId, { winnerPlayerId: next.game.winnerPlayerId });
+  if (lobbyStatus !== null)
+    await ctx.db.patch(table.lobby._id, { activeGameId: gameId, status: lobbyStatus });
+  const winnerPlayerId = next.game.winnerPlayerId ?? undefined;
+  if (endedAt !== null || winnerPlayerId !== table.game?.winnerPlayerId) {
+    await ctx.db.patch(gameId, {
+      status,
+      winnerPlayerId,
+      ...(endedAt === null ? {} : { endedAt }),
+    });
   }
   return { gameId, roundId };
 }
@@ -271,7 +278,7 @@ export async function previewSlot(
   args: { lobbyId: Id<"lobbies">; roundId?: Id<"rounds">; proposedIndex: number },
   toCommand: (playerId: Id<"players"> | null, index: number) => Command,
 ): Promise<null> {
-  if (!Number.isSafeInteger(args.proposedIndex)) {
+  if (decide({ validSlot: { index: args.proposedIndex } }) !== true) {
     throw new ConvexError("Proposed index must be a whole number");
   }
   return await playMove(ctx, args, (playerId) => toCommand(playerId, args.proposedIndex));
@@ -285,10 +292,10 @@ export async function resolveCurrentRound(
   const table = await loadTable(ctx, args.lobbyId);
   const next = execute(readPosition(table), { resolveRound: {} }, args.roundId);
   await savePosition(ctx, table, next);
-  if (!next.round?.resolution) {
+  if (!next.position.round?.resolution) {
     throw new Error("The rules engine resolved a round without a result");
   }
-  return next.round.resolution;
+  return next.position.round.resolution;
 }
 
 export type AdvanceResult =
@@ -332,20 +339,21 @@ export async function advanceGame(
   );
   const { roundId } = await savePosition(ctx, table, next);
 
-  if (next.game?.status === "finished" || !next.round || !roundId) {
-    const winnerPlayerId = next.game?.winnerPlayerId ?? null;
+  if (next.writes.endedAt !== null) {
+    const winnerPlayerId = next.position.game?.winnerPlayerId ?? null;
     return {
       gameEnded: true,
       nextRoundId: null,
       nextTurnPlayerId: null,
-      noTracksAvailable: track === null,
+      noTracksAvailable: next.writes.exhausted,
       winnerPlayerId,
     };
   }
+  if (!next.position.round || !roundId) throw new Error("Missing next round");
   return {
     gameEnded: false,
     nextRoundId: roundId,
-    nextTurnPlayerId: next.round.turnPlayerId,
+    nextTurnPlayerId: next.position.round.turnPlayerId,
     noTracksAvailable: false,
     winnerPlayerId: null,
   };
@@ -363,13 +371,11 @@ export async function startGame(
   const next = execute(readPosition(table), {
     deal: {
       draw: {
-        catalog,
-        minYear: Math.floor(minYear),
-        maxYear: Math.floor(maxYear),
+        ...catalog,
         seed: randomSeed(),
         used: [],
       },
-      startingCoins: storedCoins(startingCoins),
+      startingCoins: storedNumbers({ starting: startingCoins, slots: [], coins: [] }).starting,
     },
   });
   const { gameId, roundId } = await savePosition(ctx, table, next);

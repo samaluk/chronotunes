@@ -6,7 +6,7 @@ import {
   createYouTubeApiPlaybackResolver,
   type PlaybackResolutionIssue,
   resolveCatalogPlaybackReferences,
-  type ResolvedCatalogTrack,
+  type PlaybackResolutionResult,
 } from "./lib/playback_resolver";
 import {
   type CatalogDerivationIssue,
@@ -14,50 +14,10 @@ import {
   deriveCatalogTracks,
 } from "./lib/spotify";
 import { fetchSpotifyPlaylist, type SpotifyPlaylistFetchResult } from "./lib/spotify_fetcher";
-import { baseTrackImportFields, importBatch } from "./lib/track_validation";
+import { catalogTrack, importBatch } from "./lib/track_validation";
 
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation } from "./_generated/server";
-
-const catalogTrackInputValidator = v.object({
-  ...baseTrackImportFields,
-  spotifyTrackId: v.optional(v.string()),
-});
-
-interface CatalogTrackInput {
-  artist: string;
-  durationMs?: number;
-  mbid?: string;
-  spotifyTrackId?: string;
-  title: string;
-  year: number;
-  youtubeVideoId?: string;
-}
-
-function buildTrackRecord(track: CatalogTrackInput, source: string, createdAt: number) {
-  const spotifyTrackId = track.spotifyTrackId?.trim();
-  const youtubeVideoId = track.youtubeVideoId?.trim();
-
-  return {
-    artist: track.artist.trim(),
-    createdAt,
-    durationMs: track.durationMs,
-    externalIds: {
-      ...(spotifyTrackId ? { spotifyTrackId } : {}),
-      ...(youtubeVideoId ? { youtubeVideoId } : {}),
-    },
-    links: {
-      ...(spotifyTrackId ? { spotifyUrl: `https://open.spotify.com/track/${spotifyTrackId}` } : {}),
-      ...(youtubeVideoId
-        ? { youtubeUrl: `https://www.youtube.com/watch?v=${youtubeVideoId}` }
-        : {}),
-    },
-    mbid: track.mbid?.trim(),
-    source,
-    title: track.title.trim(),
-    year: track.year,
-  };
-}
 
 /**
  * Replaces the entire ChronoTunes catalog with the provided tracks.
@@ -69,16 +29,15 @@ function buildTrackRecord(track: CatalogTrackInput, source: string, createdAt: n
 export const replaceCatalog = internalMutation({
   args: {
     source: v.optional(v.string()),
-    tracks: v.array(catalogTrackInputValidator),
+    tracks: v.array(catalogTrack),
   },
   handler: async (ctx, args) => {
     const { tracks, source = "spotify-playlist" } = args;
 
     const { deletedCount, importedCount, trackIds } = await importBatch(
       ctx,
-      tracks,
-      "catalog",
-      (track, now) => buildTrackRecord(track, source, now),
+      { import: { items: tracks, mode: "catalog" } },
+      source,
     );
     return { deletedCount, importedCount, trackIds };
   },
@@ -113,30 +72,28 @@ function buildSpotifyImportReport(params: {
   dryRun: boolean;
   fetchResult: SpotifyPlaylistFetchResult;
   replaceResult: { deletedCount: number; importedCount: number; trackIds: string[] } | null;
-  resolvedTracks: ResolvedCatalogTrack[];
-  unresolvedTracks: PlaybackResolutionIssue[];
+  playbackResolution: PlaybackResolutionResult;
 }): SpotifyImportReport {
-  const { derivation, dryRun, fetchResult, replaceResult, resolvedTracks, unresolvedTracks } =
-    params;
+  const { derivation, dryRun, fetchResult, replaceResult, playbackResolution } = params;
 
   return {
     dryRun,
-    duplicateCount: derivation.duplicates.length,
+    duplicateCount: derivation.duplicateCount,
     duplicates: derivation.duplicates,
     fetchSource: fetchResult.source,
     importedCount: replaceResult?.importedCount ?? 0,
     malformed: derivation.malformed,
-    malformedCount: derivation.malformed.length,
+    malformedCount: derivation.malformedCount,
     playlistId: fetchResult.playlistId,
     playlistName: fetchResult.playlistName,
     replaceResult,
-    resolvedCount: resolvedTracks.length,
+    resolvedCount: playbackResolution.resolvedCount,
     totalExamined: derivation.totalExamined,
     unavailable: derivation.unavailable,
-    unavailableCount: derivation.unavailable.length,
-    unresolvedCount: unresolvedTracks.length,
-    unresolvedTracks,
-    validCount: derivation.validTracks.length,
+    unavailableCount: derivation.unavailableCount,
+    unresolvedCount: playbackResolution.unresolvedCount,
+    unresolvedTracks: playbackResolution.unresolvedTracks,
+    validCount: derivation.validCount,
   };
 }
 
@@ -193,7 +150,7 @@ export const importSpotifyPlaylist = internalAction({
         replace: {
           dry: dryRun,
           replace: replaceExisting,
-          resolved: playbackResolution.resolvedTracks.length,
+          resolved: playbackResolution.resolvedCount,
         },
       }) === true
     ) {
@@ -215,8 +172,7 @@ export const importSpotifyPlaylist = internalAction({
       dryRun,
       fetchResult,
       replaceResult,
-      resolvedTracks: playbackResolution.resolvedTracks,
-      unresolvedTracks: playbackResolution.unresolvedTracks,
+      playbackResolution,
     });
   },
 });

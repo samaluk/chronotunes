@@ -3,14 +3,16 @@ import { expect, test } from "vite-plus/test";
 
 import type { Id } from "../_generated/dataModel";
 import recordedGames from "../test/fixtures/recorded_games.json";
-import { askEngine } from "../../engine/bridge/wasm";
-import { drawTrack, execute } from "./rules_engine";
+import { askEngine, decide } from "../../engine/bridge/wasm";
+import { drawTrack, execute as move } from "./rules_engine";
 import type { Command, Position, Track } from "./rules_engine";
 
 // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion
 const player = (index: number) => `p${index}` as Id<"players">;
 // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion
 const card = (index: number) => `t${index}` as Id<"tracks">;
+
+const execute = (current: Position, command: Command) => move(current, command).position;
 
 const lobby = (players: number, targetTimelineSize = 1000): Position => ({
   game: null,
@@ -168,4 +170,49 @@ test("a seeded deal and recorded commands replay through catalog exhaustion", ()
   expect(game.resolved.round?.phase).toBe("resolved");
   expect(game.finished.game).toMatchObject({ status: "finished", currentRoundNumber: 1 });
   expect(game.finished.game?.winnerPlayerId).toBe(game.first.round?.turnPlayerId);
+});
+
+test("the engine timestamps only the transitions made by the accepted move", () => {
+  const tracks = [1960, 1980, 2000].map((year, i) => ({ year, trackId: card(i) }));
+  const command = { startGame: { tracks, turnOrder: [player(0), player(1)], startingCoins: 3 } };
+  const initial = lobby(2);
+  expect(askEngine({ position: initial, command, now: 101 })).toMatchObject({
+    accepted: { writes: { lobbyStatus: "in_game", startedAt: 101, openedAt: 101, endedAt: null } },
+  });
+  const first = execute(initial, command);
+  const preview = execute(first, { previewPlacement: { playerId: player(0), index: 1 } });
+  const submit = { submitPlacement: { playerId: player(0) } };
+  expect(askEngine({ position: preview, command: submit, now: 102 })).toMatchObject({
+    accepted: { writes: { submittedAt: 102, openedAt: null, previewAt: null } },
+  });
+  const betting = execute(preview, submit);
+  const wager = { previewBet: { playerId: player(1), index: 0 } };
+  expect(askEngine({ position: betting, command: wager, now: 103 })).toMatchObject({
+    accepted: { writes: { placedAt: [103], submittedAt: null } },
+  });
+  const proposed = execute(betting, wager);
+  const lock = { lockBet: { playerId: player(1) } };
+  expect(askEngine({ position: proposed, command: lock, now: 104 })).toMatchObject({
+    accepted: { writes: { placedAt: [null] } },
+  });
+  const locked = execute(proposed, lock);
+  const result = execute(locked, { resolveRound: {} });
+  expect(
+    askEngine({ position: result, command: { nextRound: { track: null } }, now: 105 }),
+  ).toMatchObject({
+    accepted: {
+      writes: { lobbyStatus: "finished", endedAt: 105, exhausted: true, resolvedAt: null },
+    },
+  });
+});
+
+test("legacy numeric storage uses the room default, whole coins and unplayable invalid slots", () => {
+  const input = { target: 0, starting: 2.8, coins: [-0.2, 1.8, NaN], slots: [0, 1.5, Infinity] };
+  expect(decide({ stored: { input } })).toStrictEqual({
+    target: 10,
+    starting: 2,
+    coins: [-1, 1, 0],
+    slots: [0, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
+  });
+  expect(decide({ stored: { input: { ...input, target: 6.2 } } })).toMatchObject({ target: 7 });
 });
