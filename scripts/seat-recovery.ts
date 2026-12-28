@@ -36,12 +36,13 @@ async function interrupt(page: Page, mode: Disruption) {
 async function recover(page: Page, mode: Disruption) {
   if (mode === "invalid") await button(page, "Start new session").click();
   if (mode === "blocked") {
-    await expect(button(page, "Try Again")).toBeVisible();
-    expect(await page.evaluate(() => sessionStorage.getItem("unexpected-write"))).toBeNull();
+    await button(page, "Try Again").waitFor();
+    const attempted = await page.evaluate(() => sessionStorage.getItem("unexpected-write"));
     await page.evaluate(() => window.dispatchEvent(new Event("enable-storage")));
     await button(page, "Try Again").click();
+    return attempted;
   }
-  await expect(nameField(page)).toBeEnabled();
+  return null;
 }
 
 for (const mode of disruptions) {
@@ -67,7 +68,8 @@ for (const mode of disruptions) {
       }
       await interrupt(page, mode);
       await action.click();
-      await recover(page, mode);
+      expect(await recover(page, mode)).toBeNull();
+      await expect(nameField(page)).toBeEnabled();
       await expect(action).toBeEnabled();
       expect(requests).toHaveLength(0);
       await action.click();
@@ -75,7 +77,8 @@ for (const mode of disruptions) {
       await expect(nameField(page)).toBeDisabled();
       await interrupt(page, mode);
       release();
-      await recover(page, mode);
+      expect(await recover(page, mode)).toBeNull();
+      await expect(nameField(page)).toBeEnabled();
       await expect(action).toBeEnabled();
       await expect(nameField(page)).toHaveValue("Vela");
       expect(await saved(page)).toBeNull();
@@ -98,6 +101,7 @@ for (const es of [false, true]) {
       const errors: string[] = [];
       const { page: host } = await seat(context, "Paz", errors);
       const code = await createRoom(host);
+      await expect(button(host, "Game Settings")).toBeVisible();
       await using guest = await browser.newContext({
         serviceWorkers: "block",
         viewport: { width: 320, height: 740 },
@@ -166,19 +170,14 @@ for (const es of [false, true]) {
 
 async function createRoom(page: Page) {
   await button(page, "Create Game").click();
-  await expect(button(page, "Game Settings")).toBeVisible();
   return page.locator("header code").innerText();
 }
 
 async function retryRoom(page: Page, code: string) {
-  await page.goto(new URL("/", page.url()).href);
-  await expect(button(page, "Create Game")).toBeEnabled();
-  await expect(nameField(page)).toHaveValue((await saved(page)) ?? "");
   await nameField(page).fill("New draft");
   await button(page, "Join Game").click();
   await codeField(page).fill(code);
   await button(page, "Join Game").click();
-  await expect(button(page, "Open existing seat")).toBeVisible();
 }
 
 for (const mode of disruptions) {
@@ -190,10 +189,16 @@ for (const mode of disruptions) {
       return false;
     });
     const code = await createRoom(page);
+    await expect(button(page, "Game Settings")).toBeVisible();
+    await page.goto(new URL("/", page.url()).href);
+    await expect(button(page, "Create Game")).toBeEnabled();
+    await expect(nameField(page)).toHaveValue((await saved(page)) ?? "");
     await retryRoom(page, code);
+    await expect(button(page, "Open existing seat")).toBeVisible();
     await interrupt(page, mode);
     await button(page, "Open existing seat").click();
-    await recover(page, mode);
+    expect(await recover(page, mode)).toBeNull();
+    await expect(nameField(page)).toBeEnabled();
     await expect(button(page, "Join Game")).toBeEnabled();
     await expect(button(page, "Open existing seat")).toHaveCount(0);
     await expect(nameField(page)).toHaveValue("New draft");
@@ -210,9 +215,11 @@ test("switching codes clears the offer and another game's nonmember cannot reope
   const errors: string[] = [];
   const { page } = await seat(context, "Paz", errors);
   const first = await createRoom(page);
+  await expect(button(page, "Game Settings")).toBeVisible();
   await using other = await browser.newContext({ serviceWorkers: "block" });
   const { page: host } = await seat(other, "Suri", errors);
   const second = await createRoom(host);
+  await expect(button(host, "Game Settings")).toBeVisible();
   await using guest = await browser.newContext({ serviceWorkers: "block" });
   const { page: player } = await seat(guest, "Kai", errors);
   await button(player, "Join Game").click();
@@ -220,7 +227,11 @@ test("switching codes clears the offer and another game's nonmember cannot reope
   await button(player, "Join Game").click();
   await button(host, "Start Game").click();
   await expect(player.getByText("Video unavailable")).toBeVisible();
+  await page.goto(new URL("/", page.url()).href);
+  await expect(button(page, "Create Game")).toBeEnabled();
+  await expect(nameField(page)).toHaveValue((await saved(page)) ?? "");
   await retryRoom(page, first);
+  await expect(button(page, "Open existing seat")).toBeVisible();
   await codeField(page).fill(second);
   await expect(button(page, "Open existing seat")).toHaveCount(0);
   await button(page, "Join Game").click();
@@ -274,6 +285,7 @@ test("a guest can recover the seat committed while reads were blocked", async ({
   const errors: string[] = [];
   const { page: host } = await seat(context, "Paz", errors);
   const code = await createRoom(host);
+  await expect(button(host, "Game Settings")).toBeVisible();
   await using guest = await browser.newContext({ serviceWorkers: "block" });
   const pending = Promise.withResolvers<() => void>();
   let joins = 0;
@@ -292,7 +304,8 @@ test("a guest can recover the seat committed while reads were blocked", async ({
   await interrupt(page, "blocked");
   release();
   await expect(host.getByText("Cielo", { exact: true })).toBeVisible();
-  await recover(page, "blocked");
+  expect(await recover(page, "blocked")).toBeNull();
+  await expect(nameField(page)).toBeEnabled();
   await expect(page.getByText("Joined game!", { exact: true })).toHaveCount(0);
   await nameField(page).fill("Edited");
   await join.click();
@@ -304,3 +317,60 @@ test("a guest can recover the seat committed while reads were blocked", async ({
   expect(await saved(page)).toBeNull();
   expect(errors).toStrictEqual([]);
 });
+
+for (const existing of [false, true]) {
+  test(`repeated Enter during navigation to a ${existing ? "recovered" : "new"} seat`, async ({
+    browser,
+    context,
+  }) => {
+    const errors: string[] = [];
+    const { page: host } = await seat(context, "Sun", errors);
+    await button(host, "Create Game").click();
+    await expect(button(host, "Game Settings")).toBeVisible();
+    const code = await host.locator("header code").innerText();
+    await using guest = await browser.newContext({ serviceWorkers: "block" });
+    let joins = 0;
+    const { page } = await seat(guest, "Rain", errors, undefined, (path) => {
+      if (path === "lobbies:join") joins += 1;
+      return false;
+    });
+    if (existing) {
+      await button(page, "Join Game").click();
+      await codeField(page).fill(code);
+      await button(page, "Join Game").click();
+      await expect(page.getByText(/Waiting for host/)).toBeVisible();
+      await page.goto(new URL("/", page.url()).href);
+      await expect(nameField(page)).toHaveValue("Rain");
+    }
+    const hold = Promise.withResolvers<void>();
+    const requested = Promise.withResolvers<void>();
+    await page.route("**/lobby/" + code + "*", async (route) => {
+      requested.resolve();
+      await hold.promise;
+      await route.fallback();
+    });
+    await button(page, "Join Game").click();
+    await codeField(page).fill(code);
+    const join = button(page, "Join Game");
+    if (existing) await join.click();
+    const action = existing ? button(page, "Open existing seat") : join;
+    await action.focus();
+    await page.keyboard.press("Enter");
+    try {
+      await requested.promise;
+      if (!existing) await expect(page.getByText("Joined game!", { exact: true })).toBeVisible();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+      await expect(nameField(page)).toBeDisabled();
+      if (existing) await expect(action).toBeDisabled();
+    } finally {
+      hold.resolve();
+    }
+    await expect(page.getByText(/Waiting for host/)).toBeVisible();
+    await page.goBack();
+    await expect(join).toBeEnabled();
+    await expect(codeField(page)).toHaveValue(code);
+    expect(joins).toBe(existing ? 2 : 1);
+    expect(errors).toStrictEqual([]);
+  });
+}

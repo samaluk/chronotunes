@@ -169,7 +169,6 @@ priv fn entry(move input: EntryEvent) -> EntryView {
         match input.event {
             "open" => {
                 if r.state.joining && r.state.seat == .Some(r.state.code.clone()) && !lookup_code(r.state.code).is_empty() {
-                    r.state.seat = .None
                     r.command = "navigate"
                 }
             }
@@ -188,6 +187,12 @@ priv fn entry(move input: EntryEvent) -> EntryView {
             }
             _ => {}
         }
+    }
+    // Navigation is still pending while the router keeps this form visible.
+    // Consume the mutation token and let hidden or session loss unlock the draft.
+    if r.command == "navigate" {
+        r.state.busy = true
+        r.state.serial = .Some((r.state.serial ?? 0) + 1)
     }
     if r.command == "join" || r.command == "navigate" { r.route = "/lobby/${r.state.code}" }
     r.tree = landing_tree(r.state,input.session && verified)
