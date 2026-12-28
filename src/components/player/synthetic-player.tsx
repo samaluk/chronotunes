@@ -1,27 +1,33 @@
 "use client";
 
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useRef } from "react";
 
-// This module only replaces the SDK in Playwright builds. A journey may
-// retain a mount's callbacks to simulate delayed delivery after teardown.
-export default function SyntheticPlayer(props: {
+export interface SyntheticProps {
   src: string;
-  playing: boolean;
-  volume: number;
-  muted: boolean;
+  playing?: boolean;
+  volume?: number;
+  muted?: boolean;
   onError: () => void;
   onPlay: () => void;
-  onReady: () => void;
-}) {
-  const start = useEffectEvent(() => {
-    const event = new CustomEvent("synthetic-player-start", { cancelable: true, detail: props });
-    if (!window.dispatchEvent(event)) return;
-    if (props.src.endsWith("unavailable")) props.onError();
-    else props.onPlay();
+  onReady?: () => void;
+}
+
+// Each keyed SDK mount owns its original callbacks. A Playwright journey
+// can retain them to simulate delayed delivery after teardown.
+function connect({ src, onPlay, onReady, onError }: SyntheticProps) {
+  const event = new CustomEvent("synthetic-player-start", {
+    cancelable: true,
+    detail: { onPlay, onReady, onError },
   });
+  if (!window.dispatchEvent(event)) return;
+  if (src.endsWith("unavailable")) onError();
+  else onPlay();
+}
+
+export default function SyntheticPlayer(props: SyntheticProps) {
+  const mount = useRef(props);
   useEffect(() => {
-    const timer = window.setTimeout(start, 0);
-    return () => window.clearTimeout(timer);
+    connect(mount.current);
   }, []);
   const { volume, muted, playing } = props;
   useEffect(() => {
