@@ -1,0 +1,132 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Edit { field: str, patch: Settings, token: u64 }
+
+@derive(std.Json)
+priv struct RoomState {
+    code: str,
+    id: Option<str>,
+    viewer: Option<str>,
+    serial: u64,
+    copying: u64,
+    leaving: u64,
+    starting: u64,
+    departed: bool,
+    expanded: bool,
+    manual: bool,
+    edits: Vec<Edit>,
+}
+
+@derive(std.Json)
+priv struct RoomEvent {
+    event: Option<str>,
+    field: Option<str>,
+    patch: Option<Settings>,
+    token: Option<u64>,
+    ok: Option<bool>,
+}
+
+@derive(std.Json)
+priv struct RoomReply {
+    state: RoomState,
+    tree: Node,
+    reset: bool,
+    command: str,
+    token: u64,
+    success: str,
+    description: str,
+    error: str,
+}
+
+priv fn fresh_room(l: LobbyView, serial: u64) -> RoomState {
+    RoomState {
+        code: l.code.clone(), id: l.id.clone(), viewer: l.viewer.clone(), serial,
+        copying: 0, leaving: 0, starting: 0, departed: false, expanded: false, manual: false, edits: []
+    }
+}
+
+priv fn in_charge(l: LobbyView) -> bool {
+    l.players.any({ p => p.host == .Some(true) && l.viewer == .Some(p.id.clone()) })
+}
+
+// Keep the sequence across room changes. A late promise must never match a reused number.
+priv fn reconcile(l: LobbyView, mut r: RoomReply) {
+    let changed = r.state.code != l.code || r.state.id != l.id || r.state.viewer != l.viewer
+    if changed || l.missing || l.pending {
+        r.reset = changed || r.state.copying != 0 || r.state.starting != 0 || r.state.leaving != 0 ||
+            r.state.manual || r.state.expanded || r.state.departed || !r.state.edits.is_empty()
+        r.state = fresh_room(l,r.state.serial)
+        return
+    }
+    let host = in_charge(l)
+    if !host && r.state.starting != 0 { r.state.starting = 0; r.reset = true }
+    if !host || l.status != .Some("lobby") {
+        if r.state.expanded || !r.state.edits.is_empty() {
+            r.state.expanded = false
+            r.state.edits = []
+            r.reset = true
+        }
+    }
+}
+
+priv fn finish_room(mut r: RoomReply, token: u64, ok: bool) {
+    if token == 0 { return }
+    if r.state.copying == token {
+        r.state.copying = 0
+        r.state.manual = !ok
+        if ok { r.success = "common.copied"; r.description = "lobby.copiedToClipboard" }
+    } else if r.state.leaving == token {
+        r.state.leaving = 0
+        if ok { r.state.departed = true; r.command = "home"; r.success = "lobby.leftLobby" }
+        else { r.error = "lobby.failedToLeave" }
+    } else if r.state.starting == token {
+        r.state.starting = 0
+        if ok { r.command = "refresh"; r.success = "startGame.gameStarted" }
+        else { r.error = "startGame.failedToStart" }
+    } else if r.state.edits.any({ e => e.token == token }) {
+        r.state.edits = [e.clone() for e in r.state.edits if e.token != token]
+        if !ok { r.error = "settings.failedToSave" }
+    }
+}
+
+priv fn room_event(l: LobbyView, mut r: RoomReply, a: RoomEvent) {
+    if a.token is .Some(token) { finish_room(mut r,token,a.ok ?? false); return }
+    if r.state.departed || r.state.leaving != 0 || l.pending || l.missing || !l.id.is_some() { return }
+    let event = a.event.clone().unwrap_or("")
+    let token = r.state.serial + 1
+    if event == "copy" {
+        r.state.copying = token
+        r.state.manual = false
+        r.command = "copy"
+    } else if event == "leave" && l.viewer.is_some() && r.state.starting == 0 {
+        r.state = fresh_room(l,r.state.serial)
+        r.state.leaving = token
+        r.command = "leave"
+    } else if in_charge(l) && l.status == .Some("lobby") && r.state.starting == 0 {
+        if event == "start" && l.players.len() >= 2 {
+            r.state.starting = token
+            r.command = "start"
+        } else if event == "expand" { r.state.expanded = !r.state.expanded }
+        else if event == "change" || event == "commit" {
+            let .Some(field) = a.field else { return }
+            let .Some(patch) = a.patch else { return }
+            // Replace just this control's draft, even before the slider is released.
+            r.state.edits = [e.clone() for e in r.state.edits if e.field != field]
+            if event == "commit" { r.command = "save" }
+            r.state.edits.push(Edit { field: field.clone(), patch: patch.clone(), token: if event == "commit" { token } else { 0 } })
+        }
+    }
+    if !r.command.is_empty() { r.state.serial = token; r.token = token }
+}
+
+priv fn room_step(l: LobbyView, move state: Option<RoomState>, action: Option<RoomEvent>) -> RoomReply {
+    let r = RoomReply {
+        state: state.unwrap_or(fresh_room(l,0)), tree: empty(), reset: false,
+        command: "", token: 0, success: "", description: "", error: ""
+    }
+    reconcile(l,mut r)
+    if action is .Some(a) { room_event(l,mut r,a) }
+    r.tree = lobby_view(l,r.state)
+    r
+}

@@ -1,10 +1,8 @@
 import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
-import { ConvexClient, ConvexHttpClient } from "convex/browser";
-import { validate } from "convex-helpers/validators";
-import { vSessionId } from "convex-helpers/server/sessions";
+import { ConvexClient } from "convex/browser";
 import { api } from "../convex/_generated/api.js";
 
-import { button, join, seat } from "./room-browser";
+import { button, join, makeGuestHost, seat } from "./room-browser";
 
 type Scenario = "lobby" | "placing" | "betting" | "locked" | "standings";
 interface Recovery {
@@ -37,19 +35,6 @@ async function returnToRoom(closed: Page, errors: string[]) {
   rejoined.on("pageerror", (error) => errors.push(error.message));
   await rejoined.goto(closed.url());
   return rejoined;
-}
-
-// Use the public transfer mutation to select the desired role after a random deal.
-async function makeGuestHost(host: Page, code: string) {
-  const client = new ConvexHttpClient("http://127.0.0.1:37853");
-  const raw = await host.evaluate(() => localStorage.getItem("chronotunes-session-id"));
-  const sessionId: unknown = raw && JSON.parse(raw);
-  const lobby = await client.query(api.lobbies.get, { code });
-  if (!lobby || !validate(vSessionId, sessionId)) throw new Error("Missing host");
-  const players = await client.query(api.players.list, { lobbyId: lobby._id });
-  const guest = players.find((p) => !p.isHost);
-  if (!guest) throw new Error("Missing guest");
-  await client.mutation(api.lobbies.transferHost, { code, sessionId, newHostPlayerId: guest._id });
 }
 
 async function turnOf(host: Page, guest: Page) {

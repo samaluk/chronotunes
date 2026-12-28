@@ -30,7 +30,6 @@ import {
 import { useTranslations } from "next-intl";
 import { createElement, type ElementType, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Slider } from "@/components/ui/slider";
@@ -100,9 +99,8 @@ const components = new Map<string, ElementType>(
     Music,
     X,
     Input,
-    InputOTP,
-    InputOTPGroup,
-    InputOTPSlot,
+    CodeInput: "input" as const,
+    ReadOnlyInput: "input" as const,
     Label,
     Field,
     FieldLabel,
@@ -134,6 +132,7 @@ for (const tag of [
   "main",
   "header",
   "code",
+  "fieldset",
 ] as const)
   components.set(tag, tag);
 

@@ -104,3 +104,22 @@ it("blocks compatibility characters before the code widget can convert them to A
   expect(insert("ａ")).toBe(false);
   expect(insert("١")).toBe(false);
 });
+
+it("waits for IME commit before validating the code and keeps the selection editable", () => {
+  render(<LandingPageContent />);
+  fireEvent.click(screen.getByRole("button", { name: "t:landing.joinGame" }));
+  const field = screen.getByRole<HTMLInputElement>("textbox", { name: "t:landing.lobbyCodeLabel" });
+  fireEvent.compositionStart(field);
+  fireEvent.input(field, { target: { value: "ＡＢＣ２３４" }, isComposing: true });
+  expect(field.value).toBe("ＡＢＣ２３４");
+  fireEvent.compositionEnd(field, { data: "ＡＢＣ２３４" });
+  expect(field.value).toBe("");
+  fireEvent.compositionStart(field);
+  fireEvent.input(field, { target: { value: "ab23" }, isComposing: true });
+  fireEvent.compositionEnd(field, { data: "ab23" });
+  field.setSelectionRange(1, 3);
+  fireEvent.paste(field, { clipboardData: { getData: () => "BC2" } });
+  expect(field.value).toBe("aBC23");
+  fireEvent.input(field, { target: { value: "abc2345" } });
+  expect(field.value).toBe("");
+});

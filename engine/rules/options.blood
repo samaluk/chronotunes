@@ -1,9 +1,7 @@
 namespace chronotunes
 
-@derive(std.Json)
 priv struct Options {
     current: Settings,
-    patch: Settings,
     host: bool,
     expanded: bool,
 }
@@ -20,8 +18,8 @@ priv fn slider(name: str, label: str, value: f64, min: i64, max: i64, step: i64,
     let amount = if unit.is_empty() { txt("$count") } else { msg(unit).attr("count","$count") }
     if !editable { return option_row(label,amount) }
     el("Field","space-y-2",[
-        div("flex justify-between text-sm",[
-            el("FieldLabel","cursor-pointer select-none whitespace-nowrap font-medium leading-none",[caption]),
+        div("flex flex-wrap justify-between gap-x-1 text-sm",[
+            el("FieldLabel","cursor-pointer select-none font-medium leading-none",[caption]),
             span("whitespace-nowrap text-muted-foreground",amount)
         ]),
         el("Slider","h-2 w-full cursor-pointer",[]).attr("values","$value").attr("min","$min").attr("max","$max")
@@ -33,7 +31,7 @@ priv fn year_range(min: f64, max: f64, editable: bool) -> Node {
     let label = msg("settings.yearRangeValue").attr("min","$min").attr("max","$max")
     if !editable { return option_row("yearRange",label) }
     div("sm:col-span-2",[el("Field","space-y-2",[
-        div("flex justify-between text-sm",[
+        div("flex flex-wrap justify-between gap-x-1 text-sm",[
             el("FieldLabel","cursor-pointer select-none font-medium leading-none",[msg("settings.yearRange")]),
             span("text-muted-foreground",label)
         ]),
@@ -69,7 +67,7 @@ priv fn options(o: Options) -> Node {
         ]).attr("variant","outline").attr("aria-expanded",if o.expanded { "true" } else { "false" })
         if !o.expanded { return div("space-y-3",[title]) }
     }
-    let s = if o.host { settings(o.current,o.patch) } else { settings(defaults(),o.current) }
+    let s = settings(defaults(),o.current)
     let rows: Vec<Node> = [
         slider("targetTimelineSize","targetTimelineSize",s.target_timeline_size ?? 10.0,5,15,1,"settings.targetCards",o.host),
         slider("startingCoins","startingCoins",s.starting_coins ?? 3.0,1,10,1,if o.host { "players.coins" } else { "" },o.host),

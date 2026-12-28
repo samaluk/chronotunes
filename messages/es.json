@@ -47,6 +47,7 @@
     "share": "Compartir",
     "shareCode": "Compartir código",
     "copyCode": "Copiar código",
+    "manualCopy": "Portapapeles no disponible. Selecciona el código y cópialo manualmente.",
     "copiedToClipboard": "Código de sala copiado al portapapeles",
     "leave": "Salir",
     "leftLobby": "Salió de la sala",

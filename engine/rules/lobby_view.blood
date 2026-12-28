@@ -3,6 +3,8 @@ namespace chronotunes
 @derive(std.Json)
 priv struct LobbyView {
     code: str,
+    id: Option<str>,
+    settings: Option<Settings>,
     status: Option<str>,
     players: Vec<Person>,
     viewer: Option<str>,
@@ -10,29 +12,37 @@ priv struct LobbyView {
     pending: bool,
 }
 
-priv fn lobby_header(code: str, pending: bool) -> Node {
-    let actions = if pending { empty() } else {
-        div("flex items-center gap-4",[
+priv fn lobby_header(l: LobbyView, s: RoomState) -> Node {
+    let busy = s.departed || s.leaving != 0
+    let actions = if l.pending { empty() } else {
+        div("flex flex-wrap items-center gap-2 sm:gap-4",[
             div("flex items-center gap-2 rounded-md bg-muted/50 px-3 py-1.5",[
-                el("code","font-bold font-mono text-lg tracking-widest",[txt(code)]),
+                el("code","font-bold font-mono text-lg tracking-widest",[txt(l.code)]),
                 el("button","inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-background",[
                     icon("Copy","h-4 w-4"),el("labelText","",[msg("lobby.copyCode")])
-                ]).attr("click","copy").attr("type","button")
+                ]).attr("click","copy").attr("type","button").attr("aria-busy",if s.copying != 0 { "true" } else { "false" }).disabled(busy)
             ]),
             el("port","locale",[]),
             el("button","inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-3 font-medium text-destructive transition-colors hover:bg-accent hover:text-destructive",[
                 icon("LogOut","h-4 w-4"),el("labelText","",[msg("lobby.leave")])
-            ]).attr("click","leave").attr("type","button")
+            ]).attr("click","leave").attr("type","button").disabled(busy || s.starting != 0 || !l.viewer.is_some())
         ])
     }
     el("header","border-b bg-card",[
         div("container mx-auto px-4 py-4",[
-            div("flex items-center justify-between",[
+            div("flex flex-wrap items-center justify-between gap-3",[
                 div("flex items-center gap-3",[
                     div("flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10",[icon("Music","h-5 w-5 text-primary")]),
                     div("",[el("h1","font-bold text-xl",[msg("lobby.title")]),para("text-muted-foreground text-sm",msg("lobby.subtitle"))])
                 ]),actions
-            ])
+            ]),
+            if s.manual {
+                div("mt-3 flex flex-wrap items-center gap-2 text-sm",[
+                    para("text-destructive",msg("lobby.manualCopy")).attr("aria-live","polite"),
+                    el("ReadOnlyInput","w-28 rounded-md border bg-background px-2 py-1 font-mono tracking-widest",[el("labelText","",[msg("landing.lobbyCodeLabel")])])
+                        .attr("text",l.code).attr("type","text")
+                ])
+            } else { empty() }
         ])
     ])
 }
@@ -63,24 +73,24 @@ priv fn lobby_players(players: Vec<Person>, viewer: Option<str>) -> Node {
     div("space-y-3",[el("h3","font-semibold text-lg",[msg("players.title"),txt(" ($count)")]),div("grid gap-2",move rows)])
 }
 
-priv fn start_control(host: bool, count: u64) -> Node {
+priv fn start_control(host: bool, count: u64, busy: bool) -> Node {
     if !host { return div("rounded-lg bg-muted p-4 text-center",[para("text-muted-foreground",msg("startGame.waitingForHost"))]) }
     let ready = count >= 2
     div("space-y-2",[
         el("button","inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 font-medium text-lg text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",[
             icon("Play","h-5 w-5"),msg("startGame.startGame")
-        ]).attr("type","button").attr("click","start").disabled(!ready),
+        ]).attr("type","button").attr("click","start").disabled(!ready || busy),
         if ready { para("text-center text-muted-foreground text-sm",msg("startGame.playersReady").attr("count","$count")) }
         else { el("p","flex items-center justify-center gap-1 text-center text-muted-foreground text-sm",[icon("Users","h-4 w-4"),msg("startGame.needMorePlayers")]) }
     ])
 }
 
-priv fn lobby_view(l: LobbyView) -> Node {
+priv fn lobby_view(l: LobbyView, s: RoomState) -> Node {
     if l.code.is_empty() || l.missing {
         return div("flex min-h-screen items-center justify-center bg-background",[
             div("text-center",[
                 para("text-destructive",msg(if l.code.is_empty() { "lobby.invalidLobbyCode" } else { "lobby.lobbyNotFound" })),
-                if l.code.is_empty() { empty() } else { el("HomeLink","mt-4 inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground transition-colors hover:bg-primary/90",[msg("lobby.returnHome")]) }
+                el("HomeLink","mt-4 inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground transition-colors hover:bg-primary/90",[msg("lobby.returnHome")])
             ])
         ])
     }
@@ -91,10 +101,13 @@ priv fn lobby_view(l: LobbyView) -> Node {
         content.push(el("SkeletonPlayerList","",[]))
     } else {
         if l.status == .Some("lobby") {
-            let host = l.players.any({ p => p.host == .Some(true) && l.viewer == .Some(p.id.clone()) })
+            let host = in_charge(l)
+            let busy = s.starting != 0 || s.leaving != 0 || s.departed
+            let current = l.settings.clone().unwrap_or(defaults())
+            for edit in s.edits { current = settings(current,edit.patch) }
             content.push(div("grid gap-8 md:grid-cols-2",[
-                div("space-y-6",[el("ErrorBoundary","",[lobby_players(l.players,l.viewer)]),start_control(host,count)]),
-                div("space-y-6",[el("port","settings",[])])
+                div("space-y-6",[el("ErrorBoundary","",[lobby_players(l.players,l.viewer)]),start_control(host,count,busy)]),
+                el("fieldset","min-w-0 space-y-6",[options(Options { current, host, expanded: s.expanded })]).disabled(busy)
             ]))
         } else { content.push(el("ErrorBoundary","",[el("port","game",[])])) }
         content.push(div("flex items-center justify-center gap-2 text-muted-foreground text-sm",[
@@ -102,7 +115,7 @@ priv fn lobby_view(l: LobbyView) -> Node {
         ]))
     }
     div("flex min-h-screen flex-col bg-background",[
-        lobby_header(l.code,l.pending),
+        lobby_header(l,s),
         el("main","container mx-auto flex-1 px-4 py-8",[div("mx-auto max-w-4xl space-y-8",move content)])
     ]).attr("aria-busy",if l.pending { "true" } else { "false" })
 }

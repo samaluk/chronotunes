@@ -2,70 +2,86 @@
 
 import { useSessionId, useSessionMutation } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
-import { useTranslations } from "next-intl";
-import { toast } from "@/components/ui/toast-queue";
-
+import { record } from "@/components/blood/view";
 import { lobbyCode } from "../../../engine/bridge/entry";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { useRouter } from "@/i18n/routing";
+import type { RoomAction } from "./room-actions";
+import { useRoomActions } from "./use-room-actions";
 import { useRoomPresence } from "./use-room-presence";
 
-/** Session guard, leave mutation, clipboard action, and room queries. */
+function useBindings(code: string, lobbyId?: Id<"lobbies">) {
+  const leave = useSessionMutation(api.lobbies.leave);
+  const start = useSessionMutation(api.games.start);
+  const save = useSessionMutation(api.lobbies.updateSettings);
+  const router = useRouter();
+  return new Map<string, (patch: RoomAction["patch"]) => Promise<unknown>>([
+    ["copy", () => navigator.clipboard.writeText(code)],
+    [
+      "start",
+      async () => {
+        if (!lobbyId) throw new Error("Missing lobby");
+        return start({ lobbyId });
+      },
+    ],
+    [
+      "leave",
+      () => {
+        router.prefetch("/");
+        return leave({ code });
+      },
+    ],
+    [
+      "save",
+      async (settings) => {
+        if (!settings) throw new Error("Missing patch");
+        return save({ code, settings });
+      },
+    ],
+  ]);
+}
+
+function decodePatch(value: string) {
+  const patch: unknown = value ? JSON.parse(value) : undefined;
+  return record(patch) ? patch : undefined;
+}
+
 export function useLobbyRoom(raw: string) {
   const code = lobbyCode(raw);
-  const t = useTranslations("lobby");
-  const tCommon = useTranslations("common");
-  const router = useRouter();
   const [sessionId] = useSessionId();
-  const leaveLobby = useSessionMutation(api.lobbies.leave);
-
-  const handleCopyCode = (): void => {
-    void navigator.clipboard.writeText(code);
-    toast.success(tCommon("copied"), { description: t("copiedToClipboard") });
-  };
-
-  const handleLeaveLobby = async (): Promise<void> => {
-    if (!sessionId) {
-      return;
-    }
-    try {
-      router.prefetch("/");
-      await leaveLobby({ code });
-      toast.success(t("leftLobby"));
-      router.push("/");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : t("failedToLeave");
-      toast.error(message);
-    }
-  };
-
   const lobby = useQuery(api.lobbies.get, code ? { code } : "skip");
   const players = useQuery(api.players.list, lobby?._id ? { lobbyId: lobby._id } : "skip");
   const me = useQuery(
     api.players.getMe,
     lobby?._id && sessionId ? { lobbyId: lobby._id, sessionId } : "skip",
   );
-
-  const start = useSessionMutation(api.games.start);
-  const startText = useTranslations("startGame");
-  const handleStart = async () => {
-    if (!lobby) return;
-    try {
-      await start({ lobbyId: lobby._id });
-      toast.success(startText("gameStarted"));
-      router.refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : startText("failedToStart"));
-    }
-  };
   useRoomPresence(me?.lobbyId);
-  return {
+  const { tree, send } = useRoomActions({
+    id: lobby?._id,
     code,
-    handleStart,
-    handleCopyCode,
-    handleLeaveLobby,
-    lobby,
-    me,
-    players,
+    status: lobby?.status,
+    settings: lobby?.settings,
+    viewer: me?._id,
+    pending: lobby === undefined || players === undefined,
+    missing: lobby === null || players === null,
+    players: players?.map(({ _id, displayName, isHost }) => ({ _id, displayName, isHost })) ?? [],
+  });
+  const bindings = useBindings(code, lobby?._id);
+  const dispatch = async (event: string, _index: number, value: string) => {
+    const patch = decodePatch(value);
+    const result = send({ event, patch });
+    if (!result) return;
+    const run = bindings.get(result.command);
+    if (!run) return;
+    const { token } = result;
+    try {
+      await run(patch);
+    } catch {
+      send({ token, ok: false });
+      return;
+    }
+    send({ token, ok: true });
   };
+  return { code, lobby, tree, dispatch };
 }

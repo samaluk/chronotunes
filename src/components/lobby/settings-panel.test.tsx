@@ -1,20 +1,11 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { SettingsPanel } from "./settings-panel";
+import { useState } from "react";
+import { useView } from "../blood/view";
+import { roomStep, type RoomState } from "./room-actions";
 
 /* oxlint-disable typescript/no-unsafe-call -- jest-dom matchers are typed at runtime */
-
-// oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-vi.mock(import("convex-helpers/react/sessions"), () => ({
-  useSessionId: () => ["session-1"],
-  useSessionMutation: () => vi.fn<() => void>(),
-}));
-
-// oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-vi.mock(import("convex/react"), () => ({
-  useMutation: () => vi.fn<() => void>(),
-}));
 
 // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
 vi.mock(import("next-intl"), () => ({
@@ -34,24 +25,40 @@ const baseSettings = {
   turnSeconds: 30,
 };
 
+function Room({ host }: { host: boolean }) {
+  const renderView = useView();
+  const [state, setState] = useState<RoomState>(null);
+  const input = {
+    id: "room",
+    code: "ABC234",
+    status: "lobby",
+    viewer: "me",
+    settings: baseSettings,
+    pending: false,
+    missing: false,
+    players: [{ _id: "me", displayName: "Bea", isHost: host }],
+  };
+  return renderView(roomStep(input, state).tree, (event) =>
+    setState(roomStep(input, state, { event }).state),
+  );
+}
+
 afterEach(() => {
   cleanup();
 });
 
 describe("SettingsPanel", () => {
   it("shows the read-only summary to non-hosts", () => {
-    render(<SettingsPanel code="ABC234" currentSettings={baseSettings} isHost={false} />);
+    render(<Room host={false} />);
 
     expect(screen.getByText("t:settings.title")).toBeInTheDocument();
     expect(screen.getByText("t:settings.yearRange")).toBeInTheDocument();
   });
 
   it("shows editing controls for hosts", () => {
-    const { container } = render(
-      <SettingsPanel code="ABC234" currentSettings={{ ...baseSettings }} isHost />,
-    );
+    const { container } = render(<Room host />);
 
-    fireEvent.click(screen.getByRole("button"));
+    fireEvent.click(screen.getByRole("button", { name: "t:settings.title" }));
 
     expect(screen.getAllByRole("slider")).toHaveLength(6);
     expect(screen.getByRole("slider", { name: "t:settings.minimumYear" }).getAttribute("min")).toBe(
