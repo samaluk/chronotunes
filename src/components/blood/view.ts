@@ -45,11 +45,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { attributes as propsFor, type Dispatch } from "./attributes";
 import HomeLink from "next/link";
 import { catchError } from "next/error";
-import {
-  SkeletonLobbyCode,
-  SkeletonPlayerList,
-  SkeletonPlayersBar,
-} from "@/components/ui/skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -135,9 +131,7 @@ const components = new Map<string, ElementType>(
     DialogTitle,
     HomeLink,
     ErrorBoundary,
-    SkeletonLobbyCode,
-    SkeletonPlayerList,
-    SkeletonPlayersBar,
+    Skeleton,
     Badge,
     Button,
     Card,

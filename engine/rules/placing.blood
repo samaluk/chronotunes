@@ -2,7 +2,7 @@ namespace chronotunes
 
 @derive(std.Json)
 priv struct Placing {
-    name: str,
+    name: Option<str>,
     timeline: Vec<Card>,
     known: Vec<VisibleTrack>,
     preview: Option<f64>,
@@ -34,6 +34,11 @@ priv fn placement_preview(input: Placing) -> Option<i64> {
     visible_slot(input.preview)
 }
 
+priv fn placement_name(key: str, player: Option<str>) -> Node {
+    if player is .Some(name) { return msg(key).attr("name",name) }
+    msg(key).attr("@name","common.player")
+}
+
 priv fn placing(move input: Placing) -> Interaction {
     let result = interaction()
     if !input.loaded { result.tree = loading("placing.loadingTrack"); return result }
@@ -53,7 +58,7 @@ priv fn placing(move input: Placing) -> Interaction {
         let cls: str = "min-h-[56px] w-full rounded-xl border border-dashed px-4 py-3 text-left transition"
         cls.push(if active { ACTIVE_SLOT } else { IDLE_SLOT })
         if disabled { cls.push(" cursor-not-allowed opacity-60") }
-        let badge = if active { span(PICK_BADGE,msg("placing.yourPickWithName").attr("name",name)) } else { empty() }
+        let badge = if active { span(PICK_BADGE,placement_name("placing.yourPickWithName",name)) } else { empty() }
         slots.push(slot_button(index, active, disabled, cls, [
             div("flex items-center justify-between gap-3", [
                 para("font-semibold text-foreground text-sm",place_label(input.timeline,index)),badge
@@ -61,7 +66,7 @@ priv fn placing(move input: Placing) -> Interaction {
         ]))
         if i < input.timeline.len() { slots.push(timeline_card(input.timeline[i],input.known)) }
     }
-    let title = if input.spectator { msg("playerTimeline.title").attr("name",name) } else { msg("placing.placeTheSong") }
+    let title = if input.spectator { placement_name("playerTimeline.title",name) } else { msg("placing.placeTheSong") }
     let body: Vec<Node> = [
         div("flex items-center justify-between",[el("h3","font-medium text-muted-foreground text-sm",[title])]),
         div("space-y-2",move slots)

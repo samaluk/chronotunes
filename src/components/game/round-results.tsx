@@ -3,7 +3,7 @@
 import { useSessionMutation } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
 import { useFormatter } from "next-intl";
-import { useEffect, useState } from "react";
+import { useResultDialog } from "./presentation";
 import { useView, view } from "@/components/blood/view";
 import { api } from "@/convex/_generated/api";
 import { useRoundActions } from "./use-round-actions";
@@ -13,7 +13,9 @@ const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function RoundResults({
   present,
-}: { present?: (content: React.ReactNode) => React.ReactNode } = {}) {
+}: {
+  present?: (content: React.ReactNode, open: boolean, close: () => void) => React.ReactNode;
+} = {}) {
   const {
     state,
     meta: { lobbyId },
@@ -22,7 +24,7 @@ export function RoundResults({
   const resolution = currentRound?.resolution;
   const renderView = useView();
   const format = useFormatter();
-  const [shown, setShown] = useState(false);
+  const { shown, open, close } = useResultDialog(lobbyId, state);
   const resolveAndNext = useSessionMutation(api.games.resolveAndNext);
   const { busy, dispatch } = useRoundActions(
     {
@@ -41,10 +43,6 @@ export function RoundResults({
     },
   );
   const bets = useQuery(api.bets.listForRound, lobbyId ? { lobbyId } : "skip");
-  useEffect(() => {
-    const timer = setTimeout(() => setShown(true), 300);
-    return () => clearTimeout(timer);
-  }, []);
   const tree = view({
     reveal: {
       input: {
@@ -68,5 +66,5 @@ export function RoundResults({
     },
   });
   const content = renderView(tree, dispatch);
-  return present ? present(content) : content;
+  return present ? present(content, open, close) : content;
 }

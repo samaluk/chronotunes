@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useView, view } from "@/components/blood/view";
 export interface GameTimerProps {
   className?: string;
+  mine?: boolean;
   lowTimeThreshold?: number;
   showProgress?: boolean;
   startedAt?: number;
@@ -17,9 +18,10 @@ export const GameTimer = ({
   startedAt,
   submittedAt,
   totalSeconds,
-  lowTimeThreshold = 10,
-  showProgress = true,
-  variant = "betting",
+  lowTimeThreshold,
+  mine,
+  showProgress,
+  variant,
   className,
 }: GameTimerProps): React.ReactNode => {
   // Keep the clock stable across React's repeated reads of a single render.
@@ -39,7 +41,8 @@ export const GameTimer = ({
           submittedAt,
           total: totalSeconds,
           low: lowTimeThreshold,
-          betting: variant === "betting",
+          variant,
+          mine,
           progress: showProgress,
           cls: className ?? "",
         },

@@ -1,0 +1,73 @@
+namespace chronotunes
+
+@derive(std.Json, Eq)
+priv struct ViewScope {
+    lobby: str, game: Option<str>, roundGame: Option<str>, round: Option<str>, viewer: Option<str>,
+    turn: Option<str>, phase: Option<str>, status: Option<str>,
+}
+
+@derive(std.Json)
+priv struct DialogEvent { event: str, token: u64 }
+
+@derive(std.Json, Eq)
+priv struct ResultDialog { scope: ViewScope, token: u64, open: bool, shown: bool }
+
+@derive(std.Json)
+priv struct DialogPlan {
+    state: ResultDialog, reset: bool, token: u64, open: bool, shown: bool, delay: Option<u64>,
+}
+
+priv fn result_dialog(input: ViewScope, state: Option<ResultDialog>, action: Option<DialogEvent>) -> DialogPlan {
+    let active = input.phase == .Some("resolved") && input.round.is_some() && input.status != .Some("finished")
+    let s = state.clone().unwrap_or(ResultDialog { scope:input.clone(), token:1, open:active, shown:false })
+    if input != s.scope {
+        let same = input.lobby == s.scope.lobby && input.game == s.scope.game && input.roundGame == s.scope.roundGame && input.round == s.scope.round
+        s.token += 1
+        s.open = active && (!same || s.scope.phase != .Some("resolved"))
+        s.shown = false
+        s.scope = input.clone()
+    }
+    if active && action is .Some(a) && a.token == s.token {
+        // Closing moves the result inline. Its reveal and pending advance survive.
+        if a.event == "close" { s.open = false }
+        if a.event == "elapsed" { s.shown = true }
+    }
+    DialogPlan { reset:state != .Some(s.clone()), token:s.token, open:s.open, shown:s.shown,
+        delay:if active && !s.shown { .Some(300) } else { .None }, state:move s }
+}
+
+@derive(std.Json)
+priv struct SelectionInput { scope: ViewScope, seats: Vec<str> }
+
+@derive(std.Json)
+priv struct SelectionEvent { token: u64, player: Option<str> }
+
+@derive(std.Json, Eq)
+priv struct TimelineSelection { scope: ViewScope, token: u64, player: Option<str> }
+
+@derive(std.Json)
+priv struct SelectionPlan { state: TimelineSelection, reset: bool, token: u64, selected: Option<str> }
+
+priv fn selection(input: SelectionInput, state: Option<TimelineSelection>, action: Option<SelectionEvent>) -> SelectionPlan {
+    let s = state.clone().unwrap_or(TimelineSelection { scope:input.scope.clone(), token:1, player:.None })
+    if input.scope != s.scope || (s.player is .Some(id) && !input.seats.contains(id)) {
+        s.token += 1
+        s.scope = input.scope.clone()
+        s.player = .None
+    }
+    if action is .Some(a) && a.token == s.token && s.scope.round.is_some() && s.scope.status != .Some("finished") {
+        if a.player.is_none() || (a.player is .Some(id) && input.seats.contains(id)) {
+            s.token += 1
+            s.player = a.player.clone()
+        }
+    }
+    SelectionPlan { reset:state != .Some(s.clone()), token:s.token, selected:s.player.clone(), state:move s }
+}
+
+// The archive follows the live timelines in the binding. An empty live
+// timeline still wins. The round's concealed track is never a source.
+priv fn turn_timeline(turn: Option<str>, seats: Vec<str>, archive: bool) -> Option<u64> {
+    let .Some(id) = turn else { return .None }
+    if seats.find_index({ seat => seat == id }) is .Some(index) { return .Some(index) }
+    if archive { .Some(seats.len()) } else { .None }
+}

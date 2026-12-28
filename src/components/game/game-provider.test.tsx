@@ -164,6 +164,7 @@ describe("GameProvider", () => {
         lobbyId={lobbyId}
         me={playerB}
         players={[playerA, playerB]}
+        timeline={[]}
         revealedTracks={[]}
         sessionId="session-b"
       >
@@ -202,6 +203,7 @@ describe("GameProvider", () => {
           lobbyId={lobbyId}
           me={null}
           players={[]}
+          timeline={[]}
           revealedTracks={[]}
           sessionId={null}
         >

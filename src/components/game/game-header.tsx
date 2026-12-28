@@ -13,7 +13,7 @@ export function GameHeader() {
   const tree = view({
     header: {
       input: {
-        number: game?.currentRoundNumber ?? 1,
+        number: game?.currentRoundNumber,
         phase,
         mine: isMyTurn ?? false,
         name: turnPlayer?.displayName,
@@ -25,7 +25,7 @@ export function GameHeader() {
   return renderView(tree, undefined, {
     timer: (
       <GameTimer
-        className={isMyTurn ? "bg-warning/10 dark:bg-warning/15" : ""}
+        mine={isMyTurn}
         startedAt={currentRound?.startedAt}
         submittedAt={currentRound?.placement?.submittedAt}
         totalSeconds={bettingWindowSeconds}

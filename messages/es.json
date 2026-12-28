@@ -1,5 +1,6 @@
 {
   "common": {
+    "player": "Jugador",
     "loading": "Cargando...",
     "error": "Ocurrió un error",
     "tryAgain": "Intentar de nuevo",

@@ -1,5 +1,6 @@
 "use client";
 
+import { turnTimeline } from "./presentation";
 import { useRoundActions } from "./use-round-actions";
 import { useSessionId, useSessionMutation, useSessionQuery } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
@@ -109,8 +110,7 @@ function useGameQueries(code: string, lobbyId: Id<"lobbies">, mounted: boolean) 
   const game = useQuery(api.games.getCurrent, haveLobby ? { lobbyId } : "skip");
   const currentRound = useQuery(api.rounds.getCurrent, haveLobby ? { lobbyId } : "skip");
 
-  const turnPlayer = players?.find((p) => p._id === currentRound?.turnPlayerId);
-  const timeline = turnPlayer?.timeline ?? currentRound?.departedTimeline ?? [];
+  const timeline = turnTimeline(players ?? [], currentRound);
   const turnPlayerTrackIds = timeline.map((t) => t.trackId);
 
   const revealedTracks = useQuery(
@@ -118,13 +118,13 @@ function useGameQueries(code: string, lobbyId: Id<"lobbies">, mounted: boolean) 
     turnPlayerTrackIds.length > 0 ? { trackIds: turnPlayerTrackIds } : "skip",
   );
 
-  return { currentRound, game, lobby, me, players, revealedTracks };
+  return { currentRound, game, lobby, me, players, revealedTracks, timeline };
 }
 
 export function GameView({ lobbyId, code }: GameViewProps) {
   const mounted = useIsClient();
   const [sessionId] = useSessionId();
-  const { lobby, game, me, players, currentRound, revealedTracks } = useGameQueries(
+  const { lobby, game, me, players, currentRound, revealedTracks, timeline } = useGameQueries(
     code,
     lobbyId,
     mounted,
@@ -132,6 +132,7 @@ export function GameView({ lobbyId, code }: GameViewProps) {
   const pending = !mounted || [lobby, game, players, currentRound].includes(undefined);
   return (
     <GameProvider
+      timeline={timeline}
       code={code}
       currentRound={currentRound ?? null}
       game={game ?? null}

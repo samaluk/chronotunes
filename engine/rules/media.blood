@@ -66,7 +66,7 @@ priv fn playback(input: Media) -> Playback {
 
 @derive(std.Json)
 priv struct Header {
-    number: i64,
+    number: Option<i64>,
     phase: Phase,
     mine: bool,
     name: Option<str>,
@@ -81,7 +81,7 @@ priv fn header(h: Header) -> Node {
         .Betting => "bg-warning/15 text-warning dark:bg-warning/30 dark:text-warning"
         .Resolved => "bg-success/15 text-success dark:bg-success/30 dark:text-success"
     }
-    let number = h.number
+    let number = h.number ?? 1
     let who = if h.name is .Some(name) {
         span("font-semibold text-lg",if h.mine { msg("game.yourTurn") } else { msg("game.playersTurn").attr("name",name) })
     } else { empty() }
@@ -115,20 +115,22 @@ priv struct ClockInput {
     started_at: Option<f64>,
     submitted_at: Option<f64>,
     total: Option<f64>,
-    low: f64,
-    betting: bool,
-    progress: bool,
+    low: Option<f64>,
+    variant: Option<str>,
+    mine: Option<bool>,
+    progress: Option<bool>,
     cls: str,
 }
 
 priv fn clock_view(c: ClockInput) -> Node {
     let .Some(total) = c.total else { return empty() }
     if total <= 0.0 { return empty() }
-    let origin = if c.betting && c.submitted_at.is_some() { c.submitted_at } else { c.started_at }
+    let betting = c.variant != .Some("turn")
+    let origin = if betting && c.submitted_at.is_some() { c.submitted_at } else { c.started_at }
     let .Some(start) = origin else { return empty() }
     let elapsed = if c.now > start { (c.now - start) / 1000.0 } else { 0.0 }
     let remaining = total - elapsed
-    let low = remaining > 0.0 && remaining <= c.low
+    let low = remaining > 0.0 && remaining <= (c.low ?? 10.0)
     let expired = remaining <= 0.0
     let tone = if low { "animate-pulse bg-destructive/10 text-destructive" } else if expired { "bg-muted text-muted-foreground" } else { "bg-muted" }
     let sign = if remaining < 0.0 { "-" } else { "" }
@@ -139,15 +141,16 @@ priv fn clock_view(c: ClockInput) -> Node {
     let zero = if secs < 10 { "0" } else { "" }
     let label = "$sign$mins:$zero$secs"
     let progress = empty()
-    if c.progress {
+    if c.progress ?? true {
         let value = if expired { 0.0 } else { remaining * 100.0 / total }
         progress = el("Progress","h-1.5",[]).attr("value","$value")
     }
-    div(c.cls,[
+    let cls = if c.mine == .Some(true) { "bg-warning/10 dark:bg-warning/15" } else { c.cls }
+    div(cls,[
         div("inline-flex items-center gap-2 rounded-lg px-4 py-2 font-mono text-lg $tone",[
             icon("Timer",if low { "h-5 w-5 animate-pulse" } else { "h-5 w-5" }),span("",txt(label)),
             if low { icon("AlertTriangle","h-4 w-4 animate-pulse") } else { empty() },
-            if expired && c.betting { span("ml-1 font-medium text-xs",msg("timer.timeUp")) } else { empty() }
+            if expired && betting { span("ml-1 font-medium text-xs",msg("timer.timeUp")) } else { empty() }
         ]),progress
     ])
 }
