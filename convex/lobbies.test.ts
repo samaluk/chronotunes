@@ -349,6 +349,15 @@ describe("lobbies", () => {
         sessionId: asSessionId("game-player"),
       }),
     ).rejects.toThrow("Cannot join lobby that is not in lobby status");
+    await expect(
+      t.mutation(api.lobbies.join, {
+        code,
+        displayName: "Edited",
+        sessionId: asSessionId("game-host"),
+      }),
+    ).rejects.toThrow("You are already in this lobby");
+    const players = await t.run((ctx) => ctx.db.query("players").collect());
+    expect(players.map((player) => player.displayName)).toStrictEqual(["Host"]);
   });
 
   test("join lobby is case insensitive for code", async () => {

@@ -38,6 +38,7 @@
     "invalidSession": "The saved session is invalid. Start a new session to continue.",
     "newSession": "Start new session",
     "missingRoom": "No lobby matches that code.",
+    "openSeat": "Open existing seat",
     "alreadyJoined": "You’re already in this lobby.",
     "closedRoom": "This game has already started.",
     "sessionError": "Session not initialized",

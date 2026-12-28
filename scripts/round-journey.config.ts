@@ -2,7 +2,10 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: ".",
   projects: [
-    { name: "multiplayer", testMatch: ["round-journey.ts", "room-actions.ts", "entry-journey.ts"] },
+    {
+      name: "multiplayer",
+      testMatch: ["round-journey.ts", "room-actions.ts", "entry-journey.ts", "seat-recovery.ts"],
+    },
     { name: "recovery", testMatch: "host-recovery.ts", fullyParallel: true },
   ],
   forbidOnly: true,

@@ -1,6 +1,15 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { sessionKey, useSessionStorage } from "../components/landing/session-storage";
 import { LandingPageContent } from "./landing-page-content";
 
 // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
@@ -44,6 +53,7 @@ vi.mock(import("@/components/ui/theme-toggle"), () => ({
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem(sessionKey);
 });
 
 describe("LandingPageContent", () => {
@@ -70,7 +80,12 @@ describe("LandingPageContent", () => {
   });
 });
 
-it("keeps the form usable after invalid input and an unsuccessful create", async () => {
+it("keeps the form usable after invalid input and unsuccessful entry requests", async () => {
+  renderHook(useSessionStorage);
+  localStorage.setItem(sessionKey, JSON.stringify(sessionIdMock()[0]));
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: sessionKey }));
+  });
   render(<LandingPageContent />);
   const create = screen.getByRole("button", { name: "t:landing.createGame" });
   fireEvent.click(create);
@@ -79,11 +94,21 @@ it("keeps the form usable after invalid input and an unsuccessful create", async
     target: { value: "Lin" },
   });
   fireEvent.click(create);
+  expect(create.hasAttribute("disabled")).toBe(true);
   await waitFor(() =>
     expect(
       screen.getByRole("button", { name: "t:landing.createGame" }).hasAttribute("disabled"),
     ).toBe(false),
   );
+  const join = () => screen.getByRole("button", { name: "t:landing.joinGame" });
+  fireEvent.click(join());
+  fireEvent.input(screen.getByLabelText("t:landing.lobbyCodeLabel"), {
+    target: { value: "ABC234" },
+  });
+  const submit = join();
+  fireEvent.click(submit);
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  await waitFor(() => expect(join().hasAttribute("disabled")).toBe(false));
 });
 
 it("blocks compatibility characters before the code widget can convert them to ASCII", () => {

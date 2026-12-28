@@ -9,11 +9,13 @@ priv struct Entry {
     serial: Option<u64>,
     revision: Option<u64>,
     reported: Option<bool>,
+    seat: Option<str>,
 }
 @derive(std.Json)
 priv struct EntryEvent {
     state: Entry,
     session: bool,
+    verified: Option<bool>,
     event: str,
     value: str,
     token: Option<u64>,
@@ -31,6 +33,22 @@ priv struct EntryView {
     save: bool,
     route: str,
     size: u64,
+}
+
+priv fn join_actions(s: Entry, disabled: bool) -> Node {
+    let cancel = button("cancel","default","h-12 flex-1",[msg("common.cancel")]).attr("variant","outline").disabled(s.busy)
+    if s.seat.is_some() {
+        return div("flex flex-col gap-3",[
+            para("text-sm text-muted-foreground",msg("landing.alreadyJoined")).attr("role","status"),
+            button("open","default","h-12",[msg("landing.openSeat")]).disabled(disabled),
+            cancel
+        ])
+    }
+    div("flex justify-between gap-4",[
+        cancel,
+        button("join","default","h-12 flex-1",[msg(if s.busy { "landing.joinGameLoading" } else { "landing.joinGame" })]).disabled(disabled)
+            .attr("press",if s.reported == .Some(true) { "newPress" } else { "" })
+    ])
 }
 
 priv fn entry_buttons(s: Entry, disabled: bool) -> Node {
@@ -54,11 +72,7 @@ priv fn entry_buttons(s: Entry, disabled: bool) -> Node {
                     .attr("compositionReject","invalidComposition").attr("reject","invalidCode").attr("change","code").attr("text",s.code).disabled(s.busy)
             ])
         ]),
-        div("flex justify-between gap-4",[
-            button("cancel","default","h-12 flex-1",[msg("common.cancel")]).attr("variant","outline").disabled(s.busy),
-            button("join","default","h-12 flex-1",[msg(if s.busy { "landing.joinGameLoading" } else { "landing.joinGame" })]).disabled(disabled)
-                .attr("press",if s.reported == .Some(true) { "newPress" } else { "" })
-        ])
+        join_actions(s,disabled)
     ])
 }
 
@@ -92,7 +106,6 @@ priv fn entry_failure(joining: bool, reason: str) -> str {
     if !joining { return "failedToCreate" }
     match reason {
         "Lobby not found" => "missingRoom"
-        "You are already in this lobby" => "alreadyJoined"
         "Cannot join lobby that is not in lobby status" => "closedRoom"
         _ => "failedToJoin"
     }
@@ -103,7 +116,9 @@ priv fn finish_entry(mut r: EntryView, event: str, value: str, token: Option<u64
     let joining = r.state.joining
     if event == "failed" {
         r.state.busy = false
-        r.error = entry_failure(joining,value)
+        if joining && value == EXISTING_SEAT && !lookup_code(r.state.code).is_empty() {
+            r.state.seat = .Some(r.state.code.clone())
+        } else { r.error = entry_failure(joining,value) }
         return
     }
     if joining != (event == "joined") { return }
@@ -140,13 +155,24 @@ priv fn entry(move input: EntryEvent) -> EntryView {
         state: move input.state, tree: empty(), command: "", token: 0, route: "",
         size: CODE_SIZE, error: "", success: "", description: "", save: false
     }
-    if !input.session || r.state.revision != input.revision || input.event == "hidden" {
+    let verified = input.verified ?? true
+    if !input.session || !verified || r.state.revision != input.revision || input.event == "hidden" {
+        r.state.seat = .None
         r.state.busy = false
     }
     if input.event == "failed" || input.event == "created" || input.event == "joined" {
         finish_entry(mut r,input.event,input.value,input.token)
     } else if !r.state.busy {
+        if input.event == "code" || input.event == "invalidCode" || input.event == "invalidComposition" || input.event == "cancel" {
+            r.state.seat = .None
+        }
         match input.event {
+            "open" => {
+                if r.state.joining && r.state.seat == .Some(r.state.code.clone()) && !lookup_code(r.state.code).is_empty() {
+                    r.state.seat = .None
+                    r.command = "navigate"
+                }
+            }
             "newPress" => r.state.reported = .None
             "name" => { r.state.name = input.value.clone(); r.state.reported = .None }
             "code" => { r.state.code = input.value.clone(); r.state.reported = .None }
@@ -157,11 +183,13 @@ priv fn entry(move input: EntryEvent) -> EntryView {
             }
             "show" => r.state.joining = true
             "cancel" => { r.state.joining = false; r.state.code = ""; r.state.reported = .None }
-            "join" | "create" => submit_entry(mut r,input.session,input.revision)
+            "join" | "create" => {
+                if verified && !r.state.seat.is_some() { submit_entry(mut r,input.session,input.revision) }
+            }
             _ => {}
         }
     }
     if r.command == "join" || r.command == "navigate" { r.route = "/lobby/${r.state.code}" }
-    r.tree = landing_tree(r.state,input.session)
+    r.tree = landing_tree(r.state,input.session && verified)
     r
 }

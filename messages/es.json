@@ -38,6 +38,7 @@
     "invalidSession": "La sesión guardada no es válida. Inicia una sesión nueva para continuar.",
     "newSession": "Iniciar sesión nueva",
     "missingRoom": "No hay ninguna sala con ese código.",
+    "openSeat": "Volver a la sala",
     "alreadyJoined": "Ya estás en esta sala.",
     "closedRoom": "Este juego ya comenzó.",
     "sessionError": "Sesión no inicializada",

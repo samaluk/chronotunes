@@ -1,5 +1,6 @@
 "use client";
 import { useSessionId } from "convex-helpers/react/sessions";
+import type { SessionId } from "convex-helpers/server/sessions";
 import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useTranslations } from "next-intl";
@@ -9,7 +10,7 @@ import { api } from "@/convex/_generated/api";
 import { useRouter } from "@/i18n/routing";
 import { saveDisplayName } from "./display-name-store";
 import { entry, type Entry } from "./entry";
-import { sessionRevision, useSessionRevision } from "./session-storage";
+import { sessionRevision, useSessionRevision, verifySession } from "./session-storage";
 
 function reason(error: unknown) {
   return error instanceof ConvexError && typeof error.data === "string" ? error.data : "";
@@ -17,14 +18,16 @@ function reason(error: unknown) {
 
 type Send = (event: string, value: string, token?: number) => ReturnType<typeof entry>;
 
-function useEntry(stored: string, session: boolean) {
+function useEntry(stored: string, sessionId: SessionId | undefined) {
+  const session = Boolean(sessionId);
   const t = useTranslations("landing");
   const router = useRouter();
   const [draft, setDraft] = useState<Entry | null>(null);
   const state = draft ?? { name: stored, code: "", busy: false, joining: false };
   const revision = useSessionRevision();
   const current = entry(state, session, revision);
-  if (current.state.busy !== state.busy) setDraft(current.state);
+  if (draft && (current.state.busy !== draft.busy || current.state.seat !== draft.seat))
+    setDraft(current.state);
   const live = useRef<Send | null>(null);
 
   // Activity keeps the form mounted when navigating away. Retain its draft,
@@ -37,8 +40,8 @@ function useEntry(stored: string, session: boolean) {
   useLayoutEffect(() => {
     let snapshot = current.state;
     live.current = (event, value, token) => {
-      const active = revision === sessionRevision() && session;
-      const next = entry(snapshot, active, revision, event, value, token);
+      const verified = sessionId !== undefined && verifySession(sessionId, revision);
+      const next = entry(snapshot, session, revision, event, value, token, verified);
       snapshot = next.state;
       setDraft(snapshot);
       if (next.error) toast.error(t(next.error, { length: next.size }));
@@ -59,7 +62,7 @@ function useEntry(stored: string, session: boolean) {
 
 export function useLobbyActions(stored: string) {
   const [sessionId] = useSessionId();
-  const { tree, send } = useEntry(stored, Boolean(sessionId));
+  const { tree, send } = useEntry(stored, sessionId);
   const router = useRouter();
   const create = useMutation(api.lobbies.create);
   const join = useMutation(api.lobbies.join);
