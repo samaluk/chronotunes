@@ -3,6 +3,8 @@ namespace chronotunes
 @derive(std.Json)
 priv struct Screen {
     pending: bool,
+    game: Option<str>,
+    roundGame: Option<str>,
     lobby: bool,
     status: Option<str>,
     phase: Option<Phase>,
@@ -41,7 +43,7 @@ priv fn round_content(s: Screen, phase: str) -> Node {
 }
 
 priv fn screen(s: Screen) -> Node {
-    if s.pending {
+    if s.pending || !matching_game(s.game,s.roundGame) {
         return div("w-full space-y-6",[
             div("h-16 animate-pulse rounded-lg bg-muted",[]),
             div("h-12 animate-pulse rounded-lg bg-muted",[]),

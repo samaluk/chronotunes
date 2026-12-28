@@ -127,3 +127,35 @@ test("loading players are built from keyed generic skeletons", () => {
   expect(bar.split('"tag":"Skeleton"')).toHaveLength(13);
   expect(bar).toContain('"key":"player-bar-3"');
 });
+
+test("a rematch cannot present a previous game's round while subscriptions catch up", () => {
+  const old = { ...scope, roundGame: scope.game };
+  const pending = { ...old, game: "b" };
+  const input = {
+    game: "b",
+    roundGame: "a",
+    pending: false,
+    lobby: true,
+    status: "active",
+    phase: "resolved",
+    selected: true,
+  };
+  expect(decide({ screen: { input } })).toStrictEqual(
+    decide({ screen: { input: { ...input, pending: true } } }),
+  );
+  const step = journey("resultDialog");
+  step(old, { event: "close", token: 1 });
+  expect(step(pending, { event: "elapsed", token: 1 })).toMatchObject({
+    open: false,
+    shown: false,
+    delay: null,
+  });
+  expect(step({ ...pending, roundGame: "b", round: "new" })).toMatchObject({
+    open: true,
+    shown: false,
+    delay: 300,
+  });
+  expect(
+    journey("selection")({ scope: pending, seats: ["reed"] }, { player: "reed", token: 1 }),
+  ).toMatchObject({ selected: null });
+});

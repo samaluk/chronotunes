@@ -6,6 +6,14 @@ priv struct ViewScope {
     turn: Option<str>, phase: Option<str>, status: Option<str>,
 }
 
+priv fn matching_game(game: Option<str>, roundGame: Option<str>) -> bool {
+    game.is_none() || roundGame.is_none() || game == roundGame
+}
+
+priv fn current_view(s: ViewScope) -> bool {
+    s.round.is_some() && s.status != .Some("finished") && matching_game(s.game,s.roundGame)
+}
+
 @derive(std.Json)
 priv struct DialogEvent { event: str, token: u64 }
 
@@ -18,7 +26,7 @@ priv struct DialogPlan {
 }
 
 priv fn result_dialog(input: ViewScope, state: Option<ResultDialog>, action: Option<DialogEvent>) -> DialogPlan {
-    let active = input.phase == .Some("resolved") && input.round.is_some() && input.status != .Some("finished")
+    let active = input.phase == .Some("resolved") && current_view(input)
     let s = state.clone().unwrap_or(ResultDialog { scope:input.clone(), token:1, open:active, shown:false })
     if input != s.scope {
         let same = input.lobby == s.scope.lobby && input.game == s.scope.game && input.roundGame == s.scope.roundGame && input.round == s.scope.round
@@ -55,7 +63,7 @@ priv fn selection(input: SelectionInput, state: Option<TimelineSelection>, actio
         s.scope = input.scope.clone()
         s.player = .None
     }
-    if action is .Some(a) && a.token == s.token && s.scope.round.is_some() && s.scope.status != .Some("finished") {
+    if action is .Some(a) && a.token == s.token && current_view(s.scope) {
         if a.player.is_none() || (a.player is .Some(id) && input.seats.contains(id)) {
             s.token += 1
             s.player = a.player.clone()

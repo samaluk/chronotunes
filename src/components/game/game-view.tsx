@@ -62,6 +62,8 @@ function GameContent({ pending }: { pending: boolean }) {
     screen: {
       input: {
         pending,
+        game: state.game?._id,
+        roundGame: round?.gameId,
         lobby: Boolean(state.lobby),
         status: state.game?.status,
         phase: state.currentRound?.phase,
@@ -102,13 +104,13 @@ export interface GameViewProps {
 /** All session-guarded Convex queries for one mounted game view. */
 function useGameQueries(code: string, lobbyId: Id<"lobbies">, mounted: boolean) {
   const haveCode = mounted && code.length > 0;
-  const haveLobby = mounted && lobbyId !== undefined;
+  const lobbyArgs = mounted && lobbyId !== undefined ? { lobbyId } : "skip";
 
   const lobby = useQuery(api.lobbies.get, haveCode ? { code } : "skip");
-  const players = useQuery(api.players.list, haveLobby ? { lobbyId } : "skip");
-  const me = useSessionQuery(api.players.getMe, haveLobby ? { lobbyId } : "skip");
-  const game = useQuery(api.games.getCurrent, haveLobby ? { lobbyId } : "skip");
-  const currentRound = useQuery(api.rounds.getCurrent, haveLobby ? { lobbyId } : "skip");
+  const players = useQuery(api.players.list, lobbyArgs);
+  const me = useSessionQuery(api.players.getMe, lobbyArgs);
+  const game = useQuery(api.games.getCurrent, lobbyArgs);
+  const currentRound = useQuery(api.rounds.getCurrent, lobbyArgs);
 
   const timeline = turnTimeline(players ?? [], currentRound);
   const turnPlayerTrackIds = timeline.map((t) => t.trackId);
