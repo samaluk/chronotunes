@@ -22,7 +22,7 @@ priv struct Attempt {
 @derive(std.Json)
 priv struct InputEvent {
     event: Option<str>, index: Option<i64>, token: Option<u64>, ok: Option<bool>,
-    changed: Option<bool>, expired: Option<u64>,
+    changed: Option<bool>, expired: Option<u64>, reason: Option<str>,
 }
 
 @derive(std.Json)
@@ -74,12 +74,20 @@ priv fn open_bet(b: Betting, r: Rights, i: i64) -> bool {
 }
 
 // A subscription can skip intermediate updates or visit the same slot twice.
-// Consume the earliest matching request before treating a value as the final pick.
+// While a preview is pending the first visit cannot prove the last one succeeded.
 priv fn observe_slot(mut s: Attempt, server: Option<i64>) {
     if server == s.server { return }
     s.server = server
     if server is .Some(i) {
-        if s.earlier.find_index({ p => p.index == i }) is .Some(at) {
+        // Once a confirmation has been sent, further slot updates change the
+        // selection for a retry but cannot authorize a second request.
+        if s.command == "submit" || s.command == "lock" || s.command == "cancel" || s.command == "decline" {
+            s.target = .None
+            s.earlier = []
+            return
+        }
+        if (s.target != server || previewing(s.command)) &&
+            s.earlier.find_index({ p => p.index == i }) is .Some(at) {
             s.earlier = [s.earlier[j].clone() for j in (at+1)..s.earlier.len()]
             return
         }
@@ -217,7 +225,9 @@ priv fn complete_action(mut reply: ActionReply, a: InputEvent) {
     clear_request(mut reply.state)
     let published = previewing(name) && reply.state.published
     if a.ok != .Some(true) && !published {
-        if previewing(name) { forget_pick(mut reply.state) }
+        // A different tab can restore the original value without any visible
+        // publication. Only a stale selection rejection disproves the target.
+        if previewing(name) || a.reason == .Some(STALE_PREVIEW) { forget_pick(mut reply.state) }
         reply.error = failure_key(name)
         return
     }

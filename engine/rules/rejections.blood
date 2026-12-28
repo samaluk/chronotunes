@@ -1,5 +1,7 @@
 namespace chronotunes
 
+const STALE_PREVIEW: str = "Your selection has changed"
+
 priv fn rejection_message(command: Command, reason: Rejection) -> str {
     match reason {
         .AlreadyPlaced => "Placement has already been submitted",
@@ -42,7 +44,7 @@ priv fn rejection_message(command: Command, reason: Rejection) -> str {
         }
         .SlotIsPlacement => "Cannot bet on the turn player's placement",
         .SlotTaken => "That placement slot is already taken",
-        .StalePreview => "Your selection has changed",
+        .StalePreview => STALE_PREVIEW,
         .StaleRound => "This round is already over",
         .TrackMissing => "Track not found",
         .TurnPlayerMissing => "Turn player not found",

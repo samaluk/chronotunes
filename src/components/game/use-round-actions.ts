@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ConvexError } from "convex/values";
 import { useTranslations } from "next-intl";
 import { decide } from "../../../engine/bridge/wasm";
 import { interaction, record, type Interaction } from "../blood/view";
@@ -30,6 +31,7 @@ interface Signal {
   token?: number;
   ok?: boolean;
   changed?: boolean;
+  reason?: string;
 }
 export interface Reply {
   state: Snapshot;
@@ -77,8 +79,10 @@ async function request(reply: Reply, bindings: Bindings): Promise<Signal> {
   try {
     const result = await bindings[command](reply);
     return { token, ok: true, changed: typeof result === "boolean" ? result : undefined };
-  } catch {
-    return { token, ok: false };
+  } catch (error) {
+    const reason =
+      error instanceof ConvexError && typeof error.data === "string" ? error.data : undefined;
+    return { token, ok: false, reason };
   }
 }
 
