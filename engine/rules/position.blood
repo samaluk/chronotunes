@@ -86,6 +86,7 @@ pub struct Round {
     pub phase: Phase,
     pub turn_player_id: str,
     pub track: Track,
+    @std.Json(omit_empty: true) pub departed_timeline: Option<Vec<Card>>,
     pub placement_preview: Option<i64>,
     pub placement: Option<i64>,
     pub resolution: Option<Resolution>,

@@ -52,6 +52,7 @@ const position = v.object({
           status: roundBets.validator.fields.status,
         }),
       ),
+      departedTimeline: rounds.validator.fields.departedTimeline,
       phase: rounds.validator.fields.phase,
       placement: orNull.index,
       placementPreview: orNull.index,

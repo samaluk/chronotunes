@@ -121,3 +121,26 @@ test("only a current membership confirmation offers a separate navigation withou
       save: false,
     });
 });
+
+test("navigation consumes the admission and blocks new submissions until hidden", () => {
+  const create = entry(draft, true, 1, "create");
+  const join = entry({ ...draft, code: "ABC234", joining: true }, true, 1, "join");
+  const offer = entry(join.state, true, 1, "failed", "You are already in this lobby", join.token);
+  for (const next of [
+    entry(create.state, true, 1, "created", "ABC234", create.token),
+    entry(join.state, true, 1, "joined", "", join.token),
+    entry(offer.state, true, 1, "open"),
+  ]) {
+    expect(next.command).toBe("navigate");
+    expect(next.state.busy).toBe(true);
+    for (const event of ["open", "join", "create", "joined", "created", "failed"]) {
+      expect(entry(next.state, true, 1, event, "ABC234", 1)).toMatchObject({
+        state: next.state,
+        command: "",
+        save: false,
+        error: "",
+      });
+    }
+    expect(entry(next.state, true, 1, "hidden").state.busy).toBe(false);
+  }
+});

@@ -110,6 +110,10 @@
     "round": "Ronda {number}",
     "yourTurn": "Tu turno",
     "playersTurn": "Turno de {name}",
+    "departedTurn": "El jugador salió después de colocar la canción. Las apuestas siguen contando según la línea de tiempo original.",
+    "missingTurn": "El jugador salió y falta su línea de tiempo. El anfitrión puede repetir la canción. Se devolverán las monedas apostadas en esta ronda.",
+    "replayTurn": "Repetir esta ronda",
+    "failedReplay": "No se pudo repetir la ronda",
     "noActiveGame": "No se encontró un juego activo"
   },
   "roundPhase": {

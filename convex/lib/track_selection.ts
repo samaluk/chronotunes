@@ -51,7 +51,7 @@ export async function selectTrackForRound(
   );
   return drawTrack({
     ...catalog,
-    used,
+    used: used.concat(rounds.flatMap((round) => round.departedDeal ?? [])),
     seed: randomSeed(),
   });
 }

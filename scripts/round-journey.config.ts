@@ -4,7 +4,13 @@ export default defineConfig({
   projects: [
     {
       name: "multiplayer",
-      testMatch: ["round-journey.ts", "room-actions.ts", "entry-journey.ts", "seat-recovery.ts"],
+      testMatch: [
+        "round-journey.ts",
+        "room-actions.ts",
+        "entry-journey.ts",
+        "seat-recovery.ts",
+        "departure-journey.ts",
+      ],
     },
     { name: "recovery", testMatch: "host-recovery.ts", fullyParallel: true },
   ],

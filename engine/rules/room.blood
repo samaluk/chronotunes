@@ -140,6 +140,8 @@ priv struct Room {
     target: Option<bool>,
     same: Option<bool>,
     remaining: Option<Vec<str>>,
+    away: Option<Vec<str>>,
+    departure: Option<Departure>,
     current: Option<Settings>,
     changes: Option<Settings>,
     game: Option<str>,
@@ -166,6 +168,10 @@ priv struct Plan {
     settings: Option<Settings>,
     reset: Option<Reset>,
     promotion: Option<Promotion>,
+    turn: Option<str>,
+    archive: bool,
+    reserved: Vec<str>,
+    replay: Option<Replay>,
 }
 
 const EXISTING_SEAT: str = "You are already in this lobby"
@@ -185,6 +191,7 @@ priv fn authorize(r: Room, name: str) -> str {
         return ""
     }
     let permission = match r.action {
+        "recover" => "recover a turn"
         "start" => "start the game"
         "next" => "start the next round"
         "resolve" => "resolve the round"
@@ -216,12 +223,12 @@ priv fn authorize(r: Room, name: str) -> str {
 
 priv fn room(r: Room) -> Plan {
     let name = clean(r.name.clone().unwrap_or(""))
-    let plan = Plan { error: authorize(r,name), name, close: false, successor: .None, settings: .None, reset: .None, promotion: .None }
-    if !plan.error.is_empty() { return plan }
-    if r.action == "leave" && r.host {
-        let players = r.remaining.clone().unwrap_or([])
-        if players.is_empty() { plan.close = true } else { plan.successor = .Some(players[0].clone()) }
+    let plan = Plan {
+        error: authorize(r,name), name, close: false, successor: .None, settings: .None,
+        reset: .None, promotion: .None, turn: .None, archive: false, reserved: [], replay: .None,
     }
+    if !plan.error.is_empty() { return plan }
+    if r.action == "leave" || r.action == "recover" { departure(r,mut plan) }
     if r.action == "transfer" || plan.successor.is_some() { plan.promotion = .Some(promote(r.deadline)) }
     if r.action == "settings" && r.current is .Some(current) && r.changes is .Some(changes) {
         plan.settings = .Some(settings(current, changes))

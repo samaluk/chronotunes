@@ -1,0 +1,67 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Departure {
+    turn: str,
+    order: Vec<str>,
+    phase: Phase,
+    archived: bool,
+    leaving: Option<str>,
+    timeline: Option<Vec<Card>>,
+    round: str,
+    wagers: Option<Vec<Charge>>,
+}
+
+@derive(std.Json)
+priv struct Charge {
+    @std.Json(rename_all: "camelCase") player_id: str,
+    locked_in: bool,
+}
+
+@derive(std.Json)
+priv struct Replay { phase: Phase, refunds: Vec<CoinDelta> }
+
+/// Old rooms may have already lost the only copy of the placement timeline.
+/// Return each paid seat's coin and repeat the track under a fresh round ID.
+priv fn replay(r: Room, d: Departure, players: Vec<str>, mut plan: Plan) {
+    if r.status != "in_game" || r.expected != .Some(d.round.clone()) || d.phase == .Resolved || d.archived || players.contains(d.turn) || plan.turn.is_none() {
+        plan.error = "This turn cannot be recovered"
+        return
+    }
+    let refunds: Vec<CoinDelta> = []
+    if d.wagers is .Some(wagers) {
+        for id in players {
+            if wagers.any({ w => w.player_id == id && w.locked_in }) {
+                refunds.push(CoinDelta { player_id: id.clone(), delta: BET_COST })
+            }
+        }
+    }
+    plan.replay = .Some(Replay { phase: .Placing, refunds })
+}
+
+priv fn departure(r: Room, mut plan: Plan) {
+    let players = r.remaining.clone().unwrap_or([])
+    let away = r.away.clone().unwrap_or([])
+    let available: Vec<str> = []
+    for id in players { if !away.contains(id) { available.push(id.clone()) } }
+    if r.action == "leave" && r.host {
+        if players.is_empty() { plan.close = true; return }
+        plan.successor = if available.is_empty() { .Some(players[0].clone()) } else { .Some(available[0].clone()) }
+    }
+    let .Some(d) = r.departure else { return }
+    // Later cards are already in the draw history. The initial deal is not.
+    if d.timeline is .Some(cards) {
+        for card in cards { if card.earned_at_round_number == 0 { plan.reserved.push(card.track_id.clone()) } }
+    }
+    if r.action == "leave" {
+        if d.leaving != .Some(d.turn.clone()) || d.phase == .Resolved { return }
+        if d.phase == .Betting { plan.archive = true; return }
+    }
+    if d.order.find_index({ id => id == d.turn }) is .Some(i) {
+        plan.turn = next_seated_player(available,d.order,i)
+    }
+    if r.action == "recover" { replay(r,d,players,mut plan); return }
+    // If everyone else is away, the successor still owns an empty placement
+    // on return. The normal seat check blocks play until their heartbeat.
+    if plan.turn.is_none() { plan.turn = plan.successor.clone() }
+}

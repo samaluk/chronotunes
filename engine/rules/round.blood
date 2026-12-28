@@ -93,6 +93,13 @@ priv fn decline_bet(mut at: Position, player_id: Option<str>, expected: Option<S
     at.round = .Some(move round)
 }
 
+/// Once submitted, every wager refers to the same timeline even if its owner leaves.
+priv fn placement_timeline(at: Position, round: Round) -> Vec<Card> fails { Rejection } {
+    if at.player_index(round.turn_player_id) is .Some(i) { return at.players[i].timeline.clone() }
+    if round.departed_timeline is .Some(cards) { return cards.clone() }
+    fail .TurnPlayerMissing
+}
+
 /// Previewing after declining takes the refusal back.
 priv fn preview_bet(mut at: Position, player_id: Option<str>, index: i64) fails { Rejection } {
     let round = round_in(at, .Betting)?
@@ -100,8 +107,7 @@ priv fn preview_bet(mut at: Position, player_id: Option<str>, index: i64) fails 
     let id = at.players[player].player_id.clone()
     if id == round.turn_player_id { fail .IsTurnPlayer }
     if at.players[player].coins < BET_COST { fail .NotEnoughCoins }
-    let .Some(turn_player) = at.player_index(round.turn_player_id) else { fail .TurnPlayerMissing }
-    require_slot(index, at.players[turn_player].timeline)?
+    require_slot(index, placement_timeline(at, round)?)?
     if round.placement == .Some(index) { fail .SlotIsPlacement }
     let own = find_bet(round, id)
     if own is .Some(bet) { if round.bets[bet].locked_in { fail .BetLocked } }
@@ -125,8 +131,7 @@ priv fn lock_bet(mut at: Position, player_id: Option<str>, expected: Option<Sele
     if round.placement == .Some(index) { fail .SlotIsPlacement }
     if is_taken(at, round, index, id) { fail .SlotTaken }
     if at.players[player].coins < BET_COST { fail .NotEnoughCoins }
-    let .Some(turn_player) = at.player_index(round.turn_player_id) else { fail .TurnPlayerMissing }
-    require_slot(index, at.players[turn_player].timeline)?
+    require_slot(index, placement_timeline(at, round)?)?
     require_selection(expected, .Some(index))?
     round.bets[bet].locked_in = true
     at.players[player].coins -= BET_COST
@@ -150,7 +155,7 @@ priv fn resolve_round(mut at: Position) fails { Rejection } {
     let round = round_in(at, .Betting)?
     let .Some(placement) = round.placement else { fail .WrongPhase }
     let .Some(year) = round.track.year else { fail .TrackMissing }
-    let .Some(turn_player) = at.player_index(round.turn_player_id) else { fail .TurnPlayerMissing }
+    let timeline = placement_timeline(at, round)?
     for player in at.players {
         if player.player_id == round.turn_player_id { continue }
         let acted = round.bets.any({ bet => bet.player_id == player.player_id && (bet.locked_in || bet.declined_to_bet) })
@@ -158,7 +163,8 @@ priv fn resolve_round(mut at: Position) fails { Rejection } {
     }
 
     for player in mut at.players { sort_timeline(mut player.timeline) }
-    let slots = valid_slots(at.players[turn_player].timeline, year)
+    sort_timeline(mut timeline)
+    let slots = valid_slots(timeline, year)
     let was_correct = slots.contains(placement)
     let result = Resolution {
         awarded_player_ids: [],
@@ -167,7 +173,7 @@ priv fn resolve_round(mut at: Position) fails { Rejection } {
         valid_index_max: slots.max,
         valid_index_min: slots.min,
     }
-    if was_correct {
+    if was_correct && at.player_index(round.turn_player_id) is .Some(turn_player) {
         at.players[turn_player].timeline.insert(placement.to_u64(), won_card(round, year, .Placement)) catch {
             std.NotFound => fail .IndexOutOfRange
         }

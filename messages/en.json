@@ -110,6 +110,10 @@
     "round": "Round {number}",
     "yourTurn": "Your Turn",
     "playersTurn": "{name}'s Turn",
+    "departedTurn": "The player left after placing the song. Bets still count against the original timeline.",
+    "missingTurn": "The player left and their timeline is missing. The host can replay this song. Any coins spent on this round will be returned.",
+    "replayTurn": "Replay this round",
+    "failedReplay": "Could not replay the round",
     "noActiveGame": "No active game found"
   },
   "roundPhase": {

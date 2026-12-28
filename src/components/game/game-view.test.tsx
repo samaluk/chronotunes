@@ -157,3 +157,23 @@ describe("GameView", () => {
     expect(screen.queryByText("No active game found")).not.toBeInTheDocument();
   });
 });
+
+it("offers a replay only to the host when the original timeline is lost", () => {
+  seedReadyQueries();
+  queryResults.set(nameOf(api.players.list), [{ ...playerA, _id: "b", isHost: true }]);
+  queryResults.set(nameOf(api.players.getMe), { ...playerA, _id: "b", isHost: true });
+  const { rerender } = render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <GameView code="ABC234" lobbyId={mockLobbyId} />
+    </NextIntlClientProvider>,
+  );
+  expect(screen.getByRole("button", { name: "Replay this round" })).toBeEnabled();
+  queryResults.set(nameOf(api.players.getMe), { ...playerA, _id: "b" });
+  rerender(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <GameView code="ABC234" lobbyId={mockLobbyId} />
+    </NextIntlClientProvider>,
+  );
+  expect(screen.queryByRole("button", { name: "Replay this round" })).toBeNull();
+  expect(screen.getByText(/host can replay/i)).toBeInTheDocument();
+});

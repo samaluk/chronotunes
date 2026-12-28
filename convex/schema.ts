@@ -109,6 +109,8 @@ export default defineSchema({
 
   // Rounds table
   rounds: defineTable({
+    departedTimeline: v.optional(v.array(timelineEntry)),
+    departedDeal: v.optional(v.array(v.id("tracks"))),
     gameId: v.id("games"),
     guess: v.optional(guess),
     phase: roundPhase,
