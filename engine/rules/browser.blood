@@ -57,7 +57,7 @@ priv fn language_tree(s: Language, current: str, id: str) -> Node {
         children.push(div("absolute top-full right-0 z-50 mt-2 w-40 rounded-md border bg-popover p-1 shadow-lg",[
             div("px-2 py-1.5 font-semibold text-muted-foreground text-sm",[msg("locale.selectLanguage")]),
             div("space-y-1",[language_choice("en",current),language_choice("es",current)])
-        ]))
+        ]).attr("tabIndex","-1"))
     }
     if s.notice == "locale.failed" {
         children.push(para("absolute top-full right-0 z-40 mt-2 w-48 rounded-md border bg-popover p-3 text-sm text-destructive shadow-lg",msg(s.notice)).attr("role","alert"))

@@ -83,6 +83,8 @@ const allowed = [
   "aria-busy",
   "aria-expanded",
   "data-testid",
+  "data-round-shortcuts",
+  "tabIndex",
   "type",
   "title",
   "variant",

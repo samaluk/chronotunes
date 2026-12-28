@@ -96,6 +96,6 @@ priv fn placing(move input: Placing) -> Interaction {
             result.keys.insert("ArrowDown", if down > input.timeline.len().to_i64() { "stop" } else { "preview:$down" })
         }
     }
-    result.tree = div("w-full space-y-4",move body)
+    result.tree = div("w-full space-y-4",move body).attr("data-round-shortcuts","true")
     result
 }

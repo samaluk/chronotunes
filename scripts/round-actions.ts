@@ -413,6 +413,18 @@ test("language controls isolate keyboard events from a saved wager", async ({
   await button(page, "English").press("Escape");
   await expect(language).toBeFocused();
   await language.press("Enter");
+  await page.getByText(en.locale.selectLanguage, { exact: true }).click();
+  await expect(language).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(language).toHaveAttribute("aria-expanded", "false");
+  await expect(language).toBeFocused();
+  await expect(button(page, en.betting.confirmBet)).toBeEnabled();
+  await language.press("Enter");
+  await language.evaluate((trigger) => trigger.blur());
+  await page.keyboard.press("Escape");
+  await expect(language).toBeFocused();
+  await expect(language).toHaveAttribute("aria-expanded", "false");
+  await language.press("Enter");
   await button(page, "Español").press("Tab");
   await expect(button(page, en.lobby.leave)).toBeFocused();
   await expect(language).toHaveAttribute("aria-expanded", "false");
@@ -421,6 +433,9 @@ test("language controls isolate keyboard events from a saved wager", async ({
   expect(await client.query(api.bets.listForRound, { lobbyId })).toMatchObject([
     { proposedIndex: 1 },
   ]);
+  await button(page, en.betting.confirmBet).press("Escape");
+  await expect(button(page, en.betting.confirmBet)).toHaveCount(0);
+  expect(await client.query(api.bets.listForRound, { lobbyId })).toStrictEqual([]);
   expect(errors).toStrictEqual([]);
 });
 
@@ -614,3 +629,87 @@ test("compact player gates audio and ignores late SDK notifications after failur
   await expect(page.getByText(en.player.videoUnavailable)).toBeVisible();
   expect(errors).toStrictEqual([]);
 });
+
+async function checkMenuKeys(page: Page, label: string) {
+  const language = button(page, label);
+  for (const focus of ["heading", "document"]) {
+    await language.press("Enter");
+    if (focus === "heading") await page.getByText(label, { exact: true }).click();
+    else await language.evaluate((trigger) => trigger.blur());
+    for (const key of ["ArrowDown", "ArrowUp", "Enter"]) await page.keyboard.press(key);
+    await expect(language).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(language).toBeFocused();
+    await expect(language).toHaveAttribute("aria-expanded", "false");
+  }
+}
+
+for (const [locale, copy] of [
+  ["en", en],
+  ["es", es],
+] as const) {
+  test(`${locale} placing shortcuts leave focused controls alone`, async ({ browser, context }) => {
+    await using second = await browser.newContext({ serviceWorkers: "block" });
+    await using third = await browser.newContext({ serviceWorkers: "block" });
+    const errors: string[] = [];
+    const { hold, capture } = heldActions();
+    const { turn, owner, lobbyId } = await deal([context, second, third], errors, hold);
+    await turn
+      .context()
+      .addCookies([{ name: "locale", value: locale, url: "http://127.0.0.1:37856" }]);
+    await turn.setViewportSize({ width: 767, height: 900 });
+    await turn.addInitScript(() =>
+      window.addEventListener("synthetic-player-start", (event) => event.preventDefault()),
+    );
+    await turn.reload();
+    const first = turn.getByRole("button", {
+      name: /^(Before |Antes de )/,
+      pressed: true,
+      disabled: false,
+    });
+    await expect(first).toBeEnabled();
+    await expect(owner.page.getByRole("button", { name: /^Before /, pressed: true })).toBeVisible();
+    const submit = capture("rounds:submitPlacement");
+    const preview = capture("rounds:setPlacementPreview");
+    await checkMenuKeys(turn, copy.locale.selectLanguage);
+    const mute = button(turn, copy.player.mute);
+    await mute.press("ArrowDown");
+    await mute.press("Enter");
+    await expect(button(turn, copy.player.unmute)).toBeVisible();
+    expect(await turn.evaluate(() => localStorage.getItem("chronotunes-muted"))).toBe("true");
+    await button(turn, copy.player.unmute).press("Space");
+    const slider = turn.getByRole("slider", { name: copy.player.volume });
+    await slider.press("ArrowDown");
+    await expect(slider).toHaveValue("79");
+    await slider.press("ArrowUp");
+    await expect(slider).toHaveValue("80");
+    const enable = button(turn, copy.player.tapToEnableAudio);
+    await enable.press("ArrowDown");
+    await enable.press("Enter");
+    await expect(turn.getByText(copy.player.loadingAudio)).toBeVisible();
+    const timeline = turn.getByRole("button").filter({ hasText: owner.name }).first();
+    await timeline.press("ArrowDown");
+    await timeline.press("Enter");
+    await expect(turn.getByRole("dialog")).toBeVisible();
+    await turn.keyboard.press("Escape");
+    await expect(turn.getByRole("dialog")).toHaveCount(0);
+    expect(submit.frames).toHaveLength(0);
+    expect(preview.frames).toHaveLength(0);
+    expect(await client.query(api.rounds.getCurrent, { lobbyId })).toMatchObject({
+      phase: "placing",
+      placementPreview: { proposedIndex: 0 },
+    });
+    preview.stop();
+    await first.press("ArrowDown");
+    await expect(owner.page.getByRole("button", { name: /^After /, pressed: true })).toBeVisible();
+    if (locale === "es")
+      await turn.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+    await turn.keyboard.press("Enter");
+    (await submit.first).forward();
+    await expect(button(owner.page, en.betting.openSlot)).toBeEnabled();
+    expect(submit.frames).toHaveLength(1);
+    expect(errors).toStrictEqual([]);
+  });
+}
