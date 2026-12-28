@@ -919,11 +919,12 @@ test("a won bet joins the bettor's timeline in order and can win the game", asyn
   await t.run(async (ctx) => {
     const bet = await ctx.db.query("roundBets").unique();
     assert(bet);
-    await ctx.db.patch(bet._id, { declinedToBet: true });
+    await ctx.db.patch(bet._id, { declinedToBet: true, placedAt: 42 });
   });
   await t.mutation(api.games.resolveRound, host);
   expect(await t.run(async (ctx) => ctx.db.query("roundBets").unique())).toMatchObject({
     declinedToBet: false,
+    placedAt: 42,
     lockedIn: true,
     status: "won",
   });

@@ -252,3 +252,24 @@ test("a lock concurrent with promotion either settles once or yields to the auto
     },
   ]);
 });
+
+test("an expired grace period cannot resume a finished game or replace a reconnected host", async () => {
+  const { t, gameId, lobbyId, beat, drop, me } = await deal(host);
+  await drop();
+  await t.run((ctx) => ctx.db.patch(lobbyId, { hostTransferDeadline: 0 }));
+  await beat(host);
+  await beat(guest);
+  expect((await me(host))?.isHost).toBe(true);
+  expect((await t.run((ctx) => ctx.db.get(lobbyId)))?.hostTransferDeadline).toBeUndefined();
+  await drop();
+  await t.run(async (ctx) => {
+    await ctx.db.patch(lobbyId, { status: "finished", hostTransferDeadline: 0 });
+    await ctx.db.patch(gameId, { status: "finished", endedAt: 123 });
+  });
+  await beat(guest);
+  expect((await me(guest))?.isHost).toBe(true);
+  expect(await t.query(api.games.getCurrent, { lobbyId })).toMatchObject({
+    status: "finished",
+    endedAt: 123,
+  });
+});

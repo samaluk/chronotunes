@@ -338,3 +338,51 @@ describe("deriveCatalogTracks", () => {
     expect(result.allIssues).toHaveLength(5);
   });
 });
+
+test("the provider keeps Unicode casing and rejects lookalike playlist hosts", () => {
+  expect(canonicalTrackKey("  İris ", "\u00a0ÁMBAR  ")).toBe("i\u0307ris::ámbar");
+  expect(() =>
+    parseSpotifyPlaylistId("https://spotify.com.invalid/playlist/abcdefghijklmnop"),
+  ).toThrow("URL host is not Spotify");
+});
+
+test("duplicate matching compares the title and artist independently, then preserves ID precedence", () => {
+  const item = (id: string, name: string, artist: string) => ({
+    track: { id, name, artists: [{ name: artist }], album: { release_date: "2004" } },
+  });
+  const result = deriveCatalogTracks([
+    item("a", "A::B", "C"),
+    item("b", "A", "B::C"),
+    item("c", "A:", "C"),
+    item("d", "A", ":C"),
+    item("e", "ΕΛΛΗΝΟΣ", "M"),
+    item("f", "ελληνος", "m"),
+    item("a", "a::b", "c"),
+    item("g", "A", "B::c"),
+  ]);
+  expect(result.validTracks.map((t) => t.spotifyTrackId)).toStrictEqual(["a", "b", "c", "d", "e"]);
+  expect(result.duplicates.map((i) => [i.index, i.reason])).toStrictEqual([
+    [5, "duplicate_title_artist"],
+    [6, "duplicate_id"],
+    [7, "duplicate_title_artist"],
+  ]);
+  for (const text of [
+    "ΕΛΛΗΝΟΣ",
+    "Σ",
+    "ΟΣΑ",
+    "ΟΣ.Α",
+    "ΣΣ",
+    "ΑΣ\u0301",
+    "İΣ",
+    "Α'Σ",
+    "Α Σ",
+    "ΣΑ:Σ",
+    "ΣΟΣ\u0301Ε",
+    "PΣ",
+    "PΣ\u0301",
+    "PΣ—Q",
+    "\ua7dd\uab6c\u{1df40}",
+  ]) {
+    expect(canonicalTrackKey(text, "M")).toBe(`${text.toLowerCase()}::m`);
+  }
+});

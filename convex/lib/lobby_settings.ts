@@ -54,7 +54,19 @@ export async function generateLobbyCode(ctx: MutationCtx): Promise<string> {
   return await step();
 }
 
+export const handover = v.object({
+  deadline: v.union(v.number(), v.null()),
+  transition: v.union(
+    v.null(),
+    v.object({
+      before: v.union(v.literal("active"), v.literal("paused")),
+      after: v.union(v.literal("active"), v.literal("paused")),
+    }),
+  ),
+});
+
 const plan = v.object({
+  promotion: v.union(handover, v.null()),
   error: v.string(),
   close: v.boolean(),
   successor: v.union(v.id("players"), v.null()),
@@ -85,6 +97,7 @@ export interface RoomInput {
     | "skip"
     | "next"
     | "resolve";
+  deadline?: number;
   host?: boolean;
   status?: string;
   length?: number;

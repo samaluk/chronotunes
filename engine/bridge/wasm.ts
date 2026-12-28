@@ -1,4 +1,4 @@
-import { ENGINE_SOURCE_HASH, ENGINE_WASM_BASE64 } from "./engine_wasm";
+import { ENGINE_SOURCE_HASH, ENGINE_WASM_BASE64 } from "#blood/engine_wasm";
 
 interface EngineInstance {
   allocate: (bytes: number) => number;

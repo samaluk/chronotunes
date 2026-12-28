@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import process from "node:process";
+import { decide } from "#blood/wasm";
 
 import type { SpotifyImportReport } from "../convex/catalog_admin";
 import type { PlaybackResolutionIssue } from "../convex/lib/playback_resolver";
@@ -133,103 +134,9 @@ export function extractJsonFromOutput(output: string): unknown {
 }
 
 export function formatReport(report: SpotifyImportReport): string {
-  const lines: string[] = [];
-  const divider = "=".repeat(64);
-  const subDivider = "-".repeat(64);
-
-  lines.push(divider);
-  lines.push("  ChronoTunes Spotify Playlist Import Report");
-  lines.push(divider);
-
-  lines.push(`Playlist:    ${report.playlistName ?? "Unknown"} (${report.playlistId})`);
-  lines.push(
-    `Source:      ${report.fetchSource === "api" ? "Spotify Web API" : "Spotify Public Embed"}`,
-  );
-  lines.push(
-    `Mode:        ${
-      report.dryRun
-        ? "DRY RUN (no catalog modification)"
-        : report.replaceResult
-          ? "REPLACE CATALOG"
-          : "VALIDATION ONLY"
-    }`,
-  );
-  lines.push(subDivider);
-
-  lines.push("METADATA DERIVATION");
-  lines.push(`  Total items examined:      ${report.totalExamined}`);
-  lines.push(`  Valid tracks derived:      ${report.validCount}`);
-  lines.push(`  Duplicates skipped:        ${report.duplicateCount}`);
-  lines.push(`  Malformed tracks:          ${report.malformedCount}`);
-  lines.push(`  Unavailable / local:       ${report.unavailableCount}`);
-
-  if (report.validCount > 1800) {
-    lines.push(
-      `  WARNING: Valid tracks (${report.validCount}) approach the 2000-track single-batch limit.`,
-    );
-  }
-
-  if (report.duplicateCount > 0) {
-    lines.push("\n  Sample Duplicates:");
-    for (const dup of report.duplicates.slice(0, 3)) {
-      lines.push(
-        `    - #${dup.index + 1}: "${dup.title ?? "Unknown"}" by ${dup.artist ?? "Unknown"} (${dup.details})`,
-      );
-    }
-    if (report.duplicateCount > 3) {
-      lines.push(`    ... and ${report.duplicateCount - 3} more`);
-    }
-  }
-
-  if (report.malformedCount > 0) {
-    lines.push("\n  Sample Malformed Tracks:");
-    for (const mal of report.malformed.slice(0, 3)) {
-      lines.push(`    - #${mal.index + 1}: "${mal.title ?? "Unknown"}" (${mal.details})`);
-    }
-    if (report.malformedCount > 3) {
-      lines.push(`    ... and ${report.malformedCount - 3} more`);
-    }
-  }
-
-  if (report.unavailableCount > 0) {
-    lines.push("\n  Sample Unavailable Tracks:");
-    for (const un of report.unavailable.slice(0, 3)) {
-      lines.push(`    - #${un.index + 1}: "${un.title ?? "Unknown"}" (${un.details})`);
-    }
-    if (report.unavailableCount > 3) {
-      lines.push(`    ... and ${report.unavailableCount - 3} more`);
-    }
-  }
-
-  lines.push(subDivider);
-  lines.push("PLAYBACK RESOLUTION (YOUTUBE)");
-  lines.push(`  Playable tracks resolved:  ${report.resolvedCount}`);
-  lines.push(`  Unresolved tracks:         ${report.unresolvedCount}`);
-
-  if (report.unresolvedCount > 0) {
-    lines.push("\n  Sample Unresolved Tracks:");
-    for (const unres of report.unresolvedTracks.slice(0, 3)) {
-      lines.push(`    - "${unres.track.title}" by ${unres.track.artist} (${unres.details})`);
-    }
-    if (report.unresolvedCount > 3) {
-      lines.push(`    ... and ${report.unresolvedCount - 3} more`);
-    }
-  }
-
-  lines.push(subDivider);
-  lines.push("CATALOG STATUS");
-  if (report.dryRun) {
-    lines.push("  DRY RUN: Validation complete. Database was not modified.");
-  } else if (report.replaceResult) {
-    lines.push(`  SUCCESS: Catalog replaced.`);
-    lines.push(`  Deleted existing tracks:   ${report.replaceResult.deletedCount}`);
-    lines.push(`  Imported new tracks:       ${report.replaceResult.importedCount}`);
-  } else {
-    lines.push("  VALIDATION ONLY: No database changes requested. Use --replace to import.");
-  }
-  lines.push(divider);
-
-  return lines.join("\n");
+  const text = decide({ report: { input: report } });
+  if (typeof text !== "string") throw new Error("Invalid playlist report");
+  return text;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,22 +1,24 @@
 import { decide } from "../../engine/bridge/wasm";
-import type { DerivedSpotifyTrack } from "./spotify";
+import { validate } from "convex-helpers/validators";
+import { type Infer, v } from "convex/values";
+import { canonicalTrackKey, derivedTrack, type DerivedSpotifyTrack } from "./spotify";
 
-export interface ResolvedCatalogTrack extends DerivedSpotifyTrack {
-  youtubeUrl: string;
-  youtubeVideoId: string;
-}
-
-export interface PlaybackResolutionIssue {
-  details: string;
-  reason: "no_video_found" | "resolver_error";
-  track: DerivedSpotifyTrack;
-}
-
-export interface PlaybackResolutionResult {
-  resolvedTracks: ResolvedCatalogTrack[];
-  totalExamined: number;
-  unresolvedTracks: PlaybackResolutionIssue[];
-}
+const playbackIssue = v.object({
+  details: v.string(),
+  reason: v.union(v.literal("no_video_found"), v.literal("resolver_error")),
+  track: derivedTrack,
+});
+const references = v.object({
+  totalExamined: v.number(),
+  resolvedCount: v.number(),
+  unresolvedCount: v.number(),
+  resolvedTracks: v.array(
+    v.object({ ...derivedTrack.fields, youtubeUrl: v.string(), youtubeVideoId: v.string() }),
+  ),
+  unresolvedTracks: v.array(playbackIssue),
+});
+export type PlaybackResolutionIssue = Infer<typeof playbackIssue>;
+export type PlaybackResolutionResult = Infer<typeof references>;
 
 export type PlaybackResolver = (track: {
   artist: string;
@@ -38,70 +40,29 @@ export async function resolveCatalogPlaybackReferences(
   options: { concurrency?: number } = {},
 ): Promise<PlaybackResolutionResult> {
   const concurrency = Math.max(1, options.concurrency ?? 5);
-  const resolvedTracks: ResolvedCatalogTrack[] = [];
-  const unresolvedTracks: PlaybackResolutionIssue[] = [];
-
+  const items = [];
   for (let i = 0; i < tracks.length; i += concurrency) {
     const chunk = tracks.slice(i, i + concurrency);
     const results = await Promise.all(
       chunk.map(async (track) => {
-        let failed = false;
-        let failure = "";
-        let id: string | undefined;
         try {
-          id = (
-            await resolver({
-              artist: track.artist,
-              spotifyTrackId: track.spotifyTrackId,
-              title: track.title,
-              year: track.year,
-            })
-          )?.trim();
+          const { artist, spotifyTrackId, title, year } = track;
+          const id = await resolver({ artist, spotifyTrackId, title, year });
+          return { track, id, failed: false };
         } catch (error) {
-          failed = true;
-          failure =
-            error instanceof Error
-              ? error.message
-              : `Resolver error for "${track.title}" by ${track.artist}`;
-        }
-        const reason = decide({ reference: { id, failed } });
-        if (reason === "resolved" && id) {
           return {
-            status: "resolved" as const,
-            track: {
-              ...track,
-              youtubeUrl: `https://www.youtube.com/watch?v=${id}`,
-              youtubeVideoId: id,
-            },
+            track,
+            failed: true,
+            message: error instanceof Error ? error.message : undefined,
           };
         }
-        if (reason !== "resolver_error" && reason !== "no_video_found")
-          throw new Error("Invalid playback resolution");
-        const issue: PlaybackResolutionIssue = {
-          reason,
-          details: failed
-            ? failure
-            : `No YouTube video ID found for "${track.title}" by ${track.artist}`,
-          track,
-        };
-        return { status: "unresolved" as const, issue };
       }),
     );
-
-    for (const res of results) {
-      if (res.status === "resolved") {
-        resolvedTracks.push(res.track);
-      } else {
-        unresolvedTracks.push(res.issue);
-      }
-    }
+    items.push(...results);
   }
-
-  return {
-    resolvedTracks,
-    totalExamined: tracks.length,
-    unresolvedTracks,
-  };
+  const result = decide({ references: { items } });
+  if (!validate(references, result)) throw new Error("Invalid playback resolution");
+  return result;
 }
 
 /**
@@ -116,7 +77,7 @@ export function createMockPlaybackResolver(
       return mapping[track.spotifyTrackId] ?? null;
     }
 
-    const key = `${track.title.toLowerCase()}::${track.artist.toLowerCase()}`;
+    const key = canonicalTrackKey(track.title, track.artist);
     if (key in mapping) {
       return mapping[key] ?? null;
     }

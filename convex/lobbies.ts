@@ -1,5 +1,5 @@
 import { vSessionId } from "convex-helpers/server/sessions";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import { query } from "./_generated/server";
@@ -8,6 +8,7 @@ import { getLobbyPlayers } from "./lib/game_context";
 import {
   DEFAULT_SETTINGS,
   generateLobbyCode,
+  type handover,
   lobbySettingsValidator,
   roomPlan,
 } from "./lib/lobby_settings";
@@ -115,6 +116,7 @@ export const leave = mutationWithSession({
       : [];
     const plan = roomPlan({
       action: "leave",
+      deadline: lobby.hostTransferDeadline,
       host: player?.isHost ?? false,
       member: Boolean(player),
       remaining: remaining.map((p) => p._id),
@@ -122,16 +124,28 @@ export const leave = mutationWithSession({
     if (player) await ctx.db.delete(player._id);
     if (plan.close) await ctx.db.delete(lobby._id);
     const next = remaining.find((p) => p._id === plan.successor);
-    if (next) await promote(ctx, lobby, next);
+    if (next && plan.promotion) await applyHandover(ctx, lobby, plan.promotion, next);
   },
 });
 
-export async function promote(ctx: MutationCtx, lobby: Doc<"lobbies">, next: Doc<"players">) {
-  await ctx.db.patch(next._id, { isHost: true });
-  await ctx.db.patch(lobby._id, { hostSessionId: next.sessionId, hostTransferDeadline: undefined });
-  if (lobby.hostTransferDeadline && lobby.activeGameId) {
+export async function applyHandover(
+  ctx: MutationCtx,
+  lobby: Doc<"lobbies">,
+  { deadline, transition }: Infer<typeof handover>,
+  next?: Doc<"players">,
+) {
+  if (next) await ctx.db.patch(next._id, { isHost: true });
+  const hostTransferDeadline = deadline ?? undefined;
+  if (next || hostTransferDeadline !== lobby.hostTransferDeadline) {
+    await ctx.db.patch(lobby._id, {
+      hostTransferDeadline,
+      ...(next ? { hostSessionId: next.sessionId } : {}),
+    });
+  }
+  if (transition && lobby.activeGameId) {
     const game = await ctx.db.get(lobby.activeGameId);
-    if (game?.status === "paused") await ctx.db.patch(game._id, { status: "active" });
+    if (game?.lobbyId === lobby._id && game.status === transition.before)
+      await ctx.db.patch(game._id, { status: transition.after });
   }
 }
 
@@ -209,16 +223,17 @@ export const transferHost = mutationWithSession({
           ? findLobbyParticipant(ctx, lobby._id, newHostSessionId)
           : null,
     ]);
-    roomPlan({
+    const { promotion } = roomPlan({
       action: "transfer",
+      deadline: lobby.hostTransferDeadline,
       host: lobby.hostSessionId === sessionId,
       member: Boolean(current),
       target: next?.lobbyId === lobby._id,
       same: sessionId === (next?.sessionId ?? newHostSessionId),
     });
-    if (current && next) {
+    if (current && next && promotion) {
       await ctx.db.patch(current._id, { isHost: false });
-      await promote(ctx, lobby, next);
+      await applyHandover(ctx, lobby, promotion, next);
     }
   },
 });

@@ -1,3 +1,4 @@
+import { decide } from "../engine/bridge/wasm";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, expectTypeOf, test } from "vite-plus/test";
@@ -249,6 +250,27 @@ describe("importSpotifyPlaylist internal action", () => {
   test("runs action with mocked fetch and returns structured report", async () => {
     const t = convexTest(schema, modules);
 
+    const track = {
+      name: "  Écho ",
+      id: " alpha ",
+      artists: [{ name: " Ámbar " }, { name: " " }, { name: "雨" }],
+      album: { release_date: " 2005-02 " },
+      duration_ms: 0,
+    };
+    const items = [
+      { track: null },
+      { track },
+      { track: { ...track, name: "Different" } },
+      { track: { ...track, id: "beta", name: "éCHO", artists: [{ name: "ámBAR, 雨" }] } },
+      { track: { ...track, album: { release_date: "invalid" } } },
+      { track: { ...track, artists: [] } },
+      { track: { ...track, is_local: true } },
+      null,
+    ];
+    await t.mutation(api.tracks.importTracks, {
+      tracks: [{ title: "Original", artist: "Cloud Count", year: 1981 }],
+    });
+    const before = await t.query(internal.tracks.list);
     const originalFetch = globalThis.fetch;
     // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
     globalThis.fetch = async (input: RequestInfo | URL) => {
@@ -259,42 +281,87 @@ describe("importSpotifyPlaylist internal action", () => {
           JSON.stringify({
             name: "Test Spotify Playlist",
             tracks: {
-              items: [
-                {
-                  is_local: false,
-                  track: {
-                    album: { release_date: "1971-09-09" },
-                    artists: [{ name: "John Lennon" }],
-                    duration_ms: 183_000,
-                    id: "sp-imagine",
-                    is_playable: true,
-                    name: "Imagine",
-                    type: "track",
-                  },
-                },
-              ],
+              items,
               next: null,
             },
           }),
           { headers: { "Content-Type": "application/json" }, status: 200 },
         );
       }
+      if (urlStr.includes("googleapis.com/youtube/v3/search"))
+        return Response.json({ items: [{ id: { videoId: " unavailable " } }] });
       return new Response("Not found", { status: 404 });
     };
 
     try {
       const report = await t.action(internal.catalog_admin.importSpotifyPlaylist, {
         dryRun: true,
-        playlistInput: "37i9dQZF1DXcBWIGoYBM5M",
+        replaceExisting: true,
+        youtubeApiKey: "fixture",
+        playlistInput: "SyntheticPlaylist123",
         spotifyToken: "mock-token",
       });
 
-      expect(report.playlistId).toBe("37i9dQZF1DXcBWIGoYBM5M");
+      expect(report.playlistId).toBe("SyntheticPlaylist123");
       expect(report.playlistName).toBe("Test Spotify Playlist");
-      expect(report.totalExamined).toBe(1);
+      expect(report.totalExamined).toBe(items.length);
+      expect(report).toMatchObject({
+        duplicateCount: 2,
+        malformedCount: 2,
+        unavailableCount: 3,
+        resolvedCount: 1,
+        unresolvedCount: 0,
+        replaceResult: null,
+      });
+      expect(report.duplicates.map((i) => [i.index, i.reason])).toStrictEqual([
+        [2, "duplicate_id"],
+        [3, "duplicate_title_artist"],
+      ]);
+      expect(report.malformed.map((i) => i.reason)).toStrictEqual([
+        "missing_release_year",
+        "missing_artist",
+      ]);
+      expect(await t.query(internal.tracks.list)).toStrictEqual(before);
+      const derived = deriveCatalogTracks(items);
+      expect(derived.validTracks).toMatchObject([
+        { title: "Écho", artist: "Ámbar, 雨", year: 2005, spotifyTrackId: "alpha" },
+      ]);
+      expect(derived.validTracks[0]).not.toHaveProperty("durationMs");
+      expect(decide({ derive: { items } })).toStrictEqual(derived);
       expect(report.validCount).toBe(1);
       expect(report.dryRun).toBe(true);
       expect(report.importedCount).toBe(0);
+      const unresolved = await t.action(internal.catalog_admin.importSpotifyPlaylist, {
+        replaceExisting: true,
+        playlistInput: "spotify:playlist:SyntheticPlaylist123",
+        spotifyToken: "fixture",
+      });
+      expect(unresolved).toMatchObject({
+        unresolvedCount: 1,
+        resolvedCount: 0,
+        replaceResult: null,
+        importedCount: 0,
+      });
+      expect(await t.query(internal.tracks.list)).toStrictEqual(before);
+      const imported = await t.action(internal.catalog_admin.importSpotifyPlaylist, {
+        replaceExisting: true,
+        playlistInput: "https://open.spotify.com/playlist/SyntheticPlaylist123",
+        spotifyToken: "fixture",
+        youtubeApiKey: "fixture",
+      });
+      expect(imported.replaceResult).toMatchObject({ deletedCount: 1, importedCount: 1 });
+      expect(await t.query(internal.tracks.list)).toMatchObject([
+        {
+          artist: "Ámbar, 雨",
+          title: "Écho",
+          year: 2005,
+          externalIds: { spotifyTrackId: "alpha", youtubeVideoId: "unavailable" },
+          links: {
+            spotifyUrl: derived.validTracks[0]?.spotifyUrl,
+            youtubeUrl: "https://www.youtube.com/watch?v=unavailable",
+          },
+        },
+      ]);
     } finally {
       // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
       globalThis.fetch = originalFetch;

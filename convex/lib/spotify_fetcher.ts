@@ -85,9 +85,9 @@ function parseWebApiAlbum(albumRaw: unknown): RawSpotifyAlbum | undefined {
   };
 }
 
-function parseWebApiItem(item: unknown): RawSpotifyPlaylistItem | null {
+function parseWebApiItem(item: unknown): RawSpotifyPlaylistItem {
   if (!isRecord(item)) {
-    return null;
+    return { track: null };
   }
   const is_local = typeof item["is_local"] === "boolean" ? item["is_local"] : undefined;
   const trackObj = isRecord(item["track"]) ? item["track"] : null;
@@ -104,10 +104,11 @@ function parseWebApiItem(item: unknown): RawSpotifyPlaylistItem | null {
       duration_ms:
         typeof trackObj["duration_ms"] === "number" ? trackObj["duration_ms"] : undefined,
       id: typeof trackObj["id"] === "string" ? trackObj["id"] : undefined,
+      is_local: typeof trackObj["is_local"] === "boolean" ? trackObj["is_local"] : undefined,
       is_playable:
         typeof trackObj["is_playable"] === "boolean" ? trackObj["is_playable"] : undefined,
       name: typeof trackObj["name"] === "string" ? trackObj["name"] : undefined,
-      type: typeof trackObj["type"] === "string" ? trackObj["type"] : "track",
+      type: typeof trackObj["type"] === "string" ? trackObj["type"] : undefined,
     },
   };
 }
@@ -130,14 +131,7 @@ function parseWebApiResponse(rawData: unknown): {
     rawItemList = rawData["items"];
   }
 
-  const items: RawSpotifyPlaylistItem[] = [];
-  for (const rawItem of rawItemList) {
-    const parsed = parseWebApiItem(rawItem);
-    if (parsed) {
-      items.push(parsed);
-    }
-  }
-
+  const items = rawItemList.map(parseWebApiItem);
   let nextUrl: string | null = null;
   if (isRecord(rawData["tracks"]) && typeof rawData["tracks"]["next"] === "string") {
     nextUrl = rawData["tracks"]["next"];
@@ -163,7 +157,7 @@ export async function fetchPlaylistFromWebApi(
   let playlistName: string | undefined;
 
   let nextUrl: string | null =
-    `https://api.spotify.com/v1/playlists/${playlistId}?fields=name,tracks(items(is_local,track(id,name,type,is_playable,duration_ms,artists(name),album(name,release_date))),next,total)`;
+    `https://api.spotify.com/v1/playlists/${playlistId}?fields=name,tracks(items(is_local,track(id,name,type,is_local,is_playable,duration_ms,artists(name),album(name,release_date))),next,total)`;
 
   while (nextUrl && items.length < maxTracks) {
     const response = await fetchFn(nextUrl, {
@@ -202,17 +196,17 @@ export async function fetchPlaylistFromWebApi(
   };
 }
 
-function parseEmbedTrackItem(t: unknown): RawSpotifyPlaylistItem | null {
+function parseEmbedTrackItem(t: unknown): RawSpotifyPlaylistItem {
   if (!isRecord(t)) {
-    return null;
+    return { track: null };
   }
   const uri = typeof t["uri"] === "string" ? t["uri"] : undefined;
   const spotifyId = uri ? uri.split(":").pop() : undefined;
   const title = typeof t["title"] === "string" ? t["title"] : undefined;
   const subtitle = typeof t["subtitle"] === "string" ? t["subtitle"] : undefined;
   const duration = typeof t["duration"] === "number" ? t["duration"] : undefined;
-  const isPlayable = typeof t["isPlayable"] === "boolean" ? t["isPlayable"] : true;
-  const entityType = typeof t["entityType"] === "string" ? t["entityType"] : "track";
+  const isPlayable = typeof t["isPlayable"] === "boolean" ? t["isPlayable"] : undefined;
+  const entityType = typeof t["entityType"] === "string" ? t["entityType"] : undefined;
 
   return {
     is_local: false,
@@ -251,15 +245,7 @@ function parseEmbedData(rawData: unknown): {
 
   const playlistName = typeof entity["name"] === "string" ? entity["name"] : undefined;
   const trackList = Array.isArray(entity["trackList"]) ? entity["trackList"] : [];
-  const items: RawSpotifyPlaylistItem[] = [];
-
-  for (const t of trackList) {
-    const item = parseEmbedTrackItem(t);
-    if (item) {
-      items.push(item);
-    }
-  }
-
+  const items = trackList.map(parseEmbedTrackItem);
   return { items, playlistName };
 }
 

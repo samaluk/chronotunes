@@ -1,0 +1,222 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct Playlist { id: str, error: str }
+
+priv fn identifier(id: str) -> bool {
+    if id.len() < 15 || id.len() > 30 { return false }
+    for i in 0..id.len() { if !std.text.is_ascii_alnum(id.byte(i)) { return false } }
+    true
+}
+
+priv fn playlist(raw: str, hostname: Option<str>, path: Option<str>) -> Playlist {
+    let input = clean(raw)
+    let result = Playlist { id: "", error: "" }
+    let prefix = "spotify:playlist:"
+    if input.is_empty() {
+        result.error = "Spotify playlist identifier or URL is required"
+    } else if input.starts_with(prefix) {
+        let id = clean(input[prefix.len()..input.len()])
+        if identifier(id) { result.id = id } else { result.error = "Invalid Spotify playlist URI: \"$input\"" }
+    } else if input.starts_with("https://") || input.starts_with("http://") {
+        let .Some(host) = hostname else { return Playlist {id:"",error:"Invalid Spotify playlist URL: \"$input\""} }
+        if host != "spotify.com" && !host.ends_with(".spotify.com") {
+            return Playlist {id:"",error:"URL host is not Spotify: \"$host\""}
+        }
+        let segments = path.clone().unwrap_or("").split("/")
+        let take = false
+        for part in segments {
+            if part.is_empty() { continue }
+            if take {
+                if identifier(part) { return Playlist {id:part.clone(),error:""} }
+                break
+            }
+            take = part == "playlist"
+        }
+        result.error = "No valid playlist ID found in URL: \"$input\""
+    } else if identifier(input) { result.id = input }
+    else { result.error = "Invalid Spotify playlist URL or identifier: \"$raw\"" }
+    result
+}
+
+@derive(std.Json)
+priv struct Artist { name: Option<str> }
+
+@derive(std.Json)
+priv struct Album { release_date: Option<str> }
+
+@derive(std.Json)
+priv struct SourceTrack {
+    @std.Json(rename: "type") kind: Option<str>,
+    is_local: Option<bool>,
+    is_playable: Option<bool>,
+    name: Option<str>,
+    artists: Option<Vec<Option<Artist>>>,
+    id: Option<str>,
+    album: Option<Album>,
+    duration_ms: Option<f64>,
+}
+
+@derive(std.Json)
+priv struct PlaylistItem { is_local: Option<bool>, track: Option<SourceTrack> }
+
+@derive(std.Json)
+priv struct DerivedTrack {
+    @std.Json(rename_all: "camelCase") title: str,
+    artist: str,
+    spotify_track_id: str,
+    spotify_url: str,
+    year: i64,
+    @std.Json(omit_empty: true) duration_ms: Option<f64>,
+}
+
+@derive(std.Json)
+priv struct ImportIssue {
+    @std.Json(rename_all: "camelCase") index: u64,
+    details: str,
+    reason: str,
+    @std.Json(omit_empty: true) spotify_track_id: Option<str>,
+    @std.Json(omit_empty: true) title: Option<str>,
+    @std.Json(omit_empty: true) artist: Option<str>,
+}
+
+@derive(std.Json)
+priv struct Derivation {
+    @std.Json(rename_all: "camelCase") total_examined: u64,
+    valid_tracks: Vec<DerivedTrack>,
+    valid_count: u64,
+    unavailable_count: u64,
+    duplicate_count: u64,
+    malformed_count: u64,
+    all_issues: Vec<ImportIssue>,
+    duplicates: Vec<ImportIssue>,
+    unavailable: Vec<ImportIssue>,
+    malformed: Vec<ImportIssue>,
+}
+
+@derive(Eq,Hash)
+priv struct TrackName { title: str, artist: str }
+
+priv fn identity(title: str, artist: str) -> TrackName {
+    TrackName {title:lower_name(title), artist:lower_name(artist)}
+}
+
+priv fn canonical(title: str, artist: str) -> str {
+    let key = identity(title,artist)
+    "${key.title}::${key.artist}"
+}
+
+priv fn artists(track: SourceTrack) -> str {
+    let names: Vec<str> = []
+    if track.artists is .Some(list) {
+        for entry in list {
+            if entry is .Some(a) && a.name is .Some(name) && present(name) is .Some(text) {
+                names.push(text.clone())
+            }
+        }
+    }
+    std.text.join(names,", ")
+}
+
+priv fn release_year(date: str) -> Option<i64> {
+    let parts = clean(date).split("-")
+    if parts.is_empty() || parts[0].len() != 4 { return .None }
+    let .Some(year) = integer_prefix(parts[0]) else { return .None }
+    if !valid_year(year) { return .None }
+    .Some(year.to_i64())
+}
+
+priv struct Seen { ids: Set<str>, names: Set<TrackName> }
+
+priv fn assess(item: Option<PlaylistItem>, mut seen: Seen, mut issue: ImportIssue, mut tracks: Vec<DerivedTrack>) -> str {
+    issue.reason = "missing_track_data"
+    issue.details = "Item does not contain track data (null or empty entry)"
+    let .Some(row) = item else { return "unavailable" }
+    let .Some(t) = row.track else { return "unavailable" }
+    issue.title = present(t.name.clone().unwrap_or(""))
+    issue.artist = present(artists(t))
+    issue.spotify_track_id = present(t.id.clone().unwrap_or(""))
+    if t.kind is .Some(kind) && kind != "track" && !kind.is_empty() {
+        issue.details = "Non-track item of type \"$kind\""
+        return "unavailable"
+    }
+    if row.is_local == .Some(true) || t.is_local == .Some(true) {
+        issue.reason = "local_track"
+        issue.details = "Local audio file not available on public Spotify catalog"
+        return "unavailable"
+    }
+    if t.is_playable == .Some(false) {
+        issue.reason = "unavailable_track"
+        issue.details = "Track marked as unplayable or regionally restricted"
+        return "unavailable"
+    }
+    let .Some(title) = issue.title else {
+        issue.reason = "missing_title"
+        issue.details = "Track title is missing or empty"
+        return "malformed"
+    }
+    let .Some(artist) = issue.artist else {
+        issue.reason = "missing_artist"
+        issue.details = "Track artist information is missing or empty"
+        return "malformed"
+    }
+    let date = if t.album is .Some(album) { album.release_date.clone().unwrap_or("missing") } else { "missing" }
+    let .Some(year) = release_year(date) else {
+        let prefix = clean(date).split("-")
+        if !prefix.is_empty() && integer_prefix(prefix[0]) is .Some(n) && !valid_year(n) {
+            issue.reason = "invalid_year_range"
+            issue.details = "Release year $n is outside supported range [1900, 2030]"
+        } else {
+            issue.reason = "missing_release_year"
+            issue.details = "Release date \"$date\" could not be parsed into a valid year"
+        }
+        return "malformed"
+    }
+    let .Some(id) = issue.spotify_track_id else {
+        issue.details = "Track is missing Spotify ID"
+        return "malformed"
+    }
+    let key = identity(title,artist)
+    if seen.ids.contains(id) {
+        issue.reason = "duplicate_id"
+        issue.details = "Duplicate Spotify track ID: $id"
+        return "duplicates"
+    }
+    if seen.names.contains(key) {
+        issue.reason = "duplicate_title_artist"
+        issue.details = "Duplicate title and artist: \"$title\" by $artist"
+        return "duplicates"
+    }
+    let _ = seen.ids.insert(id.clone())
+    let _ = seen.names.insert(key)
+    let ms: Option<f64> = if t.duration_ms is .Some(n) && n > 0.0 { .Some(n) } else { .None }
+    tracks.push(DerivedTrack {
+        title:title.clone(), artist:artist.clone(), year, duration_ms:ms,
+        spotify_track_id:id.clone(), spotify_url:spotify_url(id),
+    })
+    "valid"
+}
+
+priv fn derive(items: Vec<Option<PlaylistItem>>) -> Derivation {
+    let seen = Seen {ids:Set.new<str>(), names:Set.new<TrackName>()}
+    let result = Derivation {
+        total_examined:items.len(), valid_tracks:[], all_issues:[], duplicates:[], unavailable:[], malformed:[],
+        valid_count:0, unavailable_count:0, duplicate_count:0, malformed_count:0,
+    }
+    for i in 0..items.len() {
+        let issue = ImportIssue {index:i,details:"",reason:"",title:.None,artist:.None,spotify_track_id:.None}
+        let category = assess(items[i],mut seen,mut issue,mut result.valid_tracks)
+        if category == "valid" { continue }
+        result.all_issues.push(issue.clone())
+        match category {
+            "duplicates" => result.duplicates.push(issue),
+            "unavailable" => result.unavailable.push(issue),
+            _ => result.malformed.push(issue),
+        }
+    }
+    result.valid_count = result.valid_tracks.len()
+    result.unavailable_count = result.unavailable.len()
+    result.duplicate_count = result.duplicates.len()
+    result.malformed_count = result.malformed.len()
+    result
+}

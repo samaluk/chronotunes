@@ -1,0 +1,108 @@
+namespace chronotunes
+
+priv fn unquote(value: str) -> str {
+    let field = clean(value)
+    if field.len() >= 2 && field.starts_with("\"") && field.ends_with("\"") {
+        return clean(field[1..field.len()-1].clone().replace("\"\"", "\""))
+    }
+    field
+}
+
+priv fn integer_prefix(text: str) -> Option<f64> {
+    let end: u64 = if text.starts_with("+") || text.starts_with("-") { 1 } else { 0 }
+    while end < text.len() && std.text.is_ascii_digit(text.byte(end)) { end += 1 }
+    (try std.num.parse_f64(text[0..end])).ok()
+}
+
+priv fn csv_year(raw: str) -> f64 {
+    let date = unquote(raw)
+    if date == "0000-00-00" || date.starts_with("-") { return 2000.0 }
+    integer_prefix(date) ?? 2000.0
+}
+
+priv fn duration(raw: str) -> Option<f64> {
+    let parts = unquote(raw).split(":")
+    if parts.len() == 1 {
+        let .Some(ms) = integer_prefix(parts[0]) else { return .None }
+        if ms < 0.0 { return .None }
+        return .Some(ms)
+    }
+    if parts.is_empty() || parts.len() > 3 { return .None }
+    let total: f64 = 0.0
+    for part in parts {
+        let text = clean(part)
+        let value: Option<f64> = if text.is_empty() { .Some(0.0) } else { (try std.num.parse_f64(text)).ok() }
+        let .Some(n) = value else { return .None }
+        total = total * 60.0 + n
+    }
+    .Some(total * 1000.0)
+}
+
+priv fn csv_row(fields: Vec<str>) -> Option<ImportItem> {
+    if fields.len() < 12 || fields[1].is_empty() || fields[2].is_empty() { return .None }
+    .Some(ImportItem {
+        title: fields[1].clone(), artist: fields[2].clone(),
+        year: .Some(csv_year(fields[11])), duration_ms: duration(fields[7]),
+        spotify_track_id: if fields.len() > 19 { present(fields[19]) } else { .None },
+        mbid: if fields.len() > 20 { present(fields[20]) } else { .None },
+        youtube_video_id: .None, links:.None,
+    })
+}
+
+priv struct Csv { rows: Vec<ImportItem>, error: str }
+
+priv fn csv_rows(content: str, header: bool) -> Csv {
+    let text = clean(content)
+    let fields: Vec<str> = []
+    let rows: Vec<ImportItem> = []
+    let quoted = false
+    let skip = header
+    let at_start = true
+    let escaped = false
+    let closed = false
+    let malformed = false
+    let line: u64 = 0
+    let start: u64 = 0
+    for i in 0..=text.len() {
+        let b = if i == text.len() { 10 } else { text.byte(i) }
+        if escaped { escaped = false; continue }
+        if b == 34 && (quoted || at_start) {
+            if quoted && i+1 < text.len() && text.byte(i+1) == 34 { escaped = true; continue }
+            closed = quoted
+            quoted = !quoted
+        } else if !skip && (b == 34 || (closed && b != 124 && b != 10 && !std.text.is_ascii_space(b))) {
+            malformed = true
+        }
+        if !std.text.is_ascii_space(b) { at_start = false }
+        if quoted || (b != 124 && b != 10) { continue }
+        fields.push(unquote(text[start..i]))
+        start = i + 1
+        at_start = true
+        closed = false
+        if b == 10 {
+            if !skip {
+                if csv_row(fields) is .Some(row) { rows.push(row.clone()) }
+                else if !clean(text[line..i]).is_empty() { malformed = true }
+            }
+            line = start
+            fields.clear()
+            skip = false
+        }
+    }
+    let error = if quoted { "Unterminated quoted field in CSV" }
+        else if malformed { "Malformed record in CSV" }
+        else { "" }
+    Csv { rows, error }
+}
+
+priv fn csv_import(content: str, replace: bool) -> ImportPlan {
+    let csv = csv_rows(content,true)
+    let plan = plan_import(csv.rows,if replace { "replaceCsv" } else { "csv" })
+    if csv.rows.is_empty() { plan.error = "No valid tracks found in CSV" }
+    else if replace && !csv.error.is_empty() && plan.error.is_empty() {
+        plan.error = csv.error
+        plan.clear = false
+        plan.accepted = []
+    }
+    plan
+}

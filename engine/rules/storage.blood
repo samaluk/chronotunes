@@ -1,0 +1,116 @@
+namespace chronotunes
+
+const SAFE_INTEGER: i64 = 9007199254740991
+
+@derive(std.Json)
+priv struct StoredNumbers {
+    target: Option<f64>,
+    starting: Option<f64>,
+    coins: Vec<Option<f64>>,
+    slots: Vec<Option<f64>>,
+}
+
+@derive(std.Json)
+priv struct WholeNumbers {
+    target: i64,
+    starting: i64,
+    coins: Vec<i64>,
+    slots: Vec<i64>,
+}
+
+priv fn safe(n: f64) -> bool {
+    n >= -9007199254740991.0 && n <= 9007199254740991.0 && n.floor() == n
+}
+
+priv fn coins(value: Option<f64>) -> i64 {
+    let n = (value ?? 0.0).floor()
+    if safe(n) { n.to_i64() } else { 0 }
+}
+
+/// Fractional slots in old games never count as a correct placement.
+priv fn stored_slot(value: Option<f64>) -> i64 {
+    if value is .Some(n) && safe(n) { return n.to_i64() }
+    SAFE_INTEGER
+}
+
+priv fn stored(input: StoredNumbers) -> WholeNumbers {
+    let target = (input.target ?? 0.0).ceil()
+    let fallback = defaults().target_timeline_size ?? 10.0
+    WholeNumbers {
+        target: if safe(target) && (input.target ?? 0.0) >= 1.0 { target.to_i64() } else { fallback.to_i64() },
+        starting: coins(input.starting),
+        coins: [coins(n) for n in input.coins],
+        slots: [stored_slot(n) for n in input.slots],
+    }
+}
+
+@derive(std.Json)
+priv struct Writes {
+    @std.Json(rename_all: "camelCase") lobby_status: Option<str>,
+    started_at: Option<i64>,
+    ended_at: Option<i64>,
+    opened_at: Option<i64>,
+    preview_at: Option<i64>,
+    submitted_at: Option<i64>,
+    resolved_at: Option<i64>,
+    placed_at: Vec<Option<i64>>,
+    exhausted: bool,
+}
+
+priv fn wager_time(before: Round, bet: Bet, now: i64) -> Option<i64> {
+    let .Some(i) = find_bet(before, bet.player_id) else { return .Some(now) }
+    let previous = before.bets[i]
+    if previous.locked_in { return .None }
+    if previous.proposed_index != bet.proposed_index || previous.declined_to_bet != bet.declined_to_bet {
+        return .Some(now)
+    }
+    .None
+}
+
+priv fn writes(previous: Option<Round>, next: Position, command: Command, now: i64) -> Writes {
+    let change = Writes {
+        lobby_status: .None, started_at: .None, ended_at: .None, opened_at: .None,
+        preview_at: .None, submitted_at: .None, resolved_at: .None, placed_at: [], exhausted: false,
+    }
+    if command is .Deal { .. } || command is .StartGame { .. } {
+        change.lobby_status = .Some("in_game")
+        change.started_at = .Some(now)
+        change.opened_at = .Some(now)
+        return change
+    }
+    if next.game is .Some(game) && game.status == .Finished {
+        change.lobby_status = .Some("finished")
+        change.ended_at = .Some(now)
+        change.exhausted = match command {
+            .SkipTurn { track } => track.is_none()
+            .NextRound { track } => track.is_none()
+            _ => false
+        }
+        return change
+    }
+    if command is .NextRound { .. } || command is .SkipTurn { .. } {
+        change.opened_at = .Some(now)
+        return change
+    }
+    let .Some(before) = previous else { return change }
+    let .Some(round) = next.round else { return change }
+    if before.placement_preview != round.placement_preview { change.preview_at = .Some(now) }
+    if before.placement != round.placement { change.submitted_at = .Some(now) }
+    if before.resolution.is_none() && round.resolution.is_some() { change.resolved_at = .Some(now) }
+    change.placed_at = [wager_time(before,bet,now) for bet in round.bets]
+    change
+}
+
+@derive(std.Json)
+priv struct YearRange {
+    @std.Json(rename_all: "camelCase") min_year: f64,
+    max_year: f64,
+    until: f64,
+}
+
+priv fn whole_year(n: f64) -> f64 { n.floor() }
+
+priv fn catalog_range(first: f64, last: f64) -> YearRange {
+    let max_year = whole_year(last)
+    YearRange { min_year:whole_year(first), max_year, until:max_year + 1.0 }
+}

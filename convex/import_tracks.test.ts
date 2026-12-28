@@ -1,3 +1,4 @@
+import { decide } from "../engine/bridge/wasm";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vite-plus/test";
@@ -224,4 +225,112 @@ test("a malformed CSV replacement cannot erase a working catalog", async () => {
     }),
   ).rejects.toThrow("Track year");
   expect(await t.query(internal.tracks.list)).toStrictEqual(before);
+});
+
+test("raw pipe input and stored records agree on quoted fields, missing rows and rejected replacements", async () => {
+  const t = convexTest(schema, modules);
+  const row = (title: string, artist: string, year: string) =>
+    csvRow({ 1: title, 2: artist, 7: '"1:02.5"', 11: year, 19: "  sky ", 20: "  " });
+  const valid = row(' "Círculo | ""Norte""" ', '" Äire "', '"1997-05"');
+  const invalid = row("Old", "Fiction", "1800");
+  const csvContent = [
+    HEADER,
+    "",
+    "short",
+    row("", "Missing", "1990"),
+    valid,
+    invalid,
+    row("South", "Río", "0000-00-00"),
+  ].join("\r\n");
+  const expected = {
+    title: 'Círculo | "Norte"',
+    artist: "Äire",
+    durationMs: 62500,
+    year: 1997,
+    spotifyTrackId: "sky",
+  };
+  const result = await t.mutation(internal.import_tracks.parseAndImportCsv, { csvContent });
+  expect(result).toMatchObject({
+    importedCount: 2,
+    skippedCount: 1,
+    deletedCount: 0,
+    hasErrors: true,
+    message: "Import completed with some errors",
+  });
+  const before = await t.query(internal.tracks.list);
+  expect(before).toMatchObject([
+    {
+      title: expected.title,
+      artist: expected.artist,
+      durationMs: 62500,
+      year: 1997,
+      externalIds: { spotifyTrackId: "sky" },
+      links: { spotifyUrl: "https://open.spotify.com/track/sky" },
+    },
+    { title: "South", year: 2000 },
+  ]);
+  expect(decide({ csv: { content: csvContent, replace: false } })).toMatchObject({
+    accepted: [expected, { title: "South", year: 2000 }],
+    skipped: 1,
+    partial: true,
+    clear: false,
+  });
+  await expect(
+    t.mutation(internal.import_tracks.parseAndImportCsv, { csvContent, clearExisting: true }),
+  ).rejects.toThrow("Track year must be between 1900 and 2030");
+  await expect(
+    t.mutation(internal.import_tracks.parseAndImportCsv, {
+      csvContent: HEADER + "\nshort",
+      clearExisting: true,
+    }),
+  ).rejects.toThrow("No valid tracks found in CSV");
+  expect(await t.query(internal.tracks.list)).toStrictEqual(before);
+});
+
+test("an unterminated quoted field cannot silently truncate a replacement", async () => {
+  const t = convexTest(schema, modules);
+  const row = csvRow({ 1: "Sample", 2: "Rain", 11: "2011" });
+  await t.mutation(internal.import_tracks.parseAndImportCsv, {
+    csvContent: [HEADER, row].join("\n"),
+  });
+  const before = await t.query(internal.tracks.list);
+  const csvContent = [HEADER, row, csvRow({ 1: '"Unfinished', 2: "Rain" })].join("\n");
+  await expect(
+    t.mutation(internal.import_tracks.parseAndImportCsv, { csvContent, clearExisting: true }),
+  ).rejects.toThrow("Unterminated quoted field");
+  expect(await t.query(internal.tracks.list)).toStrictEqual(before);
+});
+
+test("a replacement rejects every malformed nonblank record while keeping valid quoted rows", async () => {
+  const t = convexTest(schema, modules);
+  const valid = '0|"Valid"|"Person"|||||1:02.5||||2002';
+  const multiline = '1|"Cloud | ""Count""\r\nNorth"|"Person"|||||2:00||||1997';
+  const csvContent = [HEADER, "  ", valid, "", multiline, "\t"].join("\r\n");
+  const replace = (content: string) =>
+    t.mutation(internal.import_tracks.parseAndImportCsv, {
+      csvContent: content,
+      clearExisting: true,
+    });
+  expect(await replace(csvContent)).toMatchObject({ importedCount: 2, skippedCount: 0 });
+  const before = await t.query(internal.tracks.list);
+  expect(before.map((t) => t.title)).toStrictEqual(["Valid", 'Cloud | "Count"\r\nNorth']);
+  for (const tail of [
+    "2|incomplete|x",
+    "||||",
+    '0|""|Person|||||1:02.5||||2002',
+    '0|Name|"  "|||||1:02.5||||2002',
+    '0|"A|"B"|||||1:02.5||||2002',
+    '0|"A"unexpected|"B"|||||1:02.5||||2002',
+    '0|Bad"quote|B|||||1:02.5||||2002',
+  ]) {
+    const content = [HEADER, valid, tail].join("\r\n");
+    const replacement = decide({ csv: { content, replace: true } });
+    expect(replacement).toMatchObject({ clear: false, accepted: [] });
+    expect(replacement).toHaveProperty("error", "Malformed record in CSV");
+    await expect(replace(content)).rejects.toThrow("CSV");
+    expect(await t.query(internal.tracks.list)).toStrictEqual(before);
+    const append = decide({ csv: { content, replace: false } });
+    expect(append).toMatchObject({ clear: false, error: "" });
+    expect(append).toHaveProperty("accepted.0.title", "Valid");
+  }
 });

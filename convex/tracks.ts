@@ -135,22 +135,9 @@ export const importTracks = mutation({
   handler: async (ctx, args) => {
     const { tracks } = args;
 
-    const { importedCount, trackIds } = await importBatch(
-      ctx,
-      tracks,
-      "append",
-      (track, createdAt) => ({
-        artist: track.artist.trim(),
-        createdAt,
-        externalIds: track.youtubeVideoId ? { youtubeVideoId: track.youtubeVideoId.trim() } : {},
-        links: {},
-        source: "import",
-        title: track.title.trim(),
-        year: track.year,
-        mbid: track.mbid?.trim(),
-        durationMs: track.durationMs,
-      }),
-    );
+    const { importedCount, trackIds } = await importBatch(ctx, {
+      import: { items: tracks, mode: "append" },
+    });
     return { importedCount, trackIds };
   },
 });

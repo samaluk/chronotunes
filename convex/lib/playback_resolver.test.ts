@@ -201,3 +201,28 @@ describe("createYouTubeApiPlaybackResolver", () => {
     ).rejects.toThrow("YouTube API daily quota exceeded");
   });
 });
+
+test("preserves resolver order and distinguishes missing references from failed requests", async () => {
+  const tracks = ["First", "Second", "Third"].map((title, index) => ({
+    title,
+    artist: "Fiction",
+    year: 2000,
+    spotifyTrackId: String(index),
+    spotifyUrl: "fixture",
+  }));
+  const result = await resolveCatalogPlaybackReferences(tracks, async ({ title }) => {
+    if (title === "First") return "  unavailable ";
+    if (title === "Second") return "  ";
+    throw new Error("Synthetic failure");
+  });
+  expect(result).toMatchObject({
+    totalExamined: 3,
+    resolvedCount: 1,
+    unresolvedCount: 2,
+    resolvedTracks: [{ title: "First", youtubeVideoId: "unavailable" }],
+    unresolvedTracks: [
+      { reason: "no_video_found", track: { title: "Second" } },
+      { reason: "resolver_error", details: "Synthetic failure", track: { title: "Third" } },
+    ],
+  });
+});
