@@ -1,7 +1,17 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render as mount, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { ErrorBoundary } from "./error-boundary";
+import { NextIntlClientProvider } from "next-intl";
+import messages from "../../../messages/en.json";
+import { ErrorBoundary } from "../blood/view";
+
+function render(children: React.ReactNode) {
+  return mount(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      {children}
+    </NextIntlClientProvider>,
+  );
+}
 
 function FlakyChild({ fail }: { fail: boolean }): React.ReactNode {
   if (fail) {

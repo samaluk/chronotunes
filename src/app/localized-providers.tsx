@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 import { DocumentLanguage } from "@/i18n/document-language";
 
+import { supportedLanguage } from "@/components/blood/language";
 import { Providers } from "./providers";
 
 export async function LocalizedProviders({ children }: { children: ReactNode }) {
@@ -14,6 +15,7 @@ export async function LocalizedProviders({ children }: { children: ReactNode }) 
 
   async function changeLocaleAction(nextLocale: Locale) {
     "use server";
+    if (!supportedLanguage(nextLocale)) throw new Error("Unsupported locale");
     const store = await cookies();
     store.set("locale", nextLocale, { path: "/", sameSite: "lax" });
   }

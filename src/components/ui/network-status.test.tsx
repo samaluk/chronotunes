@@ -1,7 +1,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { ConvexConnectionStatus } from "../../lib/hooks/use-convex-status";
+type ConvexConnectionStatus = "connecting" | "connected" | "reconnecting";
 
 import { ConnectionBanner, NetworkStatus } from "./network-status";
 
@@ -11,12 +11,19 @@ let currentStatus: ConvexConnectionStatus = "connected";
 let currentOffline = false;
 
 const makeStatus = () => ({
-  status: currentStatus,
+  connectionCount: 0,
+  connectionRetries: 0,
+  hasEverConnected: currentStatus !== "connecting",
+  hasInflightRequests: false,
+  inflightActions: 0,
+  inflightMutations: 0,
+  isWebSocketConnected: currentStatus === "connected",
+  timeOfOldestInflightRequest: null,
 });
 
 // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
-vi.mock(import("@/lib/hooks/use-convex-status"), () => ({
-  useConvexStatus: () => makeStatus(),
+vi.mock(import("convex/react"), () => ({
+  useConvexConnectionState: () => makeStatus(),
 }));
 
 // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
@@ -26,7 +33,7 @@ vi.mock(import("next/offline"), () => ({
 
 // oxlint-disable-next-line landmines/no-test-doubles -- TODO(landmines): remove grandfathered violation.
 vi.mock(import("next-intl"), () => ({
-  useTranslations: () => (key: string) => `network:${key}`,
+  useTranslations: () => (key: string) => key,
 }));
 
 afterEach(() => {
@@ -46,13 +53,13 @@ describe("NetworkStatus", () => {
 
     const view = render(<NetworkStatus />);
 
-    expect(view.container.textContent).toContain("network:offline");
+    expect(view.container.textContent).toContain("network.offline");
 
     currentOffline = false;
     currentStatus = "reconnecting";
     view.rerender(<NetworkStatus />);
 
-    expect(view.container.textContent).toContain("network:reconnecting");
+    expect(view.container.textContent).toContain("network.reconnecting");
   });
 
   it.each(["connecting", "reconnecting"] as const)(
@@ -62,7 +69,7 @@ describe("NetworkStatus", () => {
       const { container } = render(<NetworkStatus />);
 
       expect(container.querySelector("svg")).not.toBeNull();
-      expect(container.textContent).toBe(`network:${statusValue}`);
+      expect(container.textContent).toBe(`network.${statusValue}`);
     },
   );
 
@@ -87,7 +94,7 @@ describe("ConnectionBanner", () => {
 
     const { container } = render(<ConnectionBanner />);
 
-    expect(container.textContent).toContain("network:offline");
+    expect(container.textContent).toContain("network.offline");
   });
 
   it("renders a fixed banner without a fake retry control", () => {

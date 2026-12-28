@@ -108,13 +108,25 @@ export async function join(page: Page, code: string) {
   await page.waitForURL(`**/lobby/${code}`);
 }
 
-// Use the public transfer mutation to select the desired role after a random deal.
-export async function makeGuestHost(host: Page, code: string, name?: string) {
+async function roomSession(host: Page, code: string) {
   const client = new ConvexHttpClient("http://127.0.0.1:37853");
   const raw = await host.evaluate(() => localStorage.getItem("chronotunes-session-id"));
   const sessionId: unknown = raw && JSON.parse(raw);
   const lobby = await client.query(api.lobbies.get, { code });
   if (!lobby || !validate(vSessionId, sessionId)) throw new Error("Missing host");
+  return { client, sessionId, lobby };
+}
+
+export async function roomSnapshot(page: Page, code: string) {
+  const { client, sessionId, lobby } = await roomSession(page, code);
+  const me = await client.query(api.players.getMe, { lobbyId: lobby._id, sessionId });
+  if (!me) throw new Error("Missing seat");
+  return { room: lobby._id, seat: me._id, host: me.isHost, settings: lobby.settings };
+}
+
+// Use the public transfer mutation to select the desired role after a random deal.
+export async function makeGuestHost(host: Page, code: string, name?: string) {
+  const { client, sessionId, lobby } = await roomSession(host, code);
   const players = await client.query(api.players.list, { lobbyId: lobby._id });
   const guest = players.find((p) => !p.isHost && (!name || p.displayName === name));
   if (!guest) throw new Error("Missing guest");
