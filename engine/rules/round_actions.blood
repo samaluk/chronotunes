@@ -43,10 +43,14 @@ priv fn clear_request(mut s: Attempt) {
     s.queued = ""
 }
 
-priv fn forget_pick(mut s: Attempt) {
-    clear_request(mut s)
+priv fn clear_target(mut s: Attempt) {
     s.target = .None
     s.earlier = []
+}
+
+priv fn forget_pick(mut s: Attempt) {
+    clear_request(mut s)
+    clear_target(mut s)
 }
 
 priv fn previewing(name: str) -> bool {
@@ -81,8 +85,7 @@ priv fn observe_slot(mut s: Attempt, server: Option<i64>) {
     // Removing a preview still leaves Decline available. Only observe_bets
     // can tell whether that decision has been consumed.
     if s.command == "decline" || (server.is_some() && (s.command == "submit" || s.command == "lock" || s.command == "cancel")) {
-        s.target = .None
-        s.earlier = []
+        clear_target(mut s)
         return
     }
     if server is .Some(i) {
@@ -113,7 +116,13 @@ priv fn observe_bets(mut s: Attempt, b: Betting) {
     let lost: Option<i64> = .None
     if selected is .Some(i) {
         if r.bet && occupied(b,r,i) { lost = .Some(i) }
-        if (s.target.is_some() || s.command == "lock") && !open_bet(b,r,i) { forget_pick(mut s) }
+        if (s.target.is_some() || s.command == "lock") && !open_bet(b,r,i) {
+            // A coalesced update can leave the saved index unchanged while
+            // a rival takes the unpublished pick. Decline belongs to the
+            // seat, so only the authority checks above can retire it here.
+            clear_target(mut s)
+            if s.command != "decline" { clear_request(mut s) }
+        }
     }
     // A rejected preview leaves the previous saved slot (if any) untouched.
     // Returning to it is not a new choice. Keep the notice through callbacks.
@@ -237,8 +246,7 @@ priv fn complete_action(mut reply: ActionReply, a: InputEvent) {
     let target = reply.state.target
     if !queued.is_empty() { issue(mut reply,queued,target) }
     if published || (previewing(name) && reply.state.target == reply.state.server) || name == "cancel" || name == "decline" || name == "lock" {
-        reply.state.target = .None
-        reply.state.earlier = []
+        clear_target(mut reply.state)
     }
 }
 

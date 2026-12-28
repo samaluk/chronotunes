@@ -583,3 +583,75 @@ for (const event of ["resolve", "resume"]) {
     });
   });
 }
+
+function contested(index: number, previous = 0) {
+  const active = wagerRole(false, previous);
+  const rival = { ...active.betting.me, _id: "fern", displayName: "Fern" };
+  const bet = {
+    playerId: rival._id,
+    playerDisplayName: rival.displayName,
+    proposedIndex: index,
+    lockedIn: true,
+    declinedToBet: false,
+  };
+  return {
+    ...active,
+    betting: {
+      ...active.betting,
+      players: [active.betting.me, rival],
+      bets: [...active.betting.bets, bet],
+    },
+  };
+}
+
+for (const [reserved, previous] of [
+  [1, 0],
+  [1, 2],
+  [2, 0],
+]) {
+  test(`a rival locking slot ${reserved} cannot release Decline with previous pick ${previous || "absent"}`, () => {
+    const step = controls(wagerRole(false, previous));
+    step({ event: "preview", index: 1 });
+    step({ token: 1, ok: true });
+    expect(step({ event: "decline" })).toMatchObject({ command: "decline", index: 1, token: 2 });
+    const locked = contested(reserved, previous);
+    const target = reserved === 1 ? null : 1;
+    const server = previous || null;
+    expect(step({}, locked)).toMatchObject({
+      busy: true,
+      ui: { selected: target ?? server },
+      state: { target, server, token: 2 },
+    });
+    expect(step({ event: "decline" }, locked)).toMatchObject({ busy: true, command: "" });
+    expect(step({ token: 1, ok: false }, locked)).toMatchObject({ busy: true, error: "" });
+    expect(
+      step({ token: 2, ok: false, reason: "Your selection has changed" }, locked),
+    ).toMatchObject({ busy: false, error: "betting.failedToDecline" });
+    expect(step({ event: "decline" }, locked)).toMatchObject({
+      command: "decline",
+      index: server,
+      row: previous ? 0 : null,
+    });
+    expect(step({ token: 2, ok: true }, locked)).toMatchObject({ busy: true });
+  });
+}
+test("a superseded slot does not extend a decline past a lost seat or spent decision", () => {
+  const locked = contested(1);
+  const { betting } = locked;
+  const own = wagerRole(false).betting.bets[0];
+  for (const next of [
+    { ...locked, betting: { ...betting, me: null } },
+    { ...locked, betting: { ...betting, loaded: false } },
+    { ...locked, betting: { ...betting, bets: [{ ...own, lockedIn: true }] } },
+    { ...locked, betting: { ...betting, bets: [{ ...own, declinedToBet: true }] } },
+    { scope: { ...locked.scope, phase: "resolved" } },
+  ]) {
+    const step = controls(wagerRole(false, 0));
+    step({ event: "preview", index: 1 });
+    step({ token: 1, ok: true });
+    step({ event: "decline" });
+    expect(step({}, locked)).toMatchObject({ busy: true });
+    expect(step({}, next)).toMatchObject({ busy: false });
+    expect(step({ token: 2, ok: false }, next)).toMatchObject({ busy: false, error: "" });
+  }
+});
