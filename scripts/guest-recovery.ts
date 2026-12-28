@@ -61,7 +61,11 @@ for (const phase of ["placing", "betting"]) {
       await expect(turn.getByLabel("Display Name")).toBeVisible();
       if (timing === "after") {
         await resume(survivor).click();
-        await expect(survivor.getByText(/No disconnect confirmed/)).toBeVisible();
+        await expect(
+          survivor
+            .locator('[data-slot="toast-title"]')
+            .filter({ hasText: /Still waiting for the current decision/ }),
+        ).toBeVisible();
         await disconnect();
         await resume(survivor).click();
       }

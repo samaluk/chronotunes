@@ -10,6 +10,11 @@ priv struct LobbyView {
     viewer: Option<str>,
     missing: bool,
     pending: bool,
+    committing: Option<bool>,
+}
+
+priv fn can_leave(l: LobbyView, s: RoomState) -> bool {
+    l.viewer.is_some() && s.starting == 0 && l.committing != .Some(true)
 }
 
 priv fn lobby_header(l: LobbyView, s: RoomState) -> Node {
@@ -25,7 +30,7 @@ priv fn lobby_header(l: LobbyView, s: RoomState) -> Node {
             el("port","locale",[]),
             el("button","inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-3 font-medium text-destructive transition-colors hover:bg-accent hover:text-destructive",[
                 icon("LogOut","h-4 w-4"),el("labelText","",[msg("lobby.leave")])
-            ]).attr("click","leave").attr("type","button").disabled(busy || s.starting != 0 || !l.viewer.is_some())
+            ]).attr("click","leave").attr("type","button").disabled(busy || !can_leave(l,s))
         ])
     }
     el("header","border-b bg-card",[

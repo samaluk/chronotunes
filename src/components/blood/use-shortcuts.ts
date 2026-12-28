@@ -2,7 +2,7 @@
 import { useEffect, useEffectEvent } from "react";
 
 export function useShortcuts(
-  keys: Record<string, string>,
+  lookup: (key: string) => string | undefined,
   dispatch: (action: string, index: number) => void,
 ) {
   const handle = useEffectEvent((event: KeyboardEvent) => {
@@ -12,7 +12,7 @@ export function useShortcuts(
       event.target.closest("input,textarea,select,[contenteditable=true],[role=dialog]")
     )
       return;
-    const shortcut = keys[event.key];
+    const shortcut = lookup(event.key);
     if (typeof shortcut !== "string") return;
     event.preventDefault();
     const [action, index] = shortcut.split(":");

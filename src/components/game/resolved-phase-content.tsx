@@ -21,5 +21,7 @@ export function ResolvedPhaseContent() {
       },
     },
   });
-  return renderView(tree, () => setOpen(false), { results: <RoundResults /> });
+  const present = (results: React.ReactNode) => renderView(tree, () => setOpen(false), { results });
+  if (!currentRound?.resolution) return present(null);
+  return <RoundResults key={currentRound._id} present={present} />;
 }

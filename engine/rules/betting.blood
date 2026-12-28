@@ -35,6 +35,7 @@ priv struct Betting {
     shake: Option<i64>,
     notice: bool,
     loaded: bool,
+    live: Option<bool>,
 }
 
 priv struct Rights {
@@ -116,18 +117,19 @@ priv fn coin(name: str, locked: bool, blocked: bool, preview: bool) -> Node {
 priv fn zone(b: Betting, r: Rights, index: i64, active: bool) -> Node {
     let reserved = visible_slot(b.placement) == .Some(index)
     let taken = occupied(b,r,index)
-    let disabled = !r.bet || reserved || taken
-    let label = msg("betting.openSlot")
+    let disabled = !r.bet || reserved || taken || (!b.busy.is_empty() && b.busy != "preview")
+    let label = if taken { msg("betting.slotTaken") } else { msg("betting.openSlot") }
     let chips: Vec<Node> = []
     let mine = false
     for w in b.bets {
         if w.declined_to_bet || stored_slot(w.proposed_index) != index { continue }
         let own = w.player_id == r.viewer
+        if !own && b.live == .Some(false) { continue }
         if own { mine = true }
         if w.locked_in { label = msg("betting.playersSlot").attr("name",w.player_display_name) }
         chips.push(coin(w.player_display_name,w.locked_in,taken,own && !w.locked_in).key(w.player_id))
     }
-    let open = chips.is_empty() && !reserved
+    let open = chips.is_empty() && !reserved && !taken
     if active && !mine { chips.push(coin(r.name,false,false,true).key("pending")) }
     if reserved {
         label = if r.turn_name is .Some(name) { msg("betting.turnPlayerPickWithName").attr("name",name) } else { msg("betting.turnPlayerPlacement") }
@@ -160,7 +162,7 @@ priv fn confirm_bet(busy: bool) -> Node {
                 para("text-muted-foreground text-xs sm:hidden",msg("betting.tapSlotToPreview"))
             ]),
             div("flex items-center gap-2",[
-                button("cancel","sm","",[icon("X","mr-1 h-4 w-4"),msg("common.cancel")]).attr("variant","ghost"),
+                button("cancel","sm","",[icon("X","mr-1 h-4 w-4"),msg("common.cancel")]).attr("variant","ghost").disabled(busy),
                 button("lock","sm","",[icon("Check","mr-1 h-4 w-4"),msg("betting.confirmBet")]).disabled(busy)
             ])
         ])
@@ -198,7 +200,7 @@ priv fn betting(move b: Betting) -> Interaction {
         }
         result.keys.insert("ArrowUp",bet_key(b,r,i,false))
         result.keys.insert("ArrowDown",bet_key(b,r,i,true))
-        if r.preview.is_some() { result.keys.insert("Escape","cancel") }
+        if r.preview.is_some() || b.optimistic.is_some() { result.keys.insert("Escape","cancel") }
     }
     let count = r.coins
     let slots: Vec<Node> = []
@@ -218,11 +220,14 @@ priv fn betting(move b: Betting) -> Interaction {
         ]),
         div("space-y-4",move slots)
     ]
-    if result.selected.is_some() { body.push(confirm_bet(!b.busy.is_empty() || r.preview.is_none())) }
+    if result.selected.is_some() { body.push(confirm_bet(!b.busy.is_empty() || (r.preview.is_none() && !result.retain))) }
+    if result.selected.is_none() && r.preview.is_some() && !r.mine {
+        body.push(button("cancel","sm","",[icon("X","mr-1 h-4 w-4"),msg("common.cancel")]).attr("variant","ghost").disabled(!b.busy.is_empty()))
+    }
     if r.decline {
         body.push(div("flex justify-end",[
             button("decline","sm","",[icon("AlertTriangle","mr-2 h-4 w-4"),msg("betting.declineBet")])
-                .attr("variant","outline").disabled(b.busy == "decline")
+                .attr("variant","outline").disabled(!b.busy.is_empty() && b.busy != "preview")
         ]))
     }
     if b.notice { body.push(notice("AlertTriangle","betting.previewDiscarded")) }
@@ -237,7 +242,7 @@ priv fn betting(move b: Betting) -> Interaction {
             para("text-muted-foreground text-xs",msg("timer.waitingForBets"))
         ]))
     }
-    if b.me is .Some(viewer) && viewer.host && !r.resolve && (r.mine || r.lock || r.declined) {
+    if can_check(b,r) {
         body.push(resume_button(!b.busy.is_empty()))
     }
     let activity = match b.busy {

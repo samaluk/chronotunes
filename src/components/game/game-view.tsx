@@ -1,8 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { useTranslations } from "next-intl";
-import { runTrackedMutation } from "@/lib/run-safely";
+import { useRoundActions } from "./use-round-actions";
 import { useSessionId, useSessionMutation, useSessionQuery } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
 import { useIsClient } from "usehooks-ts";
@@ -12,7 +10,6 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
 import { BettingPhaseContent } from "./betting-phase-content";
-import { useResumeRound } from "./use-resume-round";
 import { GameHeader } from "./game-header";
 import { GameProvider } from "./game-provider";
 import { useGame } from "./game-context";
@@ -30,10 +27,35 @@ function GameContent({ pending }: { pending: boolean }) {
     actions,
   } = useGame();
   const renderView = useView();
-  const resume = useResumeRound(lobbyId);
+  const resume = useSessionMutation(api.lobbies.resumeRound);
   const recover = useSessionMutation(api.lobbies.recoverTurn);
-  const [recovering, setRecovering] = useState(false);
-  const t = useTranslations("game");
+  const round = state.currentRound;
+  const { busy: recovering, dispatch } = useRoundActions(
+    {
+      scope: {
+        lobby: lobbyId,
+        game: state.game?._id,
+        status: state.game?.status,
+        round: round?._id,
+        phase: round?.phase,
+        viewer: state.me?._id,
+        host: state.me?.isHost ?? false,
+        seated: Boolean(state.turnPlayer),
+        archived: Boolean(round?.departedTimeline),
+        turn: round?.turnPlayerId,
+      },
+    },
+    {
+      resume: () => {
+        if (!round) throw new Error("Missing round");
+        return resume({ lobbyId, roundId: round._id, phase: "placing" });
+      },
+      recover: () => {
+        if (!round) throw new Error("Missing round");
+        return recover({ lobbyId, roundId: round._id });
+      },
+    },
+  );
   const selected = state.selectedPlayerForTimeline;
   const tree = view({
     screen: {
@@ -51,43 +73,24 @@ function GameContent({ pending }: { pending: boolean }) {
       },
     },
   });
-  return renderView(
-    tree,
-    (event) => {
-      const roundId = state.currentRound?._id;
-      if (!roundId) return;
-      if (event === "resume")
-        void runTrackedMutation({
-          mutation: () => resume(roundId, "placing"),
-          errorLabel: t("failedResume"),
-          setLoading: setRecovering,
-        });
-      if (event === "recover")
-        void runTrackedMutation({
-          mutation: () => recover({ lobbyId, roundId }),
-          errorLabel: t("failedReplay"),
-          setLoading: setRecovering,
-        });
-    },
-    {
-      collection: selected && (
-        <PlayerTimelineModal open player={selected} onOpenChange={actions.handleModalClose} />
-      ),
-      roster: (
-        <PlayersBar
-          viewerId={state.me?._id}
-          highlightPlayerId={state.currentRound?.turnPlayerId}
-          lobbyId={lobbyId}
-          onPlayerClick={actions.setSelectedPlayerForTimeline}
-        />
-      ),
-      header: <GameHeader />,
-      placing: <PlacingPhaseContent />,
-      betting: <BettingPhaseContent />,
-      resolved: <ResolvedPhaseContent />,
-      standings: <GameResults code={code} lobbyId={lobbyId} />,
-    },
-  );
+  return renderView(tree, dispatch, {
+    collection: selected && (
+      <PlayerTimelineModal open player={selected} onOpenChange={actions.handleModalClose} />
+    ),
+    roster: (
+      <PlayersBar
+        viewerId={state.me?._id}
+        highlightPlayerId={state.currentRound?.turnPlayerId}
+        lobbyId={lobbyId}
+        onPlayerClick={actions.setSelectedPlayerForTimeline}
+      />
+    ),
+    header: <GameHeader />,
+    placing: <PlacingPhaseContent />,
+    betting: <BettingPhaseContent />,
+    resolved: <ResolvedPhaseContent />,
+    standings: <GameResults code={code} lobbyId={lobbyId} />,
+  });
 }
 
 export interface GameViewProps {

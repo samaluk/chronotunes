@@ -8,6 +8,7 @@ export interface RoomSnapshot {
   status?: string;
   viewer?: string;
   pending: boolean;
+  committing?: boolean;
   missing: boolean;
   settings?: LobbySettings;
   players: { _id: string; displayName: string; isHost: boolean }[];

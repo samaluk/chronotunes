@@ -23,6 +23,7 @@ export function BettingPhaseContent() {
       <BettingPanel
         lobbyId={lobby._id}
         me={me}
+        showLiveBets={lobby.settings?.showLiveBets}
         players={players}
         revealedTracks={revealedTracks}
         roundId={currentRound._id}

@@ -72,6 +72,7 @@ export interface GameContextValue {
 }
 
 export const GameContext = createContext<GameContextValue | null>(null);
+export const PlacementStatus = createContext<((committing: boolean) => void) | null>(null);
 
 export function useGame(): GameContextValue {
   const context = useContext(GameContext);
