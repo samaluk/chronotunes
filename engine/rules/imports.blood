@@ -100,6 +100,12 @@ priv struct ImportPlan {
     message: str,
 }
 
+priv fn skip_import(mut plan: ImportPlan, count: u64) {
+    plan.skipped += count
+    plan.partial = true
+    plan.message = "Import completed with some errors"
+}
+
 priv fn plan_import(items: Vec<ImportItem>, mode: str) -> ImportPlan {
     let plan = ImportPlan {
         error: batch_error(items.len(),mode == "catalog"),
@@ -117,9 +123,7 @@ priv fn plan_import(items: Vec<ImportItem>, mode: str) -> ImportPlan {
             track.links = .Some(links)
             plan.accepted.push(move track)
         } else if mode == "csv" {
-            plan.skipped += 1
-            plan.partial = true
-            plan.message = "Import completed with some errors"
+            skip_import(mut plan,1)
         } else {
             plan.error = error
             plan.accepted = []

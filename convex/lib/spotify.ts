@@ -75,9 +75,11 @@ export type CatalogDerivationIssue = Infer<typeof issue>;
 export type CatalogDerivationResult = Infer<typeof derivation>;
 
 export function parseSpotifyPlaylistId(raw: string): string {
+  const input = decide({ clean: { raw } });
+  if (typeof input !== "string") throw new Error("Invalid playlist input");
   let url: URL | undefined;
   try {
-    url = new URL(raw);
+    url = new URL(input);
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
   }

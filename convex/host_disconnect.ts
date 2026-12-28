@@ -18,6 +18,7 @@ export const presenceKey = (roomId: Id<"lobbies">, sessionId: string) =>
   JSON.stringify([roomId, sessionId]);
 
 const recovery = v.object({
+  roster: v.boolean(),
   away: v.boolean(),
   reassign: v.boolean(),
   placedAt: v.union(v.number(), v.null()),
@@ -36,17 +37,23 @@ const recovery = v.object({
   successor: v.union(v.string(), v.null()),
 });
 
-async function readPresence(ctx: MutationCtx, lobby: Doc<"lobbies">, transfer: boolean) {
+async function observe(ctx: MutationCtx, lobbyId: Id<"lobbies">, id: string) {
+  return { id, entries: await presence.listUser(ctx, presenceKey(lobbyId, id), false, 1) };
+}
+
+async function readRoster(
+  ctx: MutationCtx,
+  lobby: Doc<"lobbies">,
+  host: Awaited<ReturnType<typeof observe>>,
+) {
   const [players, round] = await Promise.all([
-    transfer ? getLobbyPlayers(ctx, lobby._id) : [],
-    transfer && lobby.status === "in_game" ? findCurrentRound(ctx, lobby) : null,
+    getLobbyPlayers(ctx, lobby._id),
+    lobby.status === "in_game" ? findCurrentRound(ctx, lobby) : null,
   ]);
-  const sessions = transfer ? players.map((p) => p.sessionId) : [lobby.hostSessionId];
-  const candidates = await Promise.all(
-    sessions.map(async (id) => ({
-      id,
-      entries: await presence.listUser(ctx, presenceKey(lobby._id, id), false, 1),
-    })),
+  const guests = await Promise.all(
+    players
+      .filter((player) => player.sessionId !== host.id)
+      .map((player) => observe(ctx, lobby._id, player.sessionId)),
   );
   const previous = players.find((p) => p.sessionId === lobby.hostSessionId);
   const wager =
@@ -58,7 +65,7 @@ async function readPresence(ctx: MutationCtx, lobby: Doc<"lobbies">, transfer: b
           )
           .unique()
       : null;
-  return { candidates, players, previous, round, wager };
+  return { candidates: [host, ...guests], players, previous, round, wager };
 }
 
 async function applyRoundRecovery(
@@ -88,32 +95,48 @@ async function applyRoundRecovery(
   }
 }
 
+function recoveryPlan(input: unknown) {
+  const plan = decide({ presence: { input } });
+  if (!validate(recovery, plan)) throw new Error("Invalid recovery plan");
+  return plan;
+}
+
 export async function reconcile(
   ctx: MutationCtx,
   lobby: Doc<"lobbies">,
   now: number,
-  transfer: boolean,
+  check?: "disconnect" | "transfer",
 ) {
-  const { candidates, players, previous, round, wager } = await readPresence(ctx, lobby, transfer);
-  const plan = decide({
-    presence: {
-      input: {
-        now,
-        transfer,
-        host: lobby.hostSessionId,
-        deadline: lobby.hostTransferDeadline,
-        room: lobby._id,
-        status: lobby.status,
-        candidates,
-        former: previous?._id,
-        turn: round?.turnPlayerId,
-        phase: round?.phase,
-        wager: wager && { lockedIn: wager.lockedIn, declinedToBet: wager.declinedToBet },
-        seed: randomSeed(),
-      },
-    },
+  const host = await observe(ctx, lobby._id, lobby.hostSessionId);
+  // Only an observed disconnect needs the game's status before its first deadline.
+  const game =
+    lobby.activeGameId &&
+    lobby.hostTransferDeadline === undefined &&
+    host.entries[0]?.online === false
+      ? await ctx.db.get(lobby.activeGameId)
+      : null;
+  const input = {
+    now,
+    check,
+    host: host.id,
+    deadline: lobby.hostTransferDeadline,
+    room: lobby._id,
+    status: lobby.status,
+    game: game?.status,
+    seed: randomSeed(),
+  };
+  const pending = recoveryPlan({ ...input, candidates: [host], transfer: false });
+  if (!pending.roster) return applyHandover(ctx, lobby, pending);
+  const { candidates, players, previous, round, wager } = await readRoster(ctx, lobby, host);
+  const plan = recoveryPlan({
+    ...input,
+    transfer: true,
+    candidates,
+    former: previous?._id,
+    turn: round?.turnPlayerId,
+    phase: round?.phase,
+    wager: wager && { lockedIn: wager.lockedIn, declinedToBet: wager.declinedToBet },
   });
-  if (!validate(recovery, plan)) throw new Error("Invalid recovery plan");
   const successor = players.find((p) => p.sessionId === plan.successor);
   if (successor) {
     if (previous) await ctx.db.patch(previous._id, { isHost: false, away: plan.away });
@@ -122,7 +145,7 @@ export async function reconcile(
   await applyHandover(ctx, lobby, plan, successor);
 }
 
-function checkPresence(transfer: boolean) {
+function checkPresence(check: "disconnect" | "transfer") {
   return internalMutation({
     args: {},
     returns: v.null(),
@@ -130,20 +153,27 @@ function checkPresence(transfer: boolean) {
       const now = Date.now();
       const rooms = ctx.db.query("lobbies");
       const lobbies = await (
-        transfer
+        check === "transfer"
           ? rooms.filter((q) =>
-              q.and(
-                q.neq(q.field("hostTransferDeadline"), undefined),
-                q.lt(q.field("hostTransferDeadline"), now),
+              q.or(
+                q.and(
+                  q.neq(q.field("hostTransferDeadline"), undefined),
+                  q.lt(q.field("hostTransferDeadline"), now),
+                ),
+                // Independently paused games use the host's disconnect time.
+                q.and(
+                  q.eq(q.field("hostTransferDeadline"), undefined),
+                  q.neq(q.field("activeGameId"), undefined),
+                ),
               ),
             )
           : rooms
       ).collect();
-      await Promise.all(lobbies.map((lobby) => reconcile(ctx, lobby, now, transfer)));
+      await Promise.all(lobbies.map((lobby) => reconcile(ctx, lobby, now, check)));
       return null;
     },
   });
 }
 
-export const checkHostDisconnect = checkPresence(false);
-export const checkHostTransfer = checkPresence(true);
+export const checkHostDisconnect = checkPresence("disconnect");
+export const checkHostTransfer = checkPresence("transfer");

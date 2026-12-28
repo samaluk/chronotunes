@@ -55,7 +55,10 @@ that player's tabs. A normal guest heartbeat reads at most one host presence
 row. A host without a deadline needs no additional lookup. A legacy host is
 protected until the first heartbeat in that room. Only after the 30-second
 grace period does recovery read the roster and check each member's presence.
-There is no scheduled room scan.
+There is no scheduled room scan. A stored transfer deadline marks a pause
+owned by recovery. If the game was paused before the disconnect, Blood uses
+the host's room-specific disconnect time for the grace period and leaves
+the pause intact on reconnect or promotion.
 
 Blood plans the handover. Convex commits it together with the change of host.
 An unfinished placement moves to the successor on the same track with a fresh

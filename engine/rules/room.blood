@@ -209,6 +209,8 @@ priv struct Presence {
     host: str,
     seed: u64,
     transfer: bool,
+    check: Option<str>,
+    game: Option<GameStatus>,
     candidates: Vec<Participant>,
     status: str,
     former: Option<str>,
@@ -225,6 +227,7 @@ priv struct Transition { before: GameStatus, after: GameStatus }
 
 @derive(std.Json)
 priv struct Recovery {
+    roster: bool,
     deadline: Option<i64>,
     successor: Option<str>,
     transition: Option<Transition>,
@@ -258,14 +261,30 @@ priv fn hand_over(p: Presence, mut plan: Recovery) {
     }
 }
 
+const GRACE_MS: i64 = 30000
+
+priv fn host_seen(p: Presence) -> Option<i64> {
+    for candidate in p.candidates {
+        if candidate.id != p.host { continue }
+        for e in candidate.entries {
+            if e.room_id == p.room { return .Some(e.last_disconnected) }
+        }
+    }
+    .None
+}
+
 priv fn recover(p: Presence) -> Recovery {
     let plan = Recovery {
-        deadline: p.deadline, successor: .None, transition: .None,
+        roster: false, deadline: p.deadline, successor: .None, transition: .None,
         away: false, reassign: false, pass: .None, placed_at: .None,
     }
     // A pre-upgrade host has no row. Only an observed host can disconnect in this room.
-    let observed = p.candidates.any({ c => c.id == p.host && c.entries.any({ e => e.room_id == p.room }) })
-    if !observed { return plan }
+    let .Some(last) = host_seen(p) else { return plan }
+    // A stored deadline owns its pause, including deadlines from older clients.
+    // If the game was paused already, use the room's disconnect clock instead.
+    let due: Option<i64> = if p.deadline.is_none() && p.game == .Some(.Paused) {
+        .Some(last + GRACE_MS)
+    } else { p.deadline }
     let online: Vec<str> = []
     for candidate in p.candidates {
         if candidate.entries.any({ e => e.room_id == p.room && e.online && e.last_disconnected < p.now - 10000 }) {
@@ -276,8 +295,10 @@ priv fn recover(p: Presence) -> Recovery {
         let change = promote(p.deadline)
         plan.transition = change.transition
         plan.deadline = change.deadline
-    } else if p.deadline is .Some(at) {
-        if p.transfer && at < p.now && !online.is_empty() {
+    } else if due is .Some(at) {
+        if at >= p.now || p.check == .Some("disconnect") { return plan }
+        if !p.transfer { plan.roster = true }
+        else if !online.is_empty() {
             let seed = p.seed
             plan.successor = .Some(online[pick(mut seed, online.len())].clone())
             let change = promote(p.deadline)
@@ -285,8 +306,8 @@ priv fn recover(p: Presence) -> Recovery {
             plan.transition = change.transition
             hand_over(p, mut plan)
         }
-    } else if !p.transfer {
-        plan.deadline = .Some(p.now + 30000)
+    } else if !p.transfer && p.check != .Some("transfer") {
+        plan.deadline = .Some(p.now + GRACE_MS)
         plan.transition = .Some(Transition { before: .Active, after: .Paused })
     }
     plan

@@ -37,13 +37,7 @@ export const sendHeartbeat = mutation({
     if (member.away) await ctx.db.patch(member._id, { away: undefined });
     // Evaluate only occupied rooms. A normal host heartbeat needs no roster or presence query.
     if (lobby && (!member.isHost || lobby.hostTransferDeadline !== undefined)) {
-      const now = Date.now();
-      await reconcile(
-        ctx,
-        lobby,
-        now,
-        lobby.hostTransferDeadline !== undefined && lobby.hostTransferDeadline < now,
-      );
+      await reconcile(ctx, lobby, Date.now());
     }
     return { sessionToken };
   },

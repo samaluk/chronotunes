@@ -334,3 +334,40 @@ test("a replacement rejects every malformed nonblank record while keeping valid 
     expect(append).toHaveProperty("accepted.0.title", "Valid");
   }
 });
+
+test("discarding the CSV header still checks its quotes before replacing a catalog", async () => {
+  const t = convexTest(schema, modules);
+  const run = (csvContent: string) =>
+    t.mutation(internal.import_tracks.parseAndImportCsv, { csvContent, clearExisting: true });
+  await run([HEADER, csvRow({ 1: "Keep", 2: "Cloud Count" })].join("\n"));
+  const before = await t.query(internal.tracks.list);
+  const rows = [csvRow({ 1: '"First"' }), csvRow({ 1: '"Second"' })];
+  for (const header of ['index|"title|artist', 'index|bad"title|artist', 'index|"title"x|artist']) {
+    const content = [header, ...rows].join("\r\n");
+    const replacement = decide({ csv: { content, replace: true } });
+    expect(replacement).toMatchObject({ clear: false, accepted: [] });
+    expect(replacement).toHaveProperty("error", "Malformed record in CSV");
+    await expect(run(content)).rejects.toThrow("CSV");
+    expect(await t.query(internal.tracks.list)).toStrictEqual(before);
+  }
+});
+
+test.for([
+  { end: [], titles: ["First"] },
+  { end: [csvRow({ 1: "Plain" })], titles: ["First", "Plain"] },
+  { end: [csvRow({ 1: '"Quoted | ""value"""' })], titles: ["First", 'Quoted | "value"'] },
+])("an unclosed append reports the lost row and recovers $titles", async ({ end, titles }) => {
+  const t = convexTest(schema, modules);
+  const csvContent = [HEADER, csvRow({ 1: "First" }), '2|"open', ...end].join("\r\n");
+  const result = await t.mutation(internal.import_tracks.parseAndImportCsv, { csvContent });
+  expect(result).toMatchObject({
+    hasErrors: true,
+    importedCount: titles.length,
+    deletedCount: 0,
+    skippedCount: 1,
+    message: "Import completed with some errors",
+  });
+  const stored = await t.query(internal.tracks.list);
+  expect(stored.map((track) => track.title)).toStrictEqual(titles);
+  expect(parseCsvTracks(csvContent).map((track) => track.title)).toStrictEqual(titles);
+});

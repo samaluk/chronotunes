@@ -49,6 +49,16 @@ describe("parseSpotifyPlaylistId", () => {
     expect(parseSpotifyPlaylistId("  37i9dQZF1DXcBWIGoYBM5M \n")).toBe("37i9dQZF1DXcBWIGoYBM5M");
   });
 
+  test("trims Unicode paste padding before the URL parser reads the hostname", () => {
+    const id = "0123456789abcdefghijkl";
+    expect(
+      parseSpotifyPlaylistId("\u00a0\ufeffhttps://open.spotify.com/playlist/" + id + "\u3000"),
+    ).toBe(id);
+    expect(() => parseSpotifyPlaylistId("\u00a0https://example.test/playlist/" + id)).toThrow(
+      "URL host is not Spotify",
+    );
+  });
+
   test("rejects empty string", () => {
     expect(() => parseSpotifyPlaylistId("")).toThrow(
       "Spotify playlist identifier or URL is required",
