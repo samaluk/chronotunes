@@ -1,3 +1,4 @@
+import { attendance, charges, saveAbsences } from "./lib/attendance";
 import { vSessionId } from "convex-helpers/server/sessions";
 import { ConvexError, type Infer, v } from "convex/values";
 
@@ -120,25 +121,18 @@ async function activeTurn(ctx: MutationCtx, lobby: Doc<"lobbies">) {
   };
 }
 
-function roster(players: Doc<"players">[]) {
-  return {
-    remaining: players.map((p) => p._id),
-    away: players.filter((p) => p.away).map((p) => p._id),
-  };
-}
-
 async function saveDeparture(
   ctx: MutationCtx,
   round: Doc<"rounds">,
-  player: Doc<"players">,
   plan: ReturnType<typeof roomPlan>,
+  player?: Doc<"players">,
 ) {
   const { turn, archive, reserved } = plan;
   if (turn) await ctx.db.patch(round.gameId, { turnPlayerId: turn });
   if (turn || archive || reserved.length)
     await ctx.db.patch(round._id, {
       ...(turn ? { turnPlayerId: turn, placementPreview: undefined } : {}),
-      ...(archive ? { departedTimeline: player.timeline } : {}),
+      ...(archive && player ? { departedTimeline: player.timeline } : {}),
       ...(reserved.length ? { departedDeal: [...(round.departedDeal ?? []), ...reserved] } : {}),
     });
 }
@@ -153,15 +147,26 @@ export const leave = mutationWithSession({
     ]);
     const player = players.find((p) => p.sessionId === ctx.sessionId);
     const remaining = players.filter((p) => p !== player);
+    const [{ seats }, bets] = await Promise.all([
+      attendance(ctx, player && (active || player.isHost) ? remaining : []),
+      player && remaining.length && active?.round.phase === "betting"
+        ? roundWagers(ctx, active.round._id)
+        : [],
+    ]);
     const plan = roomPlan({
       action: "leave",
       deadline: lobby.hostTransferDeadline,
       host: player?.isHost ?? false,
       member: Boolean(player),
-      ...roster(remaining),
+      remaining: seats,
       departure:
         active && player
-          ? { ...active.input, leaving: player._id, timeline: player.timeline.map(withWholeYear) }
+          ? {
+              ...active.input,
+              wagers: charges(bets),
+              leaving: player._id,
+              timeline: player.timeline.map(withWholeYear),
+            }
           : undefined,
     });
     if (!player) return;
@@ -171,34 +176,63 @@ export const leave = mutationWithSession({
       await ctx.db.delete(lobby._id);
       return;
     }
-    if (active) await saveDeparture(ctx, active.round, player, plan);
+    await saveAbsences(ctx, active?.round._id, plan.absences);
+    if (active) await saveDeparture(ctx, active.round, plan, player);
     const next = remaining.find((p) => p._id === plan.successor);
     if (next && plan.promotion) await applyHandover(ctx, lobby, plan.promotion, next);
   },
 });
 
+async function planRecovery(
+  ctx: MutationCtx & { sessionId: string },
+  lobbyId: Id<"lobbies">,
+  roundId: Id<"rounds">,
+  action: "resume" | "recover",
+  phase?: "placing" | "betting",
+) {
+  const lobby = await ctx.db.get(lobbyId);
+  const active = lobby && (await activeTurn(ctx, lobby));
+  if (!active || !lobby) throw new ConvexError("No active round");
+  const { round, input } = active;
+  const host = lobby.hostSessionId === ctx.sessionId;
+  const players = host ? await getLobbyPlayers(ctx, lobbyId) : [];
+  const [{ seats }, bets] = await Promise.all([
+    attendance(ctx, players),
+    host ? roundWagers(ctx, round._id) : [],
+  ]);
+  const plan = roomPlan({
+    action,
+    phase,
+    status: lobby.status,
+    host,
+    expected: roundId,
+    remaining: seats,
+    departure: { ...input, wagers: charges(bets) },
+  });
+  await saveAbsences(ctx, round._id, plan.absences);
+  return { plan, players, bets, round };
+}
+
+const recoveryArgs = { lobbyId: v.id("lobbies"), roundId: v.id("rounds") };
+
+export const resumeRound = mutationWithSession({
+  args: { ...recoveryArgs, phase: v.union(v.literal("placing"), v.literal("betting")) },
+  handler: async (ctx, { lobbyId, roundId, phase }) => {
+    const { plan, round } = await planRecovery(ctx, lobbyId, roundId, "resume", phase);
+    await saveDeparture(ctx, round, plan);
+    return Boolean(plan.turn || plan.absences.passes.length);
+  },
+});
+
 export const recoverTurn = mutationWithSession({
-  args: { lobbyId: v.id("lobbies"), roundId: v.id("rounds") },
+  args: recoveryArgs,
   handler: async (ctx, { lobbyId, roundId }) => {
-    const lobby = await ctx.db.get(lobbyId);
-    const active = lobby && (await activeTurn(ctx, lobby));
-    if (!active || !lobby) throw new ConvexError("No active round");
-    const { round, input } = active;
-    const [players, bets] = await Promise.all([
-      getLobbyPlayers(ctx, lobbyId),
-      roundWagers(ctx, round._id),
-    ]);
-    const { turn, replay } = roomPlan({
-      action: "recover",
-      status: lobby.status,
-      host: lobby.hostSessionId === ctx.sessionId,
-      expected: roundId,
-      ...roster(players),
-      departure: {
-        ...input,
-        wagers: bets.map(({ playerId, lockedIn }) => ({ playerId, lockedIn })),
-      },
-    });
+    const {
+      plan: { turn, replay },
+      players,
+      bets,
+      round,
+    } = await planRecovery(ctx, lobbyId, roundId, "recover");
     if (!turn || !replay) throw new Error("Missing replay plan");
     const balances = new Map(players.map((player) => [player._id, player.coins]));
     await Promise.all(

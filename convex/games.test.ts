@@ -1,3 +1,4 @@
+import presenceTest from "@convex-dev/presence/test";
 import { convexTest, type TestConvex } from "convex-test";
 import { assert, expect, test } from "vite-plus/test";
 
@@ -736,6 +737,7 @@ test("resolveAndNext handles no tracks available", async () => {
     player.timeline.length > best.timeline.length ? player : best,
   );
   expect(result.winnerPlayerId).toBe(leader._id);
+  presenceTest.register(t);
   await t.mutation(api.lobbies.leave, {
     code,
     sessionId: asSessionId((await t.run((ctx) => ctx.db.get(leader._id)))?.sessionId ?? ""),
@@ -937,6 +939,7 @@ test("a won bet joins the bettor's timeline in order and can win the game", asyn
     status: "active",
     winnerPlayerId: winnerId,
   });
+  presenceTest.register(t);
   await t.mutation(api.lobbies.leave, { code: lobby.record.code, sessionId: guest(1).sessionId });
 
   expect(await t.mutation(api.games.resolveAndNext, host)).toStrictEqual({
@@ -981,6 +984,7 @@ test("a departing bettor releases the slot and is skipped in turn order", async 
   const { guest, host, lobby, t } = await setupWrongPlacement({ guests: 2 });
   await t.mutation(api.bets.preview, { ...guest(1), proposedIndex: 0 });
   await t.mutation(api.bets.lockIn, guest(1));
+  presenceTest.register(t);
   await t.mutation(api.lobbies.leave, { code: lobby.record.code, sessionId: guest(1).sessionId });
   await t.mutation(api.bets.preview, { ...guest(2), proposedIndex: 0 });
   await t.mutation(api.bets.lockIn, guest(2));

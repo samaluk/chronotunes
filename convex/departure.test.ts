@@ -9,6 +9,7 @@ import { factories } from "./test/factories";
 
 async function setup(count: number, transfer: boolean, tracksAvailable = 9) {
   const t = convexTest(schema, modules);
+  presenceTest.register(t);
   const tracks = await t.run(async (ctx) => {
     const ids = [];
     for (let n = 0; n < tracksAvailable; n += 1) {
@@ -50,6 +51,14 @@ async function setup(count: number, transfer: boolean, tracksAvailable = 9) {
   });
   if (transfer)
     await t.mutation(api.lobbies.transferHost, { code, newHostPlayerId: ids[1], sessionId: host });
+  const beat = (i: number, connection = "first") =>
+    t.mutation(api.presence.sendHeartbeat, {
+      roomId: lobbyId,
+      sessionId: move(i).sessionId,
+      connection,
+    });
+  const disconnect = async (i: number) =>
+    t.mutation(api.presence.disconnectPresence, await beat(i));
   const leave = (i: number) =>
     t.mutation(api.lobbies.leave, { code, sessionId: move(i).sessionId });
   const current = () => t.query(api.rounds.getCurrent, { lobbyId });
@@ -75,6 +84,8 @@ async function setup(count: number, transfer: boolean, tracksAvailable = 9) {
     gameId,
     roundId,
     move,
+    beat,
+    disconnect,
     leave,
     current,
     players,
@@ -287,7 +298,6 @@ test("a committed bet is judged on the departed timeline even if the same slot l
 
 test("a lone away successor resumes the same unplaced song without inheriting a preview", async () => {
   const { t, ids, lobbyId, move, leave, current, place, resolve } = await setup(2, false);
-  presenceTest.register(t);
   await t.mutation(api.rounds.setPlacementPreview, { ...move(0), proposedIndex: 1 });
   const before = await current();
   await t.run((ctx) => ctx.db.patch(ids[1], { away: true }));
@@ -300,4 +310,249 @@ test("a lone away successor resumes the same unplaced song without inheriting a 
   expect((await current())?.placementPreview).toBeUndefined();
   await place(1);
   expect((await resolve(1)).success).toBe(true);
+});
+
+async function threeSeats(hostLeaves: boolean) {
+  const room = await setup(3, false);
+  const { t, code, ids, move, beat } = room;
+  if (!hostLeaves)
+    await t.mutation(api.lobbies.transferHost, {
+      code,
+      sessionId: move(0).sessionId,
+      newHostPlayerId: ids[2],
+    });
+  await beat(0);
+  await beat(2);
+  return room;
+}
+
+for (const hostLeaves of [true, false]) {
+  const role = hostLeaves ? "host" : "guest";
+  test(`last tab closes before ${role} leaves during placement`, async () => {
+    const { t, move, ids, leave, disconnect, current, players, place } =
+      await threeSeats(hostLeaves);
+    await t.mutation(api.rounds.setPlacementPreview, { ...move(0), proposedIndex: 1 });
+    await disconnect(1);
+    await leave(0);
+    expect((await players()).find((p) => p.isHost)?._id).toBe(ids[2]);
+    expect((await current())?.turnPlayerId).toBe(ids[2]);
+    expect((await current())?.placementPreview).toBeUndefined();
+    await place(2);
+    await t.mutation(api.games.resolveRound, move(2));
+    expect(await t.mutation(api.games.resolveAndNext, move(2))).toMatchObject({
+      nextTurnPlayerId: ids[2],
+    });
+  });
+
+  test(`last tab closes before ${role} leaves after resolution`, async () => {
+    const { t, move, ids, leave, disconnect, current, place, lock } = await threeSeats(hostLeaves);
+    await place(0);
+    await lock(2);
+    await t.mutation(api.rounds.declineBet, move(1));
+    await t.mutation(api.games.resolveRound, move(hostLeaves ? 0 : 2));
+    const before = await current();
+    await disconnect(1);
+    await leave(0);
+    expect(await current()).toStrictEqual(before);
+    expect(await t.mutation(api.games.resolveAndNext, move(2))).toMatchObject({
+      nextTurnPlayerId: ids[2],
+    });
+  });
+
+  for (const [stage, winner, coins, timelineSize] of [
+    ["betting", 2, 3, 1],
+    ["preview", 2, 3, 1],
+    ["locked", 1, 2, 2],
+    ["declined", 2, 3, 1],
+  ] as const) {
+    test(`last tab closes before ${role} leaves during ${stage}`, async () => {
+      const { t, move, ids, lobbyId, leave, disconnect, beat, current, players, place, lock } =
+        await threeSeats(hostLeaves);
+      await place(0);
+      if (stage === "preview") await t.mutation(api.bets.preview, { ...move(1), proposedIndex: 0 });
+      if (stage === "locked") {
+        await lock(1);
+        await t.mutation(api.rounds.declineBet, move(2));
+      }
+      if (stage === "declined") await t.mutation(api.rounds.declineBet, move(1));
+      if (stage !== "locked") await lock(2);
+      const bets = () => t.query(api.bets.listForRound, { lobbyId });
+      const before = await bets();
+      await disconnect(1);
+      await leave(0);
+      expect((await players()).find((p) => p.isHost)?._id).toBe(ids[2]);
+      expect((await current())?.track.year).toBeUndefined();
+      expect(await bets()).toStrictEqual(
+        expect.arrayContaining(before.filter((b) => b.lockedIn || b.declinedToBet)),
+      );
+      await expect(t.mutation(api.games.skipTurn, move(2))).rejects.toThrow("locked");
+      const result = await t.mutation(api.games.resolveRound, move(2));
+      expect(result.awardedPlayerIds).toStrictEqual([ids[winner]]);
+      expect(await t.mutation(api.games.resolveAndNext, move(2))).toMatchObject({
+        nextTurnPlayerId: ids[2],
+      });
+      await beat(1);
+      expect(
+        await t.query(api.players.getMe, { lobbyId, sessionId: move(1).sessionId }),
+      ).toMatchObject({
+        _id: ids[1],
+        isHost: false,
+        coins,
+        timelineSize,
+      });
+      const next = await current();
+      if (!next) throw new Error("Missing next round");
+      await t.mutation(api.rounds.setPlacementPreview, {
+        ...move(2),
+        roundId: next._id,
+        proposedIndex: 0,
+      });
+      await t.mutation(api.rounds.submitPlacement, { ...move(2), roundId: next._id });
+      await t.mutation(api.rounds.declineBet, { ...move(1), roundId: next._id });
+    });
+  }
+}
+
+for (const mode of ["second tab", "returned", "legacy"]) {
+  test(`${mode} retains an outstanding betting decision`, async () => {
+    const { t, move, beat, disconnect, leave, place, lock } = await threeSeats(false);
+    if (mode === "second tab") await beat(1, "second");
+    if (mode !== "legacy") await disconnect(1);
+    if (mode === "returned") await beat(1);
+    await place(0);
+    await lock(2);
+    await leave(0);
+    await expect(t.mutation(api.games.resolveRound, move(2))).rejects.toThrow("Not all players");
+    await t.mutation(api.rounds.declineBet, move(1));
+    expect((await t.mutation(api.games.resolveRound, move(2))).success).toBe(true);
+  });
+}
+
+test("legacy replay skips an offline seat and refunds its paid wager only once", async () => {
+  const { t, ids, move, disconnect, current, place, lock, players } = await threeSeats(false);
+  await place(0);
+  await lock(1);
+  await disconnect(1);
+  await t.run((ctx) => ctx.db.delete(ids[0]));
+  await t.mutation(api.lobbies.recoverTurn, move(2));
+  await expect(t.mutation(api.lobbies.recoverTurn, move(2))).rejects.toThrow("cannot be recovered");
+  expect((await players())[0].coins).toBe(3);
+  const round = await current();
+  if (!round) throw new Error("Missing replay");
+  expect(round.turnPlayerId).toBe(ids[2]);
+  const replay = { ...move(2), roundId: round._id };
+  await t.mutation(api.rounds.setPlacementPreview, { ...replay, proposedIndex: 1 });
+  await t.mutation(api.rounds.submitPlacement, replay);
+  await t.mutation(api.games.resolveRound, replay);
+});
+
+test("host grace protects the host's decision while a guest leaves and a second guest is offline", async () => {
+  const { t, ids, move, beat, disconnect, leave, place, lock, players, lobbyId } = await setup(
+    4,
+    true,
+  );
+  await beat(2);
+  await place(0);
+  await lock(2);
+  await disconnect(3);
+  await disconnect(1);
+  await beat(2);
+  await leave(0);
+  expect((await players()).find((p) => p.isHost)?._id).toBe(ids[1]);
+  expect((await t.query(api.bets.listForRound, { lobbyId })).map((b) => b.playerId)).not.toContain(
+    ids[1],
+  );
+  await beat(1);
+  await t.mutation(api.rounds.declineBet, move(1));
+  await t.mutation(api.games.resolveRound, move(1));
+});
+
+test("after grace the remaining player can settle with both host and guest disconnected", async () => {
+  const { t, move, beat, disconnect, place, lock, lobbyId, ids } = await setup(3, false);
+  await beat(2);
+  await place(0);
+  await lock(2);
+  await disconnect(1);
+  await disconnect(0);
+  await beat(2);
+  await t.run((ctx) => ctx.db.patch(lobbyId, { hostTransferDeadline: Date.now() - 1 }));
+  await beat(2);
+  expect((await t.mutation(api.games.resolveRound, move(2))).awardedPlayerIds).toStrictEqual([
+    ids[2],
+  ]);
+  expect(await t.mutation(api.games.resolveAndNext, move(2))).toMatchObject({
+    nextTurnPlayerId: ids[2],
+  });
+});
+
+for (const phase of ["placing", "betting"] as const) {
+  test(`host can resume ${phase} after a delayed final disconnect, without replaying`, async () => {
+    const { t, move, ids, beat, disconnect, leave, current, players, place, lock } =
+      await threeSeats(false);
+    const last = await beat(1, "second");
+    await disconnect(1);
+    if (phase === "betting") {
+      await place(0);
+      await lock(2);
+    }
+    await leave(0);
+    const check = (i: number) => t.mutation(api.lobbies.resumeRound, { ...move(i), phase });
+    await expect(check(1)).rejects.toThrow("Only the host");
+    const before = await current();
+    expect(await check(2)).toBe(false);
+    expect(await current()).toStrictEqual(before);
+    await t.mutation(api.presence.disconnectPresence, last);
+    expect(await check(2)).toBe(true);
+    expect(await check(2)).toBe(false);
+    expect((await current())?.track).toStrictEqual(before?.track);
+    if (phase === "placing") await place(2);
+
+    await t.mutation(api.games.resolveRound, move(2));
+    expect((await players()).find((p) => p._id === ids[2])?.coins).toBe(
+      phase === "placing" ? 3 : 2,
+    );
+    await expect(check(2)).rejects.toThrow("changed");
+  });
+}
+
+test("connected successors take priority while a legacy client can still play", async () => {
+  const { t, ids, move, leave, current, players, place } = await threeSeats(true);
+  await leave(0);
+  expect((await players()).find((p) => p.isHost)?._id).toBe(ids[2]);
+  expect((await current())?.turnPlayerId).toBe(ids[2]);
+  await place(2);
+  await t.mutation(api.rounds.declineBet, move(1));
+  await t.mutation(api.games.resolveRound, move(2));
+  expect(await t.mutation(api.games.resolveAndNext, move(2))).toMatchObject({
+    nextTurnPlayerId: ids[1],
+  });
+});
+
+test("a disconnected host keeps grace while a legacy guest takes the vacated placement", async () => {
+  const { t, ids, move, leave, disconnect, current, players, place, beat } = await setup(3, true);
+  await disconnect(1);
+  await leave(0);
+  expect((await players()).find((p) => p.isHost)?._id).toBe(ids[1]);
+  expect((await current())?.turnPlayerId).toBe(ids[2]);
+  await place(2);
+  await beat(1);
+  await t.mutation(api.rounds.declineBet, move(1));
+  await t.mutation(api.games.resolveRound, move(1));
+});
+
+test("a final lock racing Leave either scores once or passes without charge", async () => {
+  const { t, ids, move, leave, disconnect, place, players } = await threeSeats(false);
+  await place(0);
+  await t.mutation(api.bets.preview, { ...move(1), proposedIndex: 0 });
+  await t.mutation(api.rounds.declineBet, move(2));
+  await disconnect(1);
+  const [lock, departure] = await Promise.allSettled([
+    t.mutation(api.bets.lockIn, move(1)),
+    leave(0),
+  ]);
+  expect(departure.status).toBe("fulfilled");
+  const paid = lock.status === "fulfilled";
+  const result = await t.mutation(api.games.resolveRound, move(2));
+  expect(result.awardedPlayerIds).toStrictEqual(paid ? [ids[1]] : []);
+  expect((await players())[0].coins).toBe(paid ? 2 : 3);
 });

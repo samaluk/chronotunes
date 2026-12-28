@@ -113,6 +113,9 @@
     "departedTurn": "El jugador salió después de colocar la canción. Las apuestas siguen contando según la línea de tiempo original.",
     "missingTurn": "El jugador salió y falta su línea de tiempo. El anfitrión puede repetir la canción. Se devolverán las monedas apostadas en esta ronda.",
     "replayTurn": "Repetir esta ronda",
+    "resumeRound": "Continuar sin los jugadores desconectados",
+    "stillWaiting": "No se confirmó ninguna desconexión. Si alguien acaba de salir, vuelve a intentarlo en un momento.",
+    "failedResume": "No se pudieron comprobar las conexiones. Vuelve a intentarlo.",
     "failedReplay": "No se pudo repetir la ronda",
     "noActiveGame": "No se encontró un juego activo"
   },

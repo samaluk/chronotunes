@@ -12,6 +12,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { runSafely } from "@/lib/run-safely";
 import type { Player, RevealedTrack, TimelineEntry, TrackInfo } from "./betting-types";
 import { useForbiddenSlotShake } from "./use-forbidden-slot-shake";
+import { useResumeRound } from "./use-resume-round";
 import { usePreviewDiscarded } from "./use-preview-discarded";
 
 export interface BettingPanelProps {
@@ -35,6 +36,7 @@ export function BettingPanel(props: Readonly<BettingPanelProps>) {
   const render = useView();
   const t = useTranslations("betting");
   const bets = useQuery(api.bets.listForRound, { lobbyId }) ?? [];
+  const resume = useResumeRound(lobbyId);
   const preview = useSessionMutation(api.bets.preview);
   const lock = useSessionMutation(api.bets.lockIn);
   const cancel = useSessionMutation(api.bets.cancel);
@@ -88,6 +90,7 @@ export function BettingPanel(props: Readonly<BettingPanelProps>) {
       ["lock", () => lock(selection)],
       ["cancel", () => cancel(selection)],
       ["decline", () => decline(selection)],
+      ["resume", () => resume(roundId, "betting")],
       ["resolve", () => resolve({ lobbyId, roundId })],
     ]);
     const command = commands.get(action);

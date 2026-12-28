@@ -237,6 +237,9 @@ priv fn betting(move b: Betting) -> Interaction {
             para("text-muted-foreground text-xs",msg("timer.waitingForBets"))
         ]))
     }
+    if b.me is .Some(viewer) && viewer.host && !r.resolve && (r.mine || r.lock || r.declined) {
+        body.push(resume_button(!b.busy.is_empty()))
+    }
     let activity = match b.busy {
         "lock" => "betting.lockingInBet"
         "cancel" => "betting.cancellingBet"

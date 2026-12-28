@@ -373,3 +373,15 @@ describe("BettingPanel", () => {
     expect(screen.getByRole("button", { name: /open slot/i })).toBeInTheDocument();
   });
 });
+
+it("lets a waiting host recheck a missing bet without resolving or replaying", async () => {
+  const me = createMockPlayer({ isHost: true });
+  const guest = createMockPlayer({}, "guest");
+  renderKeyboardPanel({ me, players: [me, guest], turnPlayerId: me._id });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Continue without disconnected players" }));
+  });
+  expect(transport.calls).toStrictEqual([
+    { name: "lobbies:resumeRound", args: { lobbyId: keyboardLobbyId, roundId, phase: "betting" } },
+  ]);
+});

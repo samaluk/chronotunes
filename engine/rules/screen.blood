@@ -8,12 +8,23 @@ priv struct Screen {
     phase: Option<Phase>,
     selected: bool,
     seated: Option<bool>,
+    mine: Option<bool>,
     archived: Option<bool>,
     host: Option<bool>,
     recovering: Option<bool>,
 }
 
+priv fn resume_button(busy: bool) -> Node {
+    div("flex justify-center",[
+        button("resume","sm","h-auto max-w-full whitespace-normal",[msg("game.resumeRound")])
+            .attr("variant","outline").disabled(busy)
+    ])
+}
+
 priv fn round_content(s: Screen, phase: str) -> Node {
+    if s.phase == .Some(.Placing) && s.seated == .Some(true) && s.host == .Some(true) && s.mine == .Some(false) {
+        return div("space-y-4",[el("port",phase,[]),resume_button(s.recovering == .Some(true))])
+    }
     if s.phase == .Some(.Resolved) || s.seated != .Some(false) { return el("port",phase,[]) }
     if s.archived == .Some(true) {
         return div("space-y-4",[

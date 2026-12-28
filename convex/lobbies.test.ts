@@ -1,3 +1,4 @@
+import presenceTest from "@convex-dev/presence/test";
 import { decide } from "../engine/bridge/wasm";
 import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
@@ -472,6 +473,7 @@ describe("lobbies", () => {
       sessionId: asSessionId("transfer-player"),
     });
 
+    presenceTest.register(t);
     await t.mutation(api.lobbies.leave, {
       code,
       sessionId: asSessionId("transfer-host"),
@@ -1048,6 +1050,7 @@ test.for([
     await t.run((ctx) => ctx.db.patch(id, { hostTransferDeadline: deadline }));
     const { code } = record;
     const newHostPlayerId = playerIds[1];
+    presenceTest.register(t);
     if (action === "leave") await t.mutation(api.lobbies.leave, { code, sessionId });
     else await t.mutation(api.lobbies.transferHost, { code, sessionId, newHostPlayerId });
     const lobby = await t.query(api.lobbies.get, { code });
@@ -1069,7 +1072,7 @@ test.for([
             host: true,
             member: true,
             target: true,
-            remaining: [newHostPlayerId],
+            remaining: [{ id: newHostPlayerId, host: false }],
             status: "in_game",
           },
         },
@@ -1211,6 +1214,7 @@ test("saved codes address the same room for reads, settings, transfer and leave 
     [legacy, false],
     ["Mira", true],
   ]);
+  presenceTest.register(t);
   await t.mutation(api.lobbies.leave, { sessionId: guest, code });
   expect(await t.query(api.players.list, { lobbyId: id })).toMatchObject([
     { displayName: legacy, isHost: true },
