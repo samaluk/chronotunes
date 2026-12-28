@@ -630,20 +630,6 @@ test("compact player gates audio and ignores late SDK notifications after failur
   expect(errors).toStrictEqual([]);
 });
 
-async function checkMenuKeys(page: Page, label: string) {
-  const language = button(page, label);
-  for (const focus of ["heading", "document"]) {
-    await language.press("Enter");
-    if (focus === "heading") await page.getByText(label, { exact: true }).click();
-    else await language.evaluate((trigger) => trigger.blur());
-    for (const key of ["ArrowDown", "ArrowUp", "Enter"]) await page.keyboard.press(key);
-    await expect(language).toHaveAttribute("aria-expanded", "true");
-    await page.keyboard.press("Escape");
-    await expect(language).toBeFocused();
-    await expect(language).toHaveAttribute("aria-expanded", "false");
-  }
-}
-
 for (const [locale, copy] of [
   ["en", en],
   ["es", es],
@@ -671,7 +657,18 @@ for (const [locale, copy] of [
     await expect(owner.page.getByRole("button", { name: /^Before /, pressed: true })).toBeVisible();
     const submit = capture("rounds:submitPlacement");
     const preview = capture("rounds:setPlacementPreview");
-    await checkMenuKeys(turn, copy.locale.selectLanguage);
+    const label = copy.locale.selectLanguage;
+    const language = button(turn, label);
+    for (const focus of ["heading", "document"]) {
+      await language.press("Enter");
+      if (focus === "heading") await turn.getByText(label, { exact: true }).click();
+      else await language.evaluate((trigger) => trigger.blur());
+      for (const key of ["ArrowDown", "ArrowUp", "Enter"]) await turn.keyboard.press(key);
+      await expect(language).toHaveAttribute("aria-expanded", "true");
+      await turn.keyboard.press("Escape");
+      await expect(language).toBeFocused();
+      await expect(language).toHaveAttribute("aria-expanded", "false");
+    }
     const mute = button(turn, copy.player.mute);
     await mute.press("ArrowDown");
     await mute.press("Enter");

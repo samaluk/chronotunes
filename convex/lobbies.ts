@@ -9,7 +9,6 @@ import { lobbyCode } from "../engine/bridge/entry";
 import { withWholeYear } from "./lib/track_validation";
 import { discardGame, getLobbyPlayers, roundWagers } from "./lib/game_context";
 import {
-  DEFAULT_SETTINGS,
   generateLobbyCode,
   type handover,
   lobbySettingsValidator,
@@ -35,34 +34,32 @@ const getLobbyByCode = async (ctx: MutationCtx, code: string) => {
   return lobby;
 };
 
+async function insertSeat(
+  ctx: MutationCtx & { sessionId: string },
+  lobbyId: Id<"lobbies">,
+  seat: ReturnType<typeof roomPlan>["seat"],
+) {
+  if (!seat) throw new Error("Missing initial seat");
+  await ctx.db.insert("players", {
+    ...seat,
+    createdAt: Date.now(),
+    lobbyId,
+    sessionId: ctx.sessionId,
+  });
+}
+
 export const create = mutationWithSession({
-  args: {
-    displayName: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const { sessionId } = ctx;
-
-    const { name: displayName } = roomPlan({ action: "name", name: args.displayName });
-
+  args: { displayName: v.string() },
+  handler: async (ctx, { displayName }) => {
+    const { lobby, seat } = roomPlan({ action: "create", name: displayName });
+    if (!lobby) throw new Error("Missing initial lobby");
     const code = await generateLobbyCode(ctx);
     const lobbyId = await ctx.db.insert("lobbies", {
+      ...lobby,
       code,
-      hostSessionId: sessionId,
-      settings: DEFAULT_SETTINGS,
-      status: "lobby",
+      hostSessionId: ctx.sessionId,
     });
-
-    await ctx.db.insert("players", {
-      coins: 0,
-      createdAt: Date.now(),
-      displayName,
-      isHost: true,
-      lobbyId,
-      sessionId,
-      timeline: [],
-      timelineSize: 0,
-    });
-
+    await insertSeat(ctx, lobbyId, seat);
     return { code };
   },
 });
@@ -78,28 +75,12 @@ export const join = mutationWithSession({
     code: v.string(),
     displayName: v.string(),
   },
-  handler: async (ctx, args) => {
-    const { code } = args;
-    const { sessionId } = ctx;
-
-    const { name: displayName } = roomPlan({ action: "name", name: args.displayName });
-
+  handler: async (ctx, { code, displayName }) => {
+    const { seat } = roomPlan({ action: "prepareJoin", name: displayName });
     const lobby = await getLobbyByCode(ctx, code);
-
-    const existing = await findLobbyParticipant(ctx, lobby._id, sessionId);
+    const existing = await findLobbyParticipant(ctx, lobby._id, ctx.sessionId);
     roomPlan({ action: "join", member: Boolean(existing), status: lobby.status });
-
-    await ctx.db.insert("players", {
-      coins: 0,
-      createdAt: Date.now(),
-      displayName,
-      isHost: false,
-      lobbyId: lobby._id,
-      sessionId,
-      timeline: [],
-      timelineSize: 0,
-    });
-
+    await insertSeat(ctx, lobby._id, seat);
     return { lobbyId: lobby._id };
   },
 });
