@@ -355,3 +355,43 @@ for (const outcome of [
     expect(errors).toStrictEqual([]);
   });
 }
+
+test("a returning bettor waits for the saved preview before declining", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { turn, owner, lobbyId } = await deal([context, second, third], errors, heldActions().hold);
+  const { page } = owner;
+  await button(turn, en.placing.confirmPlacement).click();
+  await button(page, en.betting.openSlot).click();
+  await expect(button(page, en.betting.confirmBet)).toBeEnabled();
+  expect(await client.query(api.bets.listForRound, { lobbyId })).toMatchObject([
+    { proposedIndex: 1 },
+  ]);
+  const subscribed = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.routeWebSocket("ws://127.0.0.1:37853/**", (socket) => {
+    const server = socket.connectToServer();
+    let waiting = false;
+    socket.onMessage(async (frame) => {
+      if (typeof frame === "string" && frame.includes('"bets:listForRound"')) {
+        waiting = true;
+        subscribed.resolve();
+      }
+      if (waiting) await release.promise;
+      server.send(frame);
+    });
+  });
+  await page.reload();
+  await subscribed.promise;
+  await expect(page.getByText(en.common.loading, { exact: true })).toBeVisible();
+  await expect(button(page, en.betting.declineBet)).toHaveCount(0);
+  release.resolve();
+  await expect(button(page, en.betting.confirmBet)).toBeEnabled();
+  await button(page, en.betting.declineBet).click();
+  await expect(page.getByText(en.betting.declinedToBet)).toBeVisible();
+  expect(errors).toStrictEqual([]);
+});
