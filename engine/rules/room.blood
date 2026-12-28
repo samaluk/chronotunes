@@ -76,12 +76,15 @@ priv fn code_characters(text: str) -> bool {
     true
 }
 
-priv fn code_edit(raw: str, before: str, after: str, paste: bool) -> Option<str> {
+@derive(std.Json)
+priv struct CodeChange { text: str, caret: u64 }
+
+priv fn code_edit(raw: str, before: str, after: str, paste: bool) -> Option<CodeChange> {
     let text = if paste { clean(raw) } else { raw.clone() }
     if !code_characters(text) { return .None }
-    if paste && text.len() == CODE_SIZE { return .Some(text) }
+    if paste && text.len() == CODE_SIZE { return .Some(CodeChange { text, caret: CODE_SIZE }) }
     if before.len()+text.len()+after.len() > CODE_SIZE { return .None }
-    .Some("${before}${text}${after}")
+    .Some(CodeChange { text: "${before}${text}${after}", caret: before.len()+text.len() })
 }
 
 priv fn lookup_code(raw: str) -> str {

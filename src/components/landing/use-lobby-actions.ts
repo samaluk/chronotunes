@@ -1,102 +1,89 @@
 "use client";
 import { useSessionId } from "convex-helpers/react/sessions";
 import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast-queue";
 import { api } from "@/convex/_generated/api";
-import { saveDisplayName } from "@/components/landing/display-name-store";
 import { useRouter } from "@/i18n/routing";
-import { record, element, type Element } from "@/components/blood/view";
-import { decide } from "../../../engine/bridge/wasm";
+import { saveDisplayName } from "./display-name-store";
+import { entry, type Entry } from "./entry";
+import { sessionRevision, useSessionRevision } from "./session-storage";
 
-interface Entry {
-  name: string;
-  code: string;
-  busy: boolean;
-  joining: boolean;
+function reason(error: unknown) {
+  return error instanceof ConvexError && typeof error.data === "string" ? error.data : "";
 }
 
-function isEntry(value: unknown): value is Entry {
-  return (
-    record(value) &&
-    typeof value["name"] === "string" &&
-    typeof value["code"] === "string" &&
-    typeof value["busy"] === "boolean" &&
-    typeof value["joining"] === "boolean"
+type Send = (event: string, value: string, token?: number) => ReturnType<typeof entry>;
+
+function useEntry(stored: string, session: boolean) {
+  const t = useTranslations("landing");
+  const router = useRouter();
+  const [draft, setDraft] = useState<Entry | null>(null);
+  const state = draft ?? { name: stored, code: "", busy: false, joining: false };
+  const revision = useSessionRevision();
+  const current = entry(state, session, revision);
+  if (current.state.busy !== state.busy) setDraft(current.state);
+  const live = useRef<Send | null>(null);
+
+  // Activity keeps the form mounted when navigating away. Retain its draft,
+  // but invalidate any pending attempt before restoring the page.
+  useLayoutEffect(
+    () => () =>
+      setDraft((previous) => previous && entry(previous, false, sessionRevision(), "hidden").state),
+    [],
   );
-}
-
-interface EntryResult {
-  tree: Element;
-  state: Entry;
-  command: string;
-  size: number;
-  route: string;
-  error: string;
-}
-
-function isResult(value: unknown): value is EntryResult {
-  return (
-    record(value) &&
-    element(value["tree"]) &&
-    isEntry(value["state"]) &&
-    typeof value["command"] === "string" &&
-    typeof value["size"] === "number" &&
-    typeof value["route"] === "string" &&
-    typeof value["error"] === "string"
-  );
-}
-
-function entry(state: Entry, session: boolean, event = "", value = "") {
-  const next = decide({ entry: { input: { state, session, event, value } } });
-  if (!isResult(next)) throw new Error("Invalid entry response");
-  return next;
+  useLayoutEffect(() => {
+    let snapshot = current.state;
+    live.current = (event, value, token) => {
+      const active = revision === sessionRevision() && session;
+      const next = entry(snapshot, active, revision, event, value, token);
+      snapshot = next.state;
+      setDraft(snapshot);
+      if (next.error) toast.error(t(next.error, { length: next.size }));
+      if (next.save) saveDisplayName(snapshot.name);
+      if (next.success)
+        toast.success(t(next.success), {
+          description: next.description && t(next.description, { code: snapshot.code }),
+        });
+      if (next.command === "navigate") router.push(next.route);
+      return next;
+    };
+    return () => {
+      live.current = null;
+    };
+  });
+  return { tree: current.tree, send: (...args: Parameters<Send>) => live.current?.(...args) };
 }
 
 export function useLobbyActions(stored: string) {
-  const t = useTranslations("landing");
-  const router = useRouter();
   const [sessionId] = useSessionId();
+  const { tree, send } = useEntry(stored, Boolean(sessionId));
+  const router = useRouter();
   const create = useMutation(api.lobbies.create);
   const join = useMutation(api.lobbies.join);
-  const [draft, setDraft] = useState<Entry | null>(null);
-  const state = draft ?? { name: stored, code: "", busy: false, joining: false };
-  const session = Boolean(sessionId);
-  const apply = (next: EntryResult) => {
-    setDraft(next.state);
-    if (next.error) toast.error(t(next.error, { length: next.size }));
-    if (next.command === "navigate") {
-      const { code, joining, name } = next.state;
-      saveDisplayName(name);
-      if (joining) toast.success(t("joinedGame"));
-      else toast.success(t("gameCreated"), { description: t("shareCode", { code }) });
-      router.push(next.route);
-    }
-  };
   const dispatch = async (event: string, _index: number, value: string) => {
-    const next = entry(state, session, event, value);
-    apply(next);
-    if (!sessionId || (next.command !== "join" && next.command !== "create")) return;
-    const { name, code } = next.state;
-    const args = { displayName: name, sessionId };
+    const request = send(event, value);
+    if (!sessionId || !request || !request.token) return;
+    const { token, command, route, state } = request;
+    const args = { displayName: state.name, sessionId };
     try {
-      if (next.command === "join") {
-        router.prefetch(next.route);
-        await join({ ...args, code });
-        apply(entry(next.state, session, "joined"));
-      } else {
+      if (command === "join") {
+        router.prefetch(route);
+        const result = await join({ ...args, code: state.code });
+        send(
+          typeof result?.lobbyId === "string" && result.lobbyId ? "joined" : "failed",
+          "",
+          token,
+        );
+      } else if (command === "create") {
         const result = await create(args);
-        apply(entry(next.state, session, "created", result.code));
+        send("created", typeof result?.code === "string" ? result.code : "", token);
       }
     } catch (error) {
-      apply(entry(next.state, session, "failed"));
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(next.state.joining ? "failedToJoin" : "failedToCreate"),
-      );
+      send("failed", reason(error), token);
     }
   };
-  return { tree: entry(state, session).tree, dispatch };
+  return { tree, dispatch };
 }

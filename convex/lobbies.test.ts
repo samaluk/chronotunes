@@ -1088,14 +1088,26 @@ test("entry uses the editable draft, then derives validation, saved values and n
     route: "/lobby/ABC012",
     error: "",
   });
-  expect(step("joined")).toMatchObject({ command: "navigate", route: "/lobby/ABC012" });
-  expect(step("created", " abc234 ")).toMatchObject({
+  const finish = (event: string, value = "") =>
+    decide({
+      entry: {
+        input: {
+          state: { ...state, busy: true, joining: event === "joined", code: "ABC012", serial: 1 },
+          event,
+          value,
+          token: 1,
+          session: true,
+        },
+      },
+    });
+  expect(finish("joined")).toMatchObject({ command: "navigate", route: "/lobby/ABC012" });
+  expect(finish("created", " abc234 ")).toMatchObject({
     command: "navigate",
     route: "/lobby/ABC234",
   });
-  expect(step("created", "abc/23")).toMatchObject({
+  expect(finish("created", "abc/23")).toMatchObject({
     command: "",
-    error: "invalidLobbyCode",
+    error: "failedToCreate",
     route: "",
   });
   expect(step("join", "", false)).toMatchObject({ command: "", error: "sessionError" });
@@ -1198,12 +1210,16 @@ test("saved codes address the same room for reads, settings, transfer and leave 
 
 test("pending room commands ignore edits until a failed request restores the submitted draft", () => {
   for (const joining of [false, true]) {
-    const state = { joining, busy: true, name: "Nia", code: joining ? "ABC234" : "" };
+    const state = { joining, busy: true, serial: 1, name: "Nia", code: joining ? "ABC234" : "" };
     const step = (event: string, value: string) =>
-      decide({ entry: { input: { state, event, value, session: true } } });
+      decide({ entry: { input: { state, event, value, session: true, token: 1 } } });
     for (const event of ["name", "code", "invalidCode", "cancel", "show", "create", "join"]) {
       expect(step(event, "Nina")).toMatchObject({ state, command: "", error: "", route: "" });
     }
-    expect(step("failed", "")).toMatchObject({ state: { ...state, busy: false }, command: "" });
+    expect(step("failed", "")).toMatchObject({
+      state: { ...state, busy: false },
+      command: "",
+      error: joining ? "failedToJoin" : "failedToCreate",
+    });
   }
 });

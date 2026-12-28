@@ -6,6 +6,9 @@ priv struct Entry {
     code: str,
     joining: bool,
     busy: bool,
+    serial: Option<u64>,
+    revision: Option<u64>,
+    reported: Option<bool>,
 }
 @derive(std.Json)
 priv struct EntryEvent {
@@ -13,9 +16,22 @@ priv struct EntryEvent {
     session: bool,
     event: str,
     value: str,
+    token: Option<u64>,
+    revision: Option<u64>,
 }
 @derive(std.Json)
-priv struct EntryView { tree: Node, state: Entry, command: str, error: str, route: str, size: u64 }
+priv struct EntryView {
+    tree: Node,
+    state: Entry,
+    command: str,
+    token: u64,
+    error: str,
+    success: str,
+    description: str,
+    save: bool,
+    route: str,
+    size: u64,
+}
 
 priv fn entry_buttons(s: Entry, disabled: bool) -> Node {
     if !s.joining {
@@ -35,12 +51,13 @@ priv fn entry_buttons(s: Entry, disabled: bool) -> Node {
                 div("flex w-full",move slots).attr("aria-hidden","true"),
                 el("CodeInput","absolute inset-y-0 left-0 w-[calc(100%+100cqw/12)] bg-transparent pl-[calc(100cqw/12-0.5ch)] font-mono text-3xl tracking-[calc(100cqw/6-1ch)] outline-none disabled:opacity-50",[])
                     .attr("id","joinCode").attr("inputMode","text").attr("type","text")
-                    .attr("reject","invalidCode").attr("change","code").attr("text",s.code).disabled(s.busy)
+                    .attr("compositionReject","invalidComposition").attr("reject","invalidCode").attr("change","code").attr("text",s.code).disabled(s.busy)
             ])
         ]),
         div("flex justify-between gap-4",[
             button("cancel","default","h-12 flex-1",[msg("common.cancel")]).attr("variant","outline").disabled(s.busy),
             button("join","default","h-12 flex-1",[msg(if s.busy { "landing.joinGameLoading" } else { "landing.joinGame" })]).disabled(disabled)
+                .attr("press",if s.reported == .Some(true) { "newPress" } else { "" })
         ])
     ])
 }
@@ -71,43 +88,80 @@ priv fn landing_tree(s: Entry, session: bool) -> Node {
     ])
 }
 
-priv fn entry(move input: EntryEvent) -> EntryView {
-    let s = move input.state
-    let error: str = ""
-    let command: str = ""
-    let route: str = ""
-    let completion = input.event == "failed" || input.event == "joined" || input.event == "created"
-    if s.busy && !completion { input.event = "" }
-    match input.event {
-        "name" => s.name = input.value.clone()
-        "code" => s.code = input.value.clone()
-        "invalidCode" => { s.code = ""; error = "invalidLobbyCode" }
-        "show" => s.joining = true
-        "cancel" => { s.joining = false; s.code = "" }
-        "failed" => s.busy = false
-        "created" | "joined" => {
-            s.busy = false
-            let code = if input.event == "created" { lookup_code(input.value) } else { lookup_code(s.code) }
-            if code.is_empty() { error = "invalidLobbyCode" }
-            else { s.code = code; command = "navigate" }
-        }
-        "join" | "create" => {
-            let name = clean(s.name)
-            let code = lookup_code(s.code)
-            error = name_error(name)
-            if error.is_empty() {
-                if s.joining && code.is_empty() { error = "invalidLobbyCode" }
-                else if !input.session { error = "sessionError" }
-                else {
-                    s.busy = true
-                    s.name = name
-                    s.code = code
-                    command = if s.joining { "join" } else { "create" }
-                }
-            }
-        }
-        _ => {}
+priv fn entry_failure(joining: bool, reason: str) -> str {
+    if !joining { return "failedToCreate" }
+    match reason {
+        "Lobby not found" => "missingRoom"
+        "You are already in this lobby" => "alreadyJoined"
+        "Cannot join lobby that is not in lobby status" => "closedRoom"
+        _ => "failedToJoin"
     }
-    if command == "join" || command == "navigate" { route = "/lobby/${s.code}" }
-    EntryView { tree: landing_tree(s,input.session), state: move s, command, error, route, size: CODE_SIZE }
+}
+
+priv fn finish_entry(mut r: EntryView, event: str, value: str, token: Option<u64>) {
+    if !r.state.busy || !token.is_some() || token != r.state.serial { return }
+    let joining = r.state.joining
+    if event == "failed" {
+        r.state.busy = false
+        r.error = entry_failure(joining,value)
+        return
+    }
+    if joining != (event == "joined") { return }
+    r.state.busy = false
+    let code = if joining { lookup_code(r.state.code) } else { lookup_code(value) }
+    if code.is_empty() { r.error = entry_failure(joining,""); return }
+    r.state.code = code
+    r.save = true
+    r.success = if joining { "joinedGame" } else { "gameCreated" }
+    if !joining { r.description = "shareCode" }
+    r.command = "navigate"
+}
+
+priv fn submit_entry(mut r: EntryView, session: bool, revision: Option<u64>) {
+    // A pointer click can commit an IME on blur and submit the same rejection.
+    if r.state.reported == .Some(true) { r.state.reported = .None; return }
+    let name = clean(r.state.name)
+    let code = lookup_code(r.state.code)
+    r.error = name_error(name)
+    if !r.error.is_empty() { return }
+    if r.state.joining && code.is_empty() { r.error = "invalidLobbyCode"; return }
+    if !session { r.error = "sessionError"; return }
+    r.token = (r.state.serial ?? 0) + 1
+    r.state.serial = .Some(r.token)
+    r.state.revision = revision
+    r.state.busy = true
+    r.state.name = name
+    r.state.code = code
+    r.command = if r.state.joining { "join" } else { "create" }
+}
+
+priv fn entry(move input: EntryEvent) -> EntryView {
+    let r = EntryView {
+        state: move input.state, tree: empty(), command: "", token: 0, route: "",
+        size: CODE_SIZE, error: "", success: "", description: "", save: false
+    }
+    if !input.session || r.state.revision != input.revision || input.event == "hidden" {
+        r.state.busy = false
+    }
+    if input.event == "failed" || input.event == "created" || input.event == "joined" {
+        finish_entry(mut r,input.event,input.value,input.token)
+    } else if !r.state.busy {
+        match input.event {
+            "newPress" => r.state.reported = .None
+            "name" => { r.state.name = input.value.clone(); r.state.reported = .None }
+            "code" => { r.state.code = input.value.clone(); r.state.reported = .None }
+            "invalidCode" | "invalidComposition" => {
+                r.state.code = ""
+                r.state.reported = .Some(input.event == "invalidComposition")
+                r.error = "invalidLobbyCode"
+            }
+            "show" => r.state.joining = true
+            "cancel" => { r.state.joining = false; r.state.code = ""; r.state.reported = .None }
+            "join" | "create" => submit_entry(mut r,input.session,input.revision)
+            _ => {}
+        }
+    }
+    if r.command == "join" || r.command == "navigate" { r.route = "/lobby/${r.state.code}" }
+    r.tree = landing_tree(r.state,input.session)
+    r
 }

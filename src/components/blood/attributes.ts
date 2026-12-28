@@ -45,7 +45,9 @@ function control(tag: string, props: Props, t: Translate, dispatch: Dispatch) {
         autoCapitalize: "off",
         autoCorrect: "off",
         spellCheck: false,
-        ref: codeInput(props["text"], change, () => dispatch(props["reject"], 0, "")),
+        ref: codeInput(props["text"], change, (composition) =>
+          dispatch(props[composition ? "compositionReject" : "reject"], 0, ""),
+        ),
       };
     case "Slider":
       return slider(props, t, dispatch);
@@ -72,6 +74,7 @@ function control(tag: string, props: Props, t: Translate, dispatch: Dispatch) {
 }
 
 const allowed = [
+  "role",
   "aria-pressed",
   "aria-disabled",
   "aria-hidden",
@@ -102,6 +105,11 @@ export function attributes(
   };
   for (const key of allowed) if (props[key] !== undefined) result[key] = props[key];
   if (props["disabled"]) result["disabled"] = true;
+  const press = props["press"];
+  if (press) {
+    result["onPointerDown"] = () => dispatch(press, 0, "");
+    result["onKeyDown"] = () => dispatch(press, 0, "");
+  }
   const action = props["click"];
   if (action) result["onClick"] = () => dispatch(action, Number(props["index"] ?? 0), "");
   return result;
