@@ -113,6 +113,9 @@
     "departedTurn": "The player left after placing the song. Bets still count against the original timeline.",
     "missingTurn": "The player left and their timeline is missing. The host can replay this song. Any coins spent on this round will be returned.",
     "replayTurn": "Replay this round",
+    "resumeRound": "Continue without disconnected players",
+    "stillWaiting": "No disconnect confirmed. If someone just left, try again in a moment.",
+    "failedResume": "Could not check connections. Try again.",
     "failedReplay": "Could not replay the round",
     "noActiveGame": "No active game found"
   },

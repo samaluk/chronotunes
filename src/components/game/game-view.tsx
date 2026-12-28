@@ -12,6 +12,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
 import { BettingPhaseContent } from "./betting-phase-content";
+import { useResumeRound } from "./use-resume-round";
 import { GameHeader } from "./game-header";
 import { GameProvider } from "./game-provider";
 import { useGame } from "./game-context";
@@ -29,6 +30,7 @@ function GameContent({ pending }: { pending: boolean }) {
     actions,
   } = useGame();
   const renderView = useView();
+  const resume = useResumeRound(lobbyId);
   const recover = useSessionMutation(api.lobbies.recoverTurn);
   const [recovering, setRecovering] = useState(false);
   const t = useTranslations("game");
@@ -42,6 +44,7 @@ function GameContent({ pending }: { pending: boolean }) {
         phase: state.currentRound?.phase,
         selected: Boolean(selected),
         seated: Boolean(state.turnPlayer),
+        mine: state.isMyTurn,
         archived: Boolean(state.currentRound?.departedTimeline),
         host: state.me?.isHost,
         recovering,
@@ -52,7 +55,14 @@ function GameContent({ pending }: { pending: boolean }) {
     tree,
     (event) => {
       const roundId = state.currentRound?._id;
-      if (event === "recover" && roundId)
+      if (!roundId) return;
+      if (event === "resume")
+        void runTrackedMutation({
+          mutation: () => resume(roundId, "placing"),
+          errorLabel: t("failedResume"),
+          setLoading: setRecovering,
+        });
+      if (event === "recover")
         void runTrackedMutation({
           mutation: () => recover({ lobbyId, roundId }),
           errorLabel: t("failedReplay"),

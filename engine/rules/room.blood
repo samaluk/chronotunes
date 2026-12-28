@@ -139,8 +139,8 @@ priv struct Room {
     member: Option<bool>,
     target: Option<bool>,
     same: Option<bool>,
-    remaining: Option<Vec<str>>,
-    away: Option<Vec<str>>,
+    remaining: Option<Vec<Attendance>>,
+    phase: Option<Phase>,
     departure: Option<Departure>,
     current: Option<Settings>,
     changes: Option<Settings>,
@@ -172,6 +172,7 @@ priv struct Plan {
     archive: bool,
     reserved: Vec<str>,
     replay: Option<Replay>,
+    absences: Absences,
 }
 
 const EXISTING_SEAT: str = "You are already in this lobby"
@@ -191,6 +192,7 @@ priv fn authorize(r: Room, name: str) -> str {
         return ""
     }
     let permission = match r.action {
+        "resume" => "resume the round"
         "recover" => "recover a turn"
         "start" => "start the game"
         "next" => "start the next round"
@@ -226,9 +228,10 @@ priv fn room(r: Room) -> Plan {
     let plan = Plan {
         error: authorize(r,name), name, close: false, successor: .None, settings: .None,
         reset: .None, promotion: .None, turn: .None, archive: false, reserved: [], replay: .None,
+        absences: Absences { away: [], passes: [] },
     }
     if !plan.error.is_empty() { return plan }
-    if r.action == "leave" || r.action == "recover" { departure(r,mut plan) }
+    if r.action == "leave" || r.action == "recover" || r.action == "resume" { departure(r,mut plan) }
     if r.action == "transfer" || plan.successor.is_some() { plan.promotion = .Some(promote(r.deadline)) }
     if r.action == "settings" && r.current is .Some(current) && r.changes is .Some(changes) {
         plan.settings = .Some(settings(current, changes))
@@ -261,10 +264,10 @@ priv struct Presence {
     game: Option<GameStatus>,
     candidates: Vec<Participant>,
     status: str,
-    former: Option<str>,
+    seats: Option<Vec<Attendance>>,
     turn: Option<str>,
     phase: Option<Phase>,
-    wager: Option<BetFlags>,
+    wagers: Option<Vec<Charge>>,
 }
 
 @derive(std.Json)
@@ -279,10 +282,8 @@ priv struct Recovery {
     deadline: Option<i64>,
     successor: Option<str>,
     transition: Option<Transition>,
-    away: bool,
     reassign: bool,
-    pass: Option<Bet>,
-    @std.Json(rename: "placedAt") placed_at: Option<i64>,
+    absences: Absences,
 }
 
 @derive(std.Json)
@@ -297,16 +298,9 @@ priv fn promote(deadline: Option<i64>) -> Promotion {
 /// Keep the mystery track and any committed decisions. Only an unfinished
 /// placement needs a new timeline. A paid bet still competes for the card.
 priv fn hand_over(p: Presence, mut plan: Recovery) {
-    plan.away = true
-    if p.status != "in_game" { return }
-    let .Some(id) = p.former else { return }
-    if p.turn == .Some(id.clone()) {
-        plan.reassign = p.phase == .Some(.Placing)
-    } else if p.phase == .Some(.Betting) {
-        if p.wager is .Some(w) && (w.locked_in || w.declined_to_bet == .Some(true)) { return }
-        plan.pass = .Some(no_bet(id))
-        plan.placed_at = .Some(p.now)
-    }
+    let seats = p.seats.clone().unwrap_or([])
+    plan.absences = absences(seats,p.phase,p.turn,p.wagers.clone().unwrap_or([]),false)
+    plan.reassign = p.phase == .Some(.Placing) && seats.any({ s => p.turn == .Some(s.id.clone()) && absent(s,false) })
 }
 
 const GRACE_MS: i64 = 30000
@@ -324,7 +318,7 @@ priv fn host_seen(p: Presence) -> Option<i64> {
 priv fn recover(p: Presence) -> Recovery {
     let plan = Recovery {
         roster: false, deadline: p.deadline, successor: .None, transition: .None,
-        away: false, reassign: false, pass: .None, placed_at: .None,
+        reassign: false, absences: Absences { away: [], passes: [] },
     }
     // A pre-upgrade host has no row. Only an observed host can disconnect in this room.
     let .Some(last) = host_seen(p) else { return plan }

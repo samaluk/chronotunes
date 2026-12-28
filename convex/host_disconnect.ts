@@ -1,45 +1,22 @@
-import { Presence } from "@convex-dev/presence";
+import { absences, attendance, charges, observe, saveAbsences } from "./lib/attendance";
 import { validate } from "convex-helpers/validators";
-import { type Infer, v } from "convex/values";
+import { v } from "convex/values";
 
-import { components } from "./_generated/api";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Doc } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { findCurrentRound, getLobbyPlayers } from "./lib/game_context";
+import { findCurrentRound, getLobbyPlayers, roundWagers } from "./lib/game_context";
 import { randomSeed } from "./lib/track_selection";
 import { decide } from "../engine/bridge/wasm";
 import { handover } from "./lib/lobby_settings";
 import { applyHandover } from "./lobbies";
 
-const presence = new Presence(components.presence);
-// Each component user has exactly one room. Neither a long session history
-// nor members who left the room can displace the host from a bounded lookup.
-export const presenceKey = (roomId: Id<"lobbies">, sessionId: string) =>
-  JSON.stringify([roomId, sessionId]);
-
 const recovery = v.object({
   roster: v.boolean(),
-  away: v.boolean(),
   reassign: v.boolean(),
-  placedAt: v.union(v.number(), v.null()),
-  pass: v.union(
-    v.null(),
-    v.object({
-      betId: v.null(),
-      playerId: v.id("players"),
-      declinedToBet: v.literal(true),
-      lockedIn: v.literal(false),
-      proposedIndex: v.number(),
-      status: v.literal("pending"),
-    }),
-  ),
+  absences,
   ...handover.fields,
   successor: v.union(v.string(), v.null()),
 });
-
-async function observe(ctx: MutationCtx, lobbyId: Id<"lobbies">, id: string) {
-  return { id, entries: await presence.listUser(ctx, presenceKey(lobbyId, id), false, 1) };
-}
 
 async function readRoster(
   ctx: MutationCtx,
@@ -50,49 +27,11 @@ async function readRoster(
     getLobbyPlayers(ctx, lobby._id),
     lobby.status === "in_game" ? findCurrentRound(ctx, lobby) : null,
   ]);
-  const guests = await Promise.all(
-    players
-      .filter((player) => player.sessionId !== host.id)
-      .map((player) => observe(ctx, lobby._id, player.sessionId)),
-  );
-  const previous = players.find((p) => p.sessionId === lobby.hostSessionId);
-  const wager =
-    round && previous
-      ? await ctx.db
-          .query("roundBets")
-          .withIndex("by_round_and_player", (q) =>
-            q.eq("roundId", round._id).eq("playerId", previous._id),
-          )
-          .unique()
-      : null;
-  return { candidates: [host, ...guests], players, previous, round, wager };
-}
-
-async function applyRoundRecovery(
-  ctx: MutationCtx,
-  round: Doc<"rounds">,
-  wager: Doc<"roundBets"> | null,
-  successor: Id<"players">,
-  plan: Infer<typeof recovery>,
-) {
-  if (plan.reassign) {
-    await ctx.db.patch(round.gameId, { turnPlayerId: successor });
-    await ctx.db.patch(round._id, { turnPlayerId: successor, placementPreview: undefined });
-  }
-  if (plan.pass && plan.placedAt !== null) {
-    const { declinedToBet, lockedIn, proposedIndex, status, playerId } = plan.pass;
-    const pass = {
-      declinedToBet,
-      lockedIn,
-      proposedIndex,
-      status,
-      playerId,
-      placedAt: plan.placedAt,
-      roundId: round._id,
-    };
-    if (wager) await ctx.db.patch(wager._id, pass);
-    else await ctx.db.insert("roundBets", pass);
-  }
+  const [{ candidates, seats }, bets] = await Promise.all([
+    attendance(ctx, players, host),
+    round?.phase === "betting" ? roundWagers(ctx, round._id) : [],
+  ]);
+  return { candidates, seats, players, round, bets };
 }
 
 function recoveryPlan(input: unknown) {
@@ -127,20 +66,25 @@ export async function reconcile(
   };
   const pending = recoveryPlan({ ...input, candidates: [host], transfer: false });
   if (!pending.roster) return applyHandover(ctx, lobby, pending);
-  const { candidates, players, previous, round, wager } = await readRoster(ctx, lobby, host);
+  const { candidates, seats, players, round, bets } = await readRoster(ctx, lobby, host);
   const plan = recoveryPlan({
     ...input,
     transfer: true,
     candidates,
-    former: previous?._id,
+    seats,
     turn: round?.turnPlayerId,
     phase: round?.phase,
-    wager: wager && { lockedIn: wager.lockedIn, declinedToBet: wager.declinedToBet },
+    wagers: charges(bets),
   });
   const successor = players.find((p) => p.sessionId === plan.successor);
   if (successor) {
-    if (previous) await ctx.db.patch(previous._id, { isHost: false, away: plan.away });
-    if (round) await applyRoundRecovery(ctx, round, wager, successor._id, plan);
+    const previous = players.find((p) => p.sessionId === lobby.hostSessionId);
+    if (previous) await ctx.db.patch(previous._id, { isHost: false });
+    await saveAbsences(ctx, round?._id, plan.absences);
+    if (round && plan.reassign) {
+      await ctx.db.patch(round.gameId, { turnPlayerId: successor._id });
+      await ctx.db.patch(round._id, { turnPlayerId: successor._id, placementPreview: undefined });
+    }
   }
   await applyHandover(ctx, lobby, plan, successor);
 }

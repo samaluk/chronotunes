@@ -10,6 +10,7 @@ export default defineConfig({
         "entry-journey.ts",
         "seat-recovery.ts",
         "departure-journey.ts",
+        "guest-recovery.ts",
       ],
     },
     { name: "recovery", testMatch: "host-recovery.ts", fullyParallel: true },

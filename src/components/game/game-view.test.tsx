@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { GenericId } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { NextIntlClientProvider } from "next-intl";
@@ -176,4 +176,22 @@ it("offers a replay only to the host when the original timeline is lost", () => 
   );
   expect(screen.queryByRole("button", { name: "Replay this round" })).toBeNull();
   expect(screen.getByText(/host can replay/i)).toBeInTheDocument();
+});
+
+it("offers a connection check to the host waiting on a seated player's placement", async () => {
+  seedReadyQueries();
+  const host = { ...playerA, _id: "b", isHost: true };
+  queryResults.set(nameOf(api.players.list), [playerA, host]);
+  queryResults.set(nameOf(api.players.getMe), host);
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <GameView code="ABC234" lobbyId={mockLobbyId} />
+    </NextIntlClientProvider>,
+  );
+  const button = screen.getByRole("button", { name: "Continue without disconnected players" });
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(button).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Replay this round" })).toBeNull();
 });

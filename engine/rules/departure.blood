@@ -16,6 +16,8 @@ priv struct Departure {
 priv struct Charge {
     @std.Json(rename_all: "camelCase") player_id: str,
     locked_in: bool,
+    declined_to_bet: Option<bool>,
+    bet_id: str,
 }
 
 @derive(std.Json)
@@ -39,29 +41,82 @@ priv fn replay(r: Room, d: Departure, players: Vec<str>, mut plan: Plan) {
     plan.replay = .Some(Replay { phase: .Placing, refunds })
 }
 
+@derive(std.Json)
+priv struct Attendance {
+    id: str,
+    host: bool,
+    away: Option<bool>,
+    online: Option<bool>,
+}
+
+@derive(std.Json)
+priv struct Absences {
+    away: Vec<str>,
+    passes: Vec<Bet>,
+}
+
+priv fn absent(seat: Attendance, grace: bool) -> bool {
+    seat.away == .Some(true) || (seat.online == .Some(false) && !(seat.host && grace))
+}
+
+priv fn absences(seats: Vec<Attendance>, phase: Option<Phase>, turn: Option<str>, wagers: Vec<Charge>, grace: bool) -> Absences {
+    let changes = Absences { away: [], passes: [] }
+    for seat in seats {
+        if !absent(seat,grace) { continue }
+        if seat.away != .Some(true) { changes.away.push(seat.id.clone()) }
+        if phase != .Some(.Betting) || turn == .Some(seat.id.clone()) { continue }
+        let pass = no_bet(seat.id)
+        if wagers.find_index({ w => w.player_id == seat.id }) is .Some(i) {
+            if wagers[i].locked_in || wagers[i].declined_to_bet == .Some(true) { continue }
+            pass.bet_id = .Some(wagers[i].bet_id.clone())
+        }
+        changes.passes.push(move pass)
+    }
+    changes
+}
+
 priv fn departure(r: Room, mut plan: Plan) {
-    let players = r.remaining.clone().unwrap_or([])
-    let away = r.away.clone().unwrap_or([])
-    let available: Vec<str> = []
-    for id in players { if !away.contains(id) { available.push(id.clone()) } }
+    let seats = r.remaining.clone().unwrap_or([])
+    let players: Vec<str> = []
+    let online: Vec<str> = []
+    let legacy: Vec<str> = []
+    let returning: Vec<str> = []
+    for seat in seats {
+        players.push(seat.id.clone())
+        if absent(seat,true) { continue }
+        match seat.online {
+            .Some(true) => online.push(seat.id.clone())
+            .None => legacy.push(seat.id.clone())
+            .Some(false) => returning.push(seat.id.clone())
+        }
+    }
+    let available = if !online.is_empty() { move online } else if !legacy.is_empty() { move legacy } else { move returning }
     if r.action == "leave" && r.host {
         if players.is_empty() { plan.close = true; return }
         plan.successor = if available.is_empty() { .Some(players[0].clone()) } else { .Some(available[0].clone()) }
     }
-    let .Some(d) = r.departure else { return }
+    let .Some(d) = r.departure else {
+        plan.absences = absences(seats,.None,.None,[],true)
+        return
+    }
+    if r.action == "resume" && (r.expected != .Some(d.round.clone()) || r.phase != .Some(d.phase) || r.status != "in_game") {
+        plan.error = "The round has changed"
+        return
+    }
+    let phase: Option<Phase> = if r.action == "recover" { .None } else { .Some(d.phase) }
+    plan.absences = absences(seats,phase,.Some(d.turn.clone()),d.wagers.clone().unwrap_or([]),true)
     // Later cards are already in the draw history. The initial deal is not.
     if d.timeline is .Some(cards) {
         for card in cards { if card.earned_at_round_number == 0 { plan.reserved.push(card.track_id.clone()) } }
     }
-    if r.action == "leave" {
-        if d.leaving != .Some(d.turn.clone()) || d.phase == .Resolved { return }
-        if d.phase == .Betting { plan.archive = true; return }
+    if r.action != "recover" {
+        let leaving = d.leaving == .Some(d.turn.clone())
+        if d.phase == .Betting { plan.archive = leaving; return }
+        if d.phase == .Resolved || (!leaving && !seats.any({ s => s.id == d.turn && absent(s,true) })) { return }
     }
     if d.order.find_index({ id => id == d.turn }) is .Some(i) {
         plan.turn = next_seated_player(available,d.order,i)
     }
     if r.action == "recover" { replay(r,d,players,mut plan); return }
-    // If everyone else is away, the successor still owns an empty placement
-    // on return. The normal seat check blocks play until their heartbeat.
     if plan.turn.is_none() { plan.turn = plan.successor.clone() }
 }

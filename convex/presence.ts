@@ -1,11 +1,8 @@
-import { Presence } from "@convex-dev/presence";
+import { presence, presenceKey } from "./lib/attendance";
 import { ConvexError, v } from "convex/values";
 
-import { components } from "./_generated/api";
-import { presenceKey, reconcile } from "./host_disconnect";
+import { reconcile } from "./host_disconnect";
 import { mutation } from "./_generated/server";
-
-const presenceComponent = new Presence(components.presence);
 
 export const sendHeartbeat = mutation({
   args: {
@@ -26,7 +23,7 @@ export const sendHeartbeat = mutation({
       ctx.db.get(roomId),
     ]);
     if (!member) throw new ConvexError("You are not in this lobby");
-    const { sessionToken } = await presenceComponent.heartbeat(
+    const { sessionToken } = await presence.heartbeat(
       ctx,
       roomId,
       presenceKey(roomId, member.sessionId),
@@ -45,5 +42,5 @@ export const sendHeartbeat = mutation({
 
 export const disconnectPresence = mutation({
   args: { sessionToken: v.string() },
-  handler: async (ctx, { sessionToken }) => await presenceComponent.disconnect(ctx, sessionToken),
+  handler: async (ctx, { sessionToken }) => await presence.disconnect(ctx, sessionToken),
 });

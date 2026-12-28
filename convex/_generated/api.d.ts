@@ -13,6 +13,7 @@ import type * as catalog_admin from "../catalog_admin.js";
 import type * as games from "../games.js";
 import type * as host_disconnect from "../host_disconnect.js";
 import type * as import_tracks from "../import_tracks.js";
+import type * as lib_attendance from "../lib/attendance.js";
 import type * as lib_demo_catalog from "../lib/demo_catalog.js";
 import type * as lib_game_context from "../lib/game_context.js";
 import type * as lib_game_moves from "../lib/game_moves.js";
@@ -54,6 +55,7 @@ declare const fullApi: ApiFromModules<{
   games: typeof games;
   host_disconnect: typeof host_disconnect;
   import_tracks: typeof import_tracks;
+  "lib/attendance": typeof lib_attendance;
   "lib/demo_catalog": typeof lib_demo_catalog;
   "lib/game_context": typeof lib_game_context;
   "lib/game_moves": typeof lib_game_moves;

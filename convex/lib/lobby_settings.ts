@@ -1,3 +1,4 @@
+import { absences, type attendance, type charges } from "./attendance";
 import type { MutationCtx } from "../_generated/server";
 import { validate } from "convex-helpers/validators";
 import { ConvexError, type Infer, v } from "convex/values";
@@ -66,6 +67,7 @@ export const handover = v.object({
 });
 
 const plan = v.object({
+  absences,
   name: v.string(),
   promotion: v.union(handover, v.null()),
   error: v.string(),
@@ -101,6 +103,7 @@ export interface RoomInput {
     | "name"
     | "join"
     | "leave"
+    | "resume"
     | "recover"
     | "transfer"
     | "settings"
@@ -116,8 +119,8 @@ export interface RoomInput {
   member?: boolean;
   same?: boolean;
   target?: boolean;
-  remaining?: string[];
-  away?: string[];
+  remaining?: Awaited<ReturnType<typeof attendance>>["seats"];
+  phase?: string;
   departure?: {
     turn: string;
     order: string[];
@@ -126,7 +129,7 @@ export interface RoomInput {
     round: string;
     leaving?: string;
     timeline?: Infer<typeof timelineEntry>[];
-    wagers?: { playerId: string; lockedIn: boolean }[];
+    wagers?: ReturnType<typeof charges>;
   };
   current?: LobbySettings;
   changes?: Partial<LobbySettings>;

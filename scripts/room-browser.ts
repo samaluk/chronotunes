@@ -18,7 +18,7 @@ export async function profile(
   onHeartbeat?: () => void,
   hold?: Hold,
 ) {
-  const presence = Promise.withResolvers<void>();
+  const presence = Promise.withResolvers<string>();
   const page = await context.newPage();
   context.setDefaultTimeout(10000);
   await context.addCookies([{ name: "locale", value: "en", url: app }]);
@@ -69,7 +69,19 @@ export async function profile(
     });
     server.onMessage((frame) => {
       socket.send(frame);
-      if (typeof frame === "string" && frame.includes('"sessionToken"')) presence.resolve();
+      if (typeof frame === "string" && frame.includes('"sessionToken"')) {
+        const message: unknown = JSON.parse(frame);
+        if (
+          typeof message === "object" &&
+          message &&
+          "result" in message &&
+          typeof message.result === "object" &&
+          message.result &&
+          "sessionToken" in message.result &&
+          typeof message.result.sessionToken === "string"
+        )
+          presence.resolve(message.result.sessionToken);
+      }
     });
   });
   return { page, present: presence.promise, app };
@@ -86,7 +98,7 @@ export async function seat(
   await page.goto(app);
   await expect(button(page, "Create Game")).toBeEnabled();
   await page.getByLabel("Display Name").fill(name);
-  return { page, present };
+  return { page, present, name };
 }
 
 export async function join(page: Page, code: string) {
@@ -97,14 +109,14 @@ export async function join(page: Page, code: string) {
 }
 
 // Use the public transfer mutation to select the desired role after a random deal.
-export async function makeGuestHost(host: Page, code: string) {
+export async function makeGuestHost(host: Page, code: string, name?: string) {
   const client = new ConvexHttpClient("http://127.0.0.1:37853");
   const raw = await host.evaluate(() => localStorage.getItem("chronotunes-session-id"));
   const sessionId: unknown = raw && JSON.parse(raw);
   const lobby = await client.query(api.lobbies.get, { code });
   if (!lobby || !validate(vSessionId, sessionId)) throw new Error("Missing host");
   const players = await client.query(api.players.list, { lobbyId: lobby._id });
-  const guest = players.find((p) => !p.isHost);
+  const guest = players.find((p) => !p.isHost && (!name || p.displayName === name));
   if (!guest) throw new Error("Missing guest");
   await client.mutation(api.lobbies.transferHost, { code, sessionId, newHostPlayerId: guest._id });
 }
