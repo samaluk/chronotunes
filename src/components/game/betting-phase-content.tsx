@@ -29,7 +29,7 @@ export function BettingPhaseContent() {
         track={track}
         turnPlayerId={currentRound.turnPlayerId}
         turnPlayerPlacementIndex={currentRound.placement?.proposedIndex ?? null}
-        turnPlayerTimeline={turnPlayer?.timeline ?? []}
+        turnPlayerTimeline={turnPlayer?.timeline ?? currentRound.departedTimeline ?? []}
       />
     ),
   });

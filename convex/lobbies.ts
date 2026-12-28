@@ -5,7 +5,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { lobbyCode } from "../engine/bridge/entry";
-import { getLobbyPlayers } from "./lib/game_context";
+import { withWholeYear } from "./lib/track_validation";
+import { discardGame, getLobbyPlayers, roundWagers } from "./lib/game_context";
 import {
   DEFAULT_SETTINGS,
   generateLobbyCode,
@@ -102,32 +103,123 @@ export const join = mutationWithSession({
   },
 });
 
+async function activeTurn(ctx: MutationCtx, lobby: Doc<"lobbies">) {
+  const game = lobby.activeGameId && (await ctx.db.get(lobby.activeGameId));
+  if (!game?.currentRoundId || game.lobbyId !== lobby._id) return null;
+  const round = await ctx.db.get(game.currentRoundId);
+  if (round?.gameId !== game._id) return null;
+  return {
+    round,
+    input: {
+      order: game.turnOrder,
+      turn: round.turnPlayerId,
+      phase: round.phase,
+      archived: Boolean(round.departedTimeline),
+      round: round._id,
+    },
+  };
+}
+
+function roster(players: Doc<"players">[]) {
+  return {
+    remaining: players.map((p) => p._id),
+    away: players.filter((p) => p.away).map((p) => p._id),
+  };
+}
+
+async function saveDeparture(
+  ctx: MutationCtx,
+  round: Doc<"rounds">,
+  player: Doc<"players">,
+  plan: ReturnType<typeof roomPlan>,
+) {
+  const { turn, archive, reserved } = plan;
+  if (turn) await ctx.db.patch(round.gameId, { turnPlayerId: turn });
+  if (turn || archive || reserved.length)
+    await ctx.db.patch(round._id, {
+      ...(turn ? { turnPlayerId: turn, placementPreview: undefined } : {}),
+      ...(archive ? { departedTimeline: player.timeline } : {}),
+      ...(reserved.length ? { departedDeal: [...(round.departedDeal ?? []), ...reserved] } : {}),
+    });
+}
+
 export const leave = mutationWithSession({
-  args: {
-    code: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const { code } = args;
-    const { sessionId } = ctx;
-
+  args: { code: v.string() },
+  handler: async (ctx, { code }) => {
     const lobby = await getLobbyByCode(ctx, code);
-
-    const player = await findLobbyParticipant(ctx, lobby._id, sessionId);
-
-    const remaining = player?.isHost
-      ? (await getLobbyPlayers(ctx, lobby._id)).filter((p) => p._id !== player._id)
-      : [];
+    const [players, active] = await Promise.all([
+      getLobbyPlayers(ctx, lobby._id),
+      activeTurn(ctx, lobby),
+    ]);
+    const player = players.find((p) => p.sessionId === ctx.sessionId);
+    const remaining = players.filter((p) => p !== player);
     const plan = roomPlan({
       action: "leave",
       deadline: lobby.hostTransferDeadline,
       host: player?.isHost ?? false,
       member: Boolean(player),
-      remaining: remaining.map((p) => p._id),
+      ...roster(remaining),
+      departure:
+        active && player
+          ? { ...active.input, leaving: player._id, timeline: player.timeline.map(withWholeYear) }
+          : undefined,
     });
-    if (player) await ctx.db.delete(player._id);
-    if (plan.close) await ctx.db.delete(lobby._id);
+    if (!player) return;
+    await ctx.db.delete(player._id);
+    if (plan.close) {
+      if (lobby.activeGameId) await discardGame(ctx, lobby._id, lobby.activeGameId);
+      await ctx.db.delete(lobby._id);
+      return;
+    }
+    if (active) await saveDeparture(ctx, active.round, player, plan);
     const next = remaining.find((p) => p._id === plan.successor);
     if (next && plan.promotion) await applyHandover(ctx, lobby, plan.promotion, next);
+  },
+});
+
+export const recoverTurn = mutationWithSession({
+  args: { lobbyId: v.id("lobbies"), roundId: v.id("rounds") },
+  handler: async (ctx, { lobbyId, roundId }) => {
+    const lobby = await ctx.db.get(lobbyId);
+    const active = lobby && (await activeTurn(ctx, lobby));
+    if (!active || !lobby) throw new ConvexError("No active round");
+    const { round, input } = active;
+    const [players, bets] = await Promise.all([
+      getLobbyPlayers(ctx, lobbyId),
+      roundWagers(ctx, round._id),
+    ]);
+    const { turn, replay } = roomPlan({
+      action: "recover",
+      status: lobby.status,
+      host: lobby.hostSessionId === ctx.sessionId,
+      expected: roundId,
+      ...roster(players),
+      departure: {
+        ...input,
+        wagers: bets.map(({ playerId, lockedIn }) => ({ playerId, lockedIn })),
+      },
+    });
+    if (!turn || !replay) throw new Error("Missing replay plan");
+    const balances = new Map(players.map((player) => [player._id, player.coins]));
+    await Promise.all(
+      replay.refunds.map(({ playerId, delta }) => {
+        const coins = balances.get(playerId);
+        if (coins === undefined) throw new Error("Missing refund recipient");
+        return ctx.db.patch(playerId, { coins: coins + delta });
+      }),
+    );
+    const currentRoundId = await ctx.db.insert("rounds", {
+      gameId: round.gameId,
+      roundNumber: round.roundNumber,
+      phase: replay.phase,
+      startedAt: Date.now(),
+      turnPlayerId: turn,
+      trackId: round.trackId,
+      departedDeal: round.departedDeal,
+    });
+    await ctx.db.patch(round.gameId, { currentRoundId, turnPlayerId: turn });
+    await Promise.all(bets.map((b) => ctx.db.delete(b._id)));
+    await ctx.db.delete(round._id);
   },
 });
 

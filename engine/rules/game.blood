@@ -59,6 +59,9 @@ pub fn execute(move at: Position, command: Command, expected_round: Option<str>)
         .NextRound { track } => next_round(mut at, track)?,
         .SkipTurn { track } => {
             require_active(at)?
+            if at.round is .Some(r) && r.phase == .Betting && r.bets.any({ b => b.locked_in && at.player_index(b.player_id).is_some() }) {
+                fail .BetLocked
+            }
             advance(mut at, track)?
         }
         .PreviewPlacement { player_id, index, initialize_only } => preview_placement(mut at, player_id, index, initialize_only ?? false)?,
@@ -93,6 +96,7 @@ priv fn open_round(number: i64, turn_player_id: str, track: Track) -> Round fail
         phase: .Placing,
         turn_player_id: turn_player_id.clone(),
         track: track.clone(),
+        departed_timeline: .None,
         placement_preview: .None,
         placement: .None,
         resolution: .None,
@@ -156,12 +160,12 @@ priv fn next_round(mut at: Position, track: Option<Track>) fails { Rejection } {
 }
 
 /// The original order can still contain players who left the lobby.
-priv fn next_seated_player(at: Position, order: Vec<str>, turn: u64) -> str fails { Rejection } {
+priv fn next_seated_player(available: Vec<str>, order: Vec<str>, turn: u64) -> Option<str> {
     for step in 1..=order.len() {
         let id = order[(turn + step) % order.len()]
-        if at.player_index(id) is .Some(i) && at.players[i].away != .Some(true) { return id.clone() }
+        if available.contains(id) { return .Some(id.clone()) }
     }
-    fail .TurnPlayerMissing
+    .None
 }
 
 /// Ends the game when someone has won or no track is left. Otherwise the next player gets a round.
@@ -174,7 +178,9 @@ priv fn advance(mut at: Position, track: Option<Track>) fails { Rejection } {
     if game.winner_player_id.is_some() {
         game.status = .Finished
     } else if track is .Some(next) {
-        let next_player = next_seated_player(at, game.turn_order, turn)?
+        let available: Vec<str> = []
+        for p in at.players { if p.away != .Some(true) { available.push(p.player_id.clone()) } }
+        let .Some(next_player) = next_seated_player(available, game.turn_order, turn) else { fail .TurnPlayerMissing }
         game.current_round_number += 1
         game.turn_player_id = .Some(next_player.clone())
         at.round = .Some(open_round(game.current_round_number, next_player, next)?)

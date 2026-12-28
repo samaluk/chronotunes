@@ -18,6 +18,7 @@ export interface CurrentRound {
   _creationTime: number;
   _id: Id<"rounds">;
   gameId: Id<"games">;
+  departedTimeline?: Doc<"players">["timeline"];
   guess?: RoundGuess;
   phase: RoundPhase;
   placement?: RoundPlacement;

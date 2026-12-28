@@ -4,7 +4,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { getLobbyPlayers } from "./lib/game_context";
+import { discardGame, getLobbyPlayers } from "./lib/game_context";
 import { advanceGame, moveArgs, resolveCurrentRound, startGame } from "./lib/game_moves";
 import { roomPlan } from "./lib/lobby_settings";
 import { mutationWithSession } from "./lib/sessions";
@@ -174,30 +174,7 @@ export const playAgain = mutationWithSession({
     const players = await getLobbyPlayers(ctx, lobbyId);
 
     await Promise.all(players.map((player) => ctx.db.patch(player._id, reset.seat)));
-    const gameId = reset.discard;
-    if (gameId) {
-      const rounds = await ctx.db
-        .query("rounds")
-        .withIndex("by_game", (q) => q.eq("gameId", gameId))
-        .collect();
-
-      await Promise.all(
-        rounds.map(async (round) => {
-          const bets = await ctx.db
-            .query("roundBets")
-            .withIndex("by_round", (q) => q.eq("roundId", round._id))
-            .collect();
-          await Promise.all(bets.map((bet) => ctx.db.delete(bet._id)));
-          await ctx.db.delete(round._id);
-        }),
-      );
-
-      const game = await ctx.db.get(gameId);
-
-      if (game) {
-        await ctx.db.delete(game._id);
-      }
-    }
+    if (reset.discard) await discardGame(ctx, lobbyId, reset.discard);
 
     return { success: true };
   },

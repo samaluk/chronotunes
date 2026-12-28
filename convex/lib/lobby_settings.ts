@@ -70,6 +70,16 @@ const plan = v.object({
   promotion: v.union(handover, v.null()),
   error: v.string(),
   close: v.boolean(),
+  archive: v.boolean(),
+  reserved: v.array(v.id("tracks")),
+  turn: v.union(v.id("players"), v.null()),
+  replay: v.union(
+    v.null(),
+    v.object({
+      phase: v.literal("placing"),
+      refunds: v.array(v.object({ playerId: v.id("players"), delta: v.number() })),
+    }),
+  ),
   successor: v.union(v.id("players"), v.null()),
   reset: v.union(
     v.object({
@@ -91,6 +101,7 @@ export interface RoomInput {
     | "name"
     | "join"
     | "leave"
+    | "recover"
     | "transfer"
     | "settings"
     | "reset"
@@ -106,6 +117,17 @@ export interface RoomInput {
   same?: boolean;
   target?: boolean;
   remaining?: string[];
+  away?: string[];
+  departure?: {
+    turn: string;
+    order: string[];
+    phase: string;
+    archived: boolean;
+    round: string;
+    leaving?: string;
+    timeline?: Infer<typeof timelineEntry>[];
+    wagers?: { playerId: string; lockedIn: boolean }[];
+  };
   current?: LobbySettings;
   changes?: Partial<LobbySettings>;
   game?: string;

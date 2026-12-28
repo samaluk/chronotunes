@@ -5,7 +5,7 @@ import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { getGameContext, getLobbyPlayers } from "./game_context";
+import { getGameContext, getLobbyPlayers, roundWagers } from "./game_context";
 import { execute } from "./rules_engine";
 import type { Command, Confirmation, Move, Position, Track } from "./rules_engine";
 import { mutationWithSession } from "./sessions";
@@ -32,12 +32,7 @@ async function loadTable(ctx: MutationCtx, lobbyId: Id<"lobbies">): Promise<Tabl
   const [players, track, bets] = await Promise.all([
     getLobbyPlayers(ctx, lobbyId),
     round ? ctx.db.get(round.trackId) : null,
-    round
-      ? ctx.db
-          .query("roundBets")
-          .withIndex("by_round", (q) => q.eq("roundId", round._id))
-          .collect()
-      : [],
+    round ? roundWagers(ctx, round._id) : [],
   ]);
   return { bets, game, lobby, players, round: round ?? null, track };
 }
@@ -53,6 +48,7 @@ function readRound(table: Table, round: Doc<"rounds">, slots: number[]): RoundPo
       proposedIndex: slots[i + 2],
       status: bet.status,
     })),
+    departedTimeline: round.departedTimeline?.map(withWholeYear),
     phase: round.phase,
     placement: placement ? slots[0] : null,
     placementPreview: placementPreview ? slots[1] : null,

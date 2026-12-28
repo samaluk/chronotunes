@@ -84,7 +84,12 @@ for (const mode of disruptions) {
       expect(await saved(page)).toBeNull();
       await expect(page.getByText(/Game created!|Failed to join game|Joined game!/)).toHaveCount(0);
       await action.click();
-      if (join) await expect(page.getByText("No lobby matches that code.")).toBeVisible();
+      if (join)
+        await expect(
+          page
+            .getByRole("region", { name: "Notifications" })
+            .getByText("No lobby matches that code."),
+        ).toBeVisible();
       else await expect(button(page, "Game Settings")).toBeVisible();
       expect(requests).toHaveLength(2);
       expect(errors).toStrictEqual([]);
@@ -235,7 +240,9 @@ test("switching codes clears the offer and another game's nonmember cannot reope
   await codeField(page).fill(second);
   await expect(button(page, "Open existing seat")).toHaveCount(0);
   await button(page, "Join Game").click();
-  await expect(page.getByText("This game has already started.")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("This game has already started."),
+  ).toBeVisible();
   await expect(button(page, "Open existing seat")).toHaveCount(0);
   await expect(nameField(page)).toHaveValue("New draft");
   expect(await saved(page)).toBe("Paz");
@@ -271,7 +278,9 @@ test("a failed Join from a hidden page cannot interrupt a new attempt", async ({
   const release = await second.promise;
   deny();
   release();
-  await expect(page.getByText("No lobby matches that code.")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("No lobby matches that code."),
+  ).toBeVisible();
   await expect(page.getByText("Failed to join game")).toHaveCount(0);
   await expect(nameField(page)).toHaveValue("Corrected");
   expect(joins).toBe(2);
@@ -358,7 +367,12 @@ for (const existing of [false, true]) {
     await page.keyboard.press("Enter");
     try {
       await requested.promise;
-      if (!existing) await expect(page.getByText("Joined game!", { exact: true })).toBeVisible();
+      if (!existing)
+        await expect(
+          page
+            .getByRole("region", { name: "Notifications" })
+            .getByText("Joined game!", { exact: true }),
+        ).toBeVisible();
       await page.keyboard.press("Enter");
       await page.keyboard.press("Enter");
       await expect(nameField(page)).toBeDisabled();

@@ -7,6 +7,26 @@ priv struct Screen {
     status: Option<str>,
     phase: Option<Phase>,
     selected: bool,
+    seated: Option<bool>,
+    archived: Option<bool>,
+    host: Option<bool>,
+    recovering: Option<bool>,
+}
+
+priv fn round_content(s: Screen, phase: str) -> Node {
+    if s.phase == .Some(.Resolved) || s.seated != .Some(false) { return el("port",phase,[]) }
+    if s.archived == .Some(true) {
+        return div("space-y-4",[
+            para("text-muted-foreground text-sm",msg("game.departedTurn")).attr("role","status"),
+            el("port",phase,[])
+        ])
+    }
+    div("space-y-4 text-center",[
+        para("text-sm",msg("game.missingTurn")).attr("role","status"),
+        if s.host == .Some(true) {
+            button("recover","default","",[msg("game.replayTurn")]).disabled(s.recovering == .Some(true))
+        } else { empty() }
+    ])
 }
 
 priv fn screen(s: Screen) -> Node {
@@ -31,7 +51,7 @@ priv fn screen(s: Screen) -> Node {
             el("port","roster",[]),el("port","header",[])
         ]),
         el("ErrorBoundary","",[div("w-full",[
-            div("overflow-hidden rounded-xl border bg-card",[div("fade-in animate-in p-6",[el("port",phase,[])])])
+            div("overflow-hidden rounded-xl border bg-card",[div("fade-in animate-in p-6",[round_content(s,phase)])])
         ])])
     ])
 }

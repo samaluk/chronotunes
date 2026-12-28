@@ -79,3 +79,27 @@ export async function findCurrentRound(ctx: QueryCtx, lobby: Doc<"lobbies">) {
   const game = await ctx.db.get(lobby.activeGameId);
   return game?.currentRoundId ? await ctx.db.get(game.currentRoundId) : null;
 }
+
+export function roundWagers(ctx: QueryCtx, roundId: Id<"rounds">) {
+  return ctx.db
+    .query("roundBets")
+    .withIndex("by_round", (q) => q.eq("roundId", roundId))
+    .collect();
+}
+
+export async function discardGame(ctx: MutationCtx, lobbyId: Id<"lobbies">, gameId: Id<"games">) {
+  const game = await ctx.db.get(gameId);
+  if (game?.lobbyId !== lobbyId) return;
+  const rounds = await ctx.db
+    .query("rounds")
+    .withIndex("by_game", (q) => q.eq("gameId", gameId))
+    .collect();
+  await Promise.all(
+    rounds.map(async (round) => {
+      const bets = await roundWagers(ctx, round._id);
+      await Promise.all(bets.map((bet) => ctx.db.delete(bet._id)));
+      await ctx.db.delete(round._id);
+    }),
+  );
+  await ctx.db.delete(gameId);
+}

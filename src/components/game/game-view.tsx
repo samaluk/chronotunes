@@ -1,6 +1,9 @@
 "use client";
 
-import { useSessionId, useSessionQuery } from "convex-helpers/react/sessions";
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { runTrackedMutation } from "@/lib/run-safely";
+import { useSessionId, useSessionMutation, useSessionQuery } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
 import { useIsClient } from "usehooks-ts";
 
@@ -26,6 +29,9 @@ function GameContent({ pending }: { pending: boolean }) {
     actions,
   } = useGame();
   const renderView = useView();
+  const recover = useSessionMutation(api.lobbies.recoverTurn);
+  const [recovering, setRecovering] = useState(false);
+  const t = useTranslations("game");
   const selected = state.selectedPlayerForTimeline;
   const tree = view({
     screen: {
@@ -35,27 +41,43 @@ function GameContent({ pending }: { pending: boolean }) {
         status: state.game?.status,
         phase: state.currentRound?.phase,
         selected: Boolean(selected),
+        seated: Boolean(state.turnPlayer),
+        archived: Boolean(state.currentRound?.departedTimeline),
+        host: state.me?.isHost,
+        recovering,
       },
     },
   });
-  return renderView(tree, undefined, {
-    collection: selected && (
-      <PlayerTimelineModal open player={selected} onOpenChange={actions.handleModalClose} />
-    ),
-    roster: (
-      <PlayersBar
-        viewerId={state.me?._id}
-        highlightPlayerId={state.currentRound?.turnPlayerId}
-        lobbyId={lobbyId}
-        onPlayerClick={actions.setSelectedPlayerForTimeline}
-      />
-    ),
-    header: <GameHeader />,
-    placing: <PlacingPhaseContent />,
-    betting: <BettingPhaseContent />,
-    resolved: <ResolvedPhaseContent />,
-    standings: <GameResults code={code} lobbyId={lobbyId} />,
-  });
+  return renderView(
+    tree,
+    (event) => {
+      const roundId = state.currentRound?._id;
+      if (event === "recover" && roundId)
+        void runTrackedMutation({
+          mutation: () => recover({ lobbyId, roundId }),
+          errorLabel: t("failedReplay"),
+          setLoading: setRecovering,
+        });
+    },
+    {
+      collection: selected && (
+        <PlayerTimelineModal open player={selected} onOpenChange={actions.handleModalClose} />
+      ),
+      roster: (
+        <PlayersBar
+          viewerId={state.me?._id}
+          highlightPlayerId={state.currentRound?.turnPlayerId}
+          lobbyId={lobbyId}
+          onPlayerClick={actions.setSelectedPlayerForTimeline}
+        />
+      ),
+      header: <GameHeader />,
+      placing: <PlacingPhaseContent />,
+      betting: <BettingPhaseContent />,
+      resolved: <ResolvedPhaseContent />,
+      standings: <GameResults code={code} lobbyId={lobbyId} />,
+    },
+  );
 }
 
 export interface GameViewProps {
@@ -75,9 +97,8 @@ function useGameQueries(code: string, lobbyId: Id<"lobbies">, mounted: boolean) 
   const currentRound = useQuery(api.rounds.getCurrent, haveLobby ? { lobbyId } : "skip");
 
   const turnPlayer = players?.find((p) => p._id === currentRound?.turnPlayerId);
-  const turnPlayerTrackIds: Id<"tracks">[] = turnPlayer?.timeline
-    ? turnPlayer.timeline.map((t) => t.trackId)
-    : [];
+  const timeline = turnPlayer?.timeline ?? currentRound?.departedTimeline ?? [];
+  const turnPlayerTrackIds = timeline.map((t) => t.trackId);
 
   const revealedTracks = useQuery(
     api.tracks.getPublicByIds,

@@ -57,6 +57,7 @@ export const getCurrent = query({
       _creationTime: round._creationTime,
       _id: round._id,
       gameId: round.gameId,
+      departedTimeline: round.departedTimeline?.map(withWholeYear),
       guess: round.guess,
       phase: round.phase,
       placement: round.placement,
