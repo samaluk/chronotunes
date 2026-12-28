@@ -67,6 +67,38 @@ priv struct CodeCheck { code: str, attempt: u64, occupied: bool }
 priv struct CodePlan { code: str, attempt: u64, lookup: bool, error: str }
 
 const CODE_ATTEMPTS: u64 = 10
+const CODE_SIZE: u64 = 6
+
+priv fn code_characters(text: str) -> bool {
+    for i in 0..text.len() {
+        if !std.text.is_ascii_alnum(text.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn fits_code(raw: str, kept: u64) -> bool {
+    let text = clean(raw)
+    code_characters(text) && (text.len() == CODE_SIZE || text.len()+kept <= CODE_SIZE)
+}
+
+priv fn lookup_code(raw: str) -> str {
+    let text = clean(raw)
+    if text.len() != CODE_SIZE || !code_characters(text) { return "" }
+    std.text.upper(text)
+}
+
+priv fn name_error(name: str) -> str {
+    if name.is_empty() { return "displayNameRequired" }
+    let units: u64 = 0
+    let i: u64 = 0
+    while i < name.len() {
+        let ch = std.text.decode_char(name,i)
+        units += if ch.c > 0xffff { 2 } else { 1 }
+        if units > 20 { return "displayNameLength" }
+        i += ch.len
+    }
+    ""
+}
 
 priv fn next_code(seed: u64, previous: Option<CodeCheck>) -> CodePlan {
     let attempt: u64 = 1
@@ -85,7 +117,7 @@ priv fn next_code(seed: u64, previous: Option<CodeCheck>) -> CodePlan {
 priv fn lobby_code(seed: u64) -> str {
     let alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     let result: str = ""
-    for i in 0..6 {
+    for i in 0..CODE_SIZE {
         let index = (seed >> (5 * i)) & 31
         result.push(alphabet[index..index+1])
     }
@@ -106,7 +138,7 @@ priv struct Room {
     changes: Option<Settings>,
     game: Option<str>,
     expected: Option<str>,
-    length: Option<u64>,
+    name: Option<str>,
 }
 
 @derive(std.Json)
@@ -121,6 +153,7 @@ priv struct Reset { status: str, seat: ResetSeat, discard: Option<str> }
 
 @derive(std.Json)
 priv struct Plan {
+    name: str,
     error: str,
     close: bool,
     successor: Option<str>,
@@ -129,10 +162,9 @@ priv struct Plan {
     promotion: Option<Promotion>,
 }
 
-priv fn authorize(r: Room) -> str {
+priv fn authorize(r: Room, name: str) -> str {
     if r.action == "name" {
-        let n = r.length ?? 0
-        if n < 1 || n > 20 { return "Display name must be between 1 and 20 characters" }
+        if !name_error(name).is_empty() { return "Display name must be between 1 and 20 characters" }
         return ""
     }
     if r.action == "join" {
@@ -175,7 +207,8 @@ priv fn authorize(r: Room) -> str {
 }
 
 priv fn room(r: Room) -> Plan {
-    let plan = Plan { error: authorize(r), close: false, successor: .None, settings: .None, reset: .None, promotion: .None }
+    let name = clean(r.name.clone().unwrap_or(""))
+    let plan = Plan { error: authorize(r,name), name, close: false, successor: .None, settings: .None, reset: .None, promotion: .None }
     if !plan.error.is_empty() { return plan }
     if r.action == "leave" && r.host {
         let players = r.remaining.clone().unwrap_or([])

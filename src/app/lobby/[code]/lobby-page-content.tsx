@@ -9,9 +9,10 @@ export interface LobbyPageContentProps {
   code: string;
 }
 
-export function LobbyPageContent({ code }: LobbyPageContentProps) {
+export function LobbyPageContent({ code: raw }: LobbyPageContentProps) {
   const renderView = useView();
-  const { handleCopyCode, handleLeaveLobby, handleStart, lobby, me, players } = useLobbyRoom(code);
+  const { code, handleCopyCode, handleLeaveLobby, handleStart, lobby, me, players } =
+    useLobbyRoom(raw);
   const tree = view({
     lobby: {
       input: {

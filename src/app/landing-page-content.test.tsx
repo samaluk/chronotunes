@@ -85,3 +85,22 @@ it("keeps the form usable after invalid input and an unsuccessful create", async
     ).toBe(false),
   );
 });
+
+it("blocks compatibility characters before the code widget can convert them to ASCII", () => {
+  render(<LandingPageContent />);
+  fireEvent.click(screen.getByRole("button", { name: "t:landing.joinGame" }));
+  const field = screen.getByRole("textbox", { name: "t:landing.lobbyCodeLabel" });
+  const insert = (data: string) =>
+    fireEvent(
+      field,
+      new InputEvent("beforeinput", {
+        data,
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+      }),
+    );
+  expect(insert("a")).toBe(true);
+  expect(insert("ａ")).toBe(false);
+  expect(insert("١")).toBe(false);
+});

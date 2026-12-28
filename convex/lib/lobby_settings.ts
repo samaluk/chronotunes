@@ -66,6 +66,7 @@ export const handover = v.object({
 });
 
 const plan = v.object({
+  name: v.string(),
   promotion: v.union(handover, v.null()),
   error: v.string(),
   close: v.boolean(),
@@ -100,7 +101,7 @@ export interface RoomInput {
   deadline?: number;
   host?: boolean;
   status?: string;
-  length?: number;
+  name?: string;
   member?: boolean;
   same?: boolean;
   target?: boolean;

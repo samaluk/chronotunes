@@ -5,12 +5,14 @@ import { useQuery } from "convex/react";
 import { useTranslations } from "next-intl";
 import { toast } from "@/components/ui/toast-queue";
 
+import { lobbyCode } from "../../../engine/bridge/entry";
 import { api } from "@/convex/_generated/api";
 import { useRouter } from "@/i18n/routing";
 import { useRoomPresence } from "./use-room-presence";
 
 /** Session guard, leave mutation, clipboard action, and room queries. */
-export function useLobbyRoom(code: string) {
+export function useLobbyRoom(raw: string) {
+  const code = lobbyCode(raw);
   const t = useTranslations("lobby");
   const tCommon = useTranslations("common");
   const router = useRouter();
@@ -58,6 +60,7 @@ export function useLobbyRoom(code: string) {
   };
   useRoomPresence(me?.lobbyId);
   return {
+    code,
     handleStart,
     handleCopyCode,
     handleLeaveLobby,

@@ -13,10 +13,9 @@ priv struct EntryEvent {
     session: bool,
     event: str,
     value: str,
-    length: u64,
 }
 @derive(std.Json)
-priv struct EntryView { tree: Node, state: Entry, command: str, error: str }
+priv struct EntryView { tree: Node, state: Entry, command: str, error: str, route: str, size: u64 }
 
 priv fn entry_buttons(s: Entry, disabled: bool) -> Node {
     if !s.joining {
@@ -26,7 +25,7 @@ priv fn entry_buttons(s: Entry, disabled: bool) -> Node {
         ])
     }
     let slots: Vec<Node> = []
-    for i in 0..6 {
+    for i in 0..CODE_SIZE {
         slots.push(el("InputOTPSlot","aspect-square h-auto w-auto flex-1 text-3xl",[]).attr("index","$i").key("$i"))
     }
     div("flex flex-col gap-4",[
@@ -35,7 +34,7 @@ priv fn entry_buttons(s: Entry, disabled: bool) -> Node {
             div("flex w-full items-center justify-center",[
                 el("InputOTP","w-full",[el("InputOTPGroup","w-full",move slots)])
                     .attr("id","joinCode").attr("inputMode","text").attr("pattern","alphanumeric")
-                    .attr("maxLength","6").attr("change","code").attr("text",s.code)
+                    .attr("reject","invalidCode").attr("maxLength","$CODE_SIZE").attr("change","code").attr("text",s.code).disabled(s.busy)
             ])
         ]),
         div("flex justify-between gap-4",[
@@ -61,8 +60,8 @@ priv fn landing_tree(s: Entry, session: bool) -> Node {
                 div("flex w-full max-w-lg flex-col gap-4 rounded-3xl border border-border/60 bg-card/90 p-6 shadow-lg shadow-primary/10 backdrop-blur sm:p-8",[
                     div("flex flex-col gap-2",[
                         el("Label","",[msg("landing.displayNameLabel")]).attr("htmlFor","displayName"),
-                        el("Input","",[]).attr("id","displayName").attr("maxLength","20").attr("type","text")
-                            .attr("placeholder","landing.displayNamePlaceholder").attr("text",s.name).attr("change","name")
+                        el("Input","",[]).attr("id","displayName").attr("type","text")
+                            .attr("placeholder","landing.displayNamePlaceholder").attr("text",s.name).attr("change","name").disabled(s.busy)
                     ]),
                     entry_buttons(s,!session || s.busy)
                 ])
@@ -71,39 +70,43 @@ priv fn landing_tree(s: Entry, session: bool) -> Node {
     ])
 }
 
-priv fn valid_code(code: str) -> bool {
-    let bytes: [u8] = code
-    if bytes.len() != 6 { return false }
-    for c in bytes {
-        if (c < 65 || c > 90) && (c < 50 || c > 57) { return false }
-    }
-    true
-}
-
 priv fn entry(move input: EntryEvent) -> EntryView {
     let s = move input.state
     let error: str = ""
     let command: str = ""
+    let route: str = ""
+    let completion = input.event == "failed" || input.event == "joined" || input.event == "created"
+    if s.busy && !completion { input.event = "" }
     match input.event {
         "name" => s.name = input.value.clone()
         "code" => s.code = input.value.clone()
+        "invalidCode" => { s.code = ""; error = "invalidLobbyCode" }
         "show" => s.joining = true
         "cancel" => { s.joining = false; s.code = "" }
         "failed" => s.busy = false
-        "created" => {
+        "created" | "joined" => {
             s.busy = false
-            if valid_code(input.value) { s.code = input.value.clone(); command = "navigate" }
-            else { error = "invalidLobbyCode" }
+            let code = if input.event == "created" { lookup_code(input.value) } else { lookup_code(s.code) }
+            if code.is_empty() { error = "invalidLobbyCode" }
+            else { s.code = code; command = "navigate" }
         }
-        "joined" => { s.busy = false; command = "navigate" }
         "join" | "create" => {
-            if input.length == 0 { error = "displayNameRequired" }
-            else if input.length > 20 { error = "displayNameLength" }
-            else if s.joining && !valid_code(s.code) { error = "invalidLobbyCode" }
-            else if !input.session { error = "sessionError" }
-            else if !s.busy { s.busy = true; command = if s.joining { "join" } else { "create" } }
+            let name = clean(s.name)
+            let code = lookup_code(s.code)
+            error = name_error(name)
+            if error.is_empty() {
+                if s.joining && code.is_empty() { error = "invalidLobbyCode" }
+                else if !input.session { error = "sessionError" }
+                else {
+                    s.busy = true
+                    s.name = name
+                    s.code = code
+                    command = if s.joining { "join" } else { "create" }
+                }
+            }
         }
         _ => {}
     }
-    EntryView { tree: landing_tree(s,input.session), state: move s, command, error }
+    if command == "join" || command == "navigate" { route = "/lobby/${s.code}" }
+    EntryView { tree: landing_tree(s,input.session), state: move s, command, error, route, size: CODE_SIZE }
 }

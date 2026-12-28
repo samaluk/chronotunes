@@ -15,8 +15,11 @@ export function subscribeToDisplayName(onChange: () => void): () => void {
 
 export function getDisplayName(): string {
   if (displayNameCache === null) {
-    displayNameCache =
-      typeof window === "undefined" ? "" : (localStorage.getItem(DISPLAY_NAME_KEY) ?? "");
+    try {
+      displayNameCache = localStorage.getItem(DISPLAY_NAME_KEY) ?? "";
+    } catch {
+      displayNameCache = "";
+    }
   }
   return displayNameCache;
 }
@@ -25,8 +28,12 @@ export const getEmptyDisplayName = (): string => "";
 
 export function saveDisplayName(name: string): void {
   if (typeof window !== "undefined") {
-    displayNameCache = name.trim();
-    localStorage.setItem(DISPLAY_NAME_KEY, name.trim());
+    displayNameCache = name;
+    try {
+      localStorage.setItem(DISPLAY_NAME_KEY, name);
+    } catch {
+      // Keep the in-memory name when this browser disallows persistence.
+    }
     for (const notify of displayNameSubscribers) {
       notify();
     }

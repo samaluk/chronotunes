@@ -1073,3 +1073,137 @@ test.for([
     });
   },
 );
+
+test("entry uses the editable draft, then derives validation, saved values and navigation from raw input", () => {
+  const name = "🌙".repeat(10);
+  const padded = `\u00a0 ${name}\ufeff`;
+  const state = { name: padded, code: "  aBc012\u3000", joining: true, busy: false };
+  const step = (event: string, value = "", session = true) =>
+    decide({ entry: { input: { state, session, event, value } } });
+  expect(step("name", "  Sol ")).toMatchObject({ state: { name: "  Sol " }, command: "" });
+  expect(step("code", "ab")).toMatchObject({ state: { code: "ab" }, command: "" });
+  expect(step("join")).toMatchObject({
+    state: { name, code: "ABC012", busy: true },
+    command: "join",
+    route: "/lobby/ABC012",
+    error: "",
+  });
+  expect(step("joined")).toMatchObject({ command: "navigate", route: "/lobby/ABC012" });
+  expect(step("created", " abc234 ")).toMatchObject({
+    command: "navigate",
+    route: "/lobby/ABC234",
+  });
+  expect(step("created", "abc/23")).toMatchObject({
+    command: "",
+    error: "invalidLobbyCode",
+    route: "",
+  });
+  expect(step("join", "", false)).toMatchObject({ command: "", error: "sessionError" });
+});
+
+test("stale lengths cannot override the name, code and session error order", () => {
+  const submit = (name: string, length: number, code: string, session: boolean) =>
+    decide({
+      entry: {
+        input: {
+          state: { name, code, busy: false, joining: true },
+          event: "join",
+          value: "",
+          length,
+          session,
+        },
+      },
+    });
+  expect(submit(" \u00a0\ufeff", 3, "", false)).toMatchObject({
+    error: "displayNameRequired",
+    command: "",
+  });
+  expect(submit("🌙".repeat(10) + "x", 0, "", false)).toMatchObject({
+    error: "displayNameLength",
+    command: "",
+  });
+  for (const code of ["abc", "ßa234", "abı234", "ＡBC234", "ABC2345", "AB C23", "ABC-234"]) {
+    expect(submit(" Sol ", 0, code, false)).toMatchObject({
+      error: "invalidLobbyCode",
+      command: "",
+    });
+  }
+  expect(submit(" \u0085 ", 99, " ABC234 ", true)).toMatchObject({
+    command: "join",
+    state: { name: "\u0085" },
+  });
+});
+
+test("create and join validate trimmed UTF-16 names before any writes", async () => {
+  const t = convexTest(schema, modules);
+  const sessionId = asSessionId("cloud");
+  const guest = asSessionId("moon");
+  const name = "🌙".repeat(10);
+  const invalid = [" \u00a0\ufeff", name + "a", "x".repeat(19) + "🌙"];
+  const error = "Display name must be between 1 and 20 characters";
+  for (const displayName of invalid) {
+    await expect(t.mutation(api.lobbies.create, { sessionId, displayName })).rejects.toThrow(error);
+    await expect(
+      t.mutation(api.lobbies.join, { sessionId, displayName, code: "" }),
+    ).rejects.toThrow(error);
+  }
+  expect(await t.run((ctx) => ctx.db.query("lobbies").collect())).toStrictEqual([]);
+  expect(await t.run((ctx) => ctx.db.query("players").collect())).toStrictEqual([]);
+  const { code } = await t.mutation(api.lobbies.create, {
+    sessionId,
+    displayName: ` ${name}\u3000`,
+  });
+  const args = { code: `\ufeff${code.toLowerCase()} \t`, sessionId: guest };
+  for (const displayName of invalid) {
+    await expect(t.mutation(api.lobbies.join, { ...args, displayName })).rejects.toThrow(error);
+  }
+  const { lobbyId } = await t.mutation(api.lobbies.join, {
+    ...args,
+    displayName: " \u2009É Sol\ufeff",
+  });
+  const players = await t.query(api.players.list, { lobbyId });
+  expect(players.map((p) => p.displayName)).toStrictEqual([name, "É Sol"]);
+});
+
+test("saved codes address the same room for reads, settings, transfer and leave without renaming legacy players", async () => {
+  const t = convexTest(schema, modules);
+  const sessionId = asSessionId("legacy");
+  const legacy = "  Existing  ";
+  const { id } = await factories.lobbies.create(t, sessionId, legacy, { code: "ISS012" });
+  const code = "\u00a0iss012\ufeff";
+  expect(await t.query(api.lobbies.get, { code })).toMatchObject({ _id: id, code: "ISS012" });
+  for (const invalid of ["ıSS012", "Iß012", "IſS012"]) {
+    expect(await t.query(api.lobbies.get, { code: invalid })).toBeNull();
+    await expect(t.mutation(api.lobbies.leave, { sessionId, code: invalid })).rejects.toThrow(
+      "Lobby not found",
+    );
+  }
+  const guest = asSessionId("guest");
+  await t.mutation(api.lobbies.join, { sessionId: guest, code, displayName: " Mira " });
+  await t.mutation(api.lobbies.updateSettings, { sessionId, code, settings: { startingCoins: 4 } });
+  expect(await t.query(api.lobbies.get, { code })).toMatchObject({
+    settings: { startingCoins: 4 },
+  });
+  await t.mutation(api.lobbies.transferHost, { sessionId, code, newHostSessionId: guest });
+  const players = await t.query(api.players.list, { lobbyId: id });
+  expect(players.map((p) => [p.displayName, p.isHost])).toStrictEqual([
+    [legacy, false],
+    ["Mira", true],
+  ]);
+  await t.mutation(api.lobbies.leave, { sessionId: guest, code });
+  expect(await t.query(api.players.list, { lobbyId: id })).toMatchObject([
+    { displayName: legacy, isHost: true },
+  ]);
+});
+
+test("pending room commands ignore edits until a failed request restores the submitted draft", () => {
+  for (const joining of [false, true]) {
+    const state = { joining, busy: true, name: "Nia", code: joining ? "ABC234" : "" };
+    const step = (event: string, value: string) =>
+      decide({ entry: { input: { state, event, value, session: true } } });
+    for (const event of ["name", "code", "invalidCode", "cancel", "show", "create", "join"]) {
+      expect(step(event, "Nina")).toMatchObject({ state, command: "", error: "", route: "" });
+    }
+    expect(step("failed", "")).toMatchObject({ state: { ...state, busy: false }, command: "" });
+  }
+});

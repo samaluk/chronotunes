@@ -7,7 +7,7 @@ import { toast } from "@/components/ui/toast-queue";
 import { api } from "@/convex/_generated/api";
 import { saveDisplayName } from "@/components/landing/display-name-store";
 import { useRouter } from "@/i18n/routing";
-import { record, element } from "@/components/blood/view";
+import { record, element, type Element } from "@/components/blood/view";
 import { decide } from "../../../engine/bridge/wasm";
 
 interface Entry {
@@ -16,32 +16,42 @@ interface Entry {
   busy: boolean;
   joining: boolean;
 }
+
+function isEntry(value: unknown): value is Entry {
+  return (
+    record(value) &&
+    typeof value["name"] === "string" &&
+    typeof value["code"] === "string" &&
+    typeof value["busy"] === "boolean" &&
+    typeof value["joining"] === "boolean"
+  );
+}
+
+interface EntryResult {
+  tree: Element;
+  state: Entry;
+  command: string;
+  size: number;
+  route: string;
+  error: string;
+}
+
+function isResult(value: unknown): value is EntryResult {
+  return (
+    record(value) &&
+    element(value["tree"]) &&
+    isEntry(value["state"]) &&
+    typeof value["command"] === "string" &&
+    typeof value["size"] === "number" &&
+    typeof value["route"] === "string" &&
+    typeof value["error"] === "string"
+  );
+}
+
 function entry(state: Entry, session: boolean, event = "", value = "") {
-  const next = decide({
-    entry: { input: { state, session, event, value, length: state.name.trim().length } },
-  });
-  if (
-    !record(next) ||
-    !element(next["tree"]) ||
-    typeof next["command"] !== "string" ||
-    typeof next["error"] !== "string"
-  )
-    throw new Error("Invalid entry response");
-  const s = next["state"];
-  if (
-    !record(s) ||
-    typeof s["name"] !== "string" ||
-    typeof s["code"] !== "string" ||
-    typeof s["busy"] !== "boolean" ||
-    typeof s["joining"] !== "boolean"
-  )
-    throw new Error("Invalid entry state");
-  return {
-    tree: next["tree"],
-    command: next["command"],
-    error: next["error"],
-    state: { name: s["name"], code: s["code"], busy: s["busy"], joining: s["joining"] },
-  };
+  const next = decide({ entry: { input: { state, session, event, value } } });
+  if (!isResult(next)) throw new Error("Invalid entry response");
+  return next;
 }
 
 export function useLobbyActions(stored: string) {
@@ -53,31 +63,26 @@ export function useLobbyActions(stored: string) {
   const [draft, setDraft] = useState<Entry | null>(null);
   const state = draft ?? { name: stored, code: "", busy: false, joining: false };
   const session = Boolean(sessionId);
-  const apply = (next: ReturnType<typeof entry>) => {
+  const apply = (next: EntryResult) => {
     setDraft(next.state);
-    if (next.error) toast.error(t(next.error, { length: 6 }));
+    if (next.error) toast.error(t(next.error, { length: next.size }));
     if (next.command === "navigate") {
-      const { code, joining } = next.state;
+      const { code, joining, name } = next.state;
+      saveDisplayName(name);
       if (joining) toast.success(t("joinedGame"));
       else toast.success(t("gameCreated"), { description: t("shareCode", { code }) });
-      router.push(`/lobby/${code}`);
+      router.push(next.route);
     }
   };
   const dispatch = async (event: string, _index: number, value: string) => {
-    const next = entry(
-      event === "join" ? { ...state, code: state.code.toUpperCase() } : state,
-      session,
-      event,
-      value,
-    );
+    const next = entry(state, session, event, value);
     apply(next);
-    if (!next.command || !sessionId) return;
+    if (!sessionId || (next.command !== "join" && next.command !== "create")) return;
     const { name, code } = next.state;
-    const args = { displayName: name.trim(), sessionId };
+    const args = { displayName: name, sessionId };
     try {
-      saveDisplayName(name);
       if (next.command === "join") {
-        router.prefetch(`/lobby/${code}`);
+        router.prefetch(next.route);
         await join({ ...args, code });
         apply(entry(next.state, session, "joined"));
       } else {

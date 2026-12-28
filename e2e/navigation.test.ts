@@ -122,3 +122,43 @@ test("joins an instant lobby shell, restores it offline, and resolves live state
     await expect(page.getByLabel("Display Name")).toHaveValue("Listener");
   });
 });
+
+test("a delayed create or join failure unlocks the submitted fields for a corrected retry", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const convex = await installConvexFixture(page);
+  await context.addCookies([{ name: "locale", value: "en", url: baseURL }]);
+  await page.goto("/");
+  const name = page.getByRole("textbox", { name: "Display Name" });
+  const join = page.getByRole("button", { name: "Join Game", exact: true });
+  await name.fill("Nia");
+  const creating = convex.holdNextMutation();
+  await page.getByRole("button", { name: "Create Game", exact: true }).click();
+  const failCreate = await creating;
+  await expect(name).toBeDisabled();
+  failCreate();
+  await expect(name).toBeEnabled();
+  await expect(name).toHaveValue("Nia");
+  await join.click();
+  const code = page.getByRole("textbox", { name: "Lobby Code" });
+  await code.pressSequentially("abc235");
+  const joining = convex.holdNextMutation();
+  await join.click();
+  const failJoin = await joining;
+  await expect(name).toBeDisabled();
+  await expect(code).toBeDisabled();
+  failJoin();
+  await expect(name).toBeEnabled();
+  await expect(code).toBeEnabled();
+  await expect(name).toHaveValue("Nia");
+  await expect(code).toHaveValue("ABC235");
+  await name.fill("Nina");
+  await code.press("ControlOrMeta+a");
+  await code.pressSequentially("abc234");
+  await join.click();
+  await page.waitForURL("/lobby/ABC234");
+  await page.goto("/");
+  await expect(name).toHaveValue("Nina");
+});
