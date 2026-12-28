@@ -47,7 +47,7 @@ function decodePatch(value: string) {
   return record(patch) ? patch : undefined;
 }
 
-export function useLobbyRoom(raw: string, committing: boolean) {
+export function useLobbyRoom(raw: string) {
   const code = lobbyCode(raw);
   const [sessionId] = useSessionId();
   const lobby = useQuery(api.lobbies.get, code ? { code } : "skip");
@@ -57,8 +57,7 @@ export function useLobbyRoom(raw: string, committing: boolean) {
     lobby?._id && sessionId ? { lobbyId: lobby._id, sessionId } : "skip",
   );
   useRoomPresence(me?.lobbyId);
-  const { tree, send } = useRoomActions({
-    committing,
+  const { tree, send, report } = useRoomActions({
     id: lobby?._id,
     code,
     status: lobby?.status,
@@ -84,5 +83,5 @@ export function useLobbyRoom(raw: string, committing: boolean) {
     }
     send({ token, ok: true });
   };
-  return { code, lobby, tree, dispatch };
+  return { code, lobby, tree, dispatch, report };
 }

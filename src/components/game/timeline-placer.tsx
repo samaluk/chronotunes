@@ -1,6 +1,6 @@
 "use client";
 import { useRoundActions } from "./use-round-actions";
-import { useContext, useLayoutEffect } from "react";
+import { useContext } from "react";
 import { PlacementStatus } from "./game-context";
 
 import { useSessionMutation } from "convex-helpers/react/sessions";
@@ -32,7 +32,7 @@ export function TimelinePlacer({
   const submit = useSessionMutation(api.rounds.submitPlacement);
   const move = { lobbyId, roundId };
   const report = useContext(PlacementStatus);
-  const { ui, dispatch, lookup, committing } = useRoundActions(
+  const { ui, dispatch, lookup } = useRoundActions(
     {
       scope: {
         lobby: lobbyId,
@@ -64,12 +64,8 @@ export function TimelinePlacer({
       },
       submit: ({ index }) => submit({ ...move, expectedIndex: index }),
     },
+    report,
   );
-  useLayoutEffect(() => {
-    if (!report || !committing) return;
-    report(true);
-    return () => report(false);
-  }, [report, committing]);
   useShortcuts(lookup, dispatch);
   return render(ui.tree, dispatch);
 }

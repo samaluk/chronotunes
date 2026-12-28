@@ -66,7 +66,7 @@ async function pickRoles(seats: Awaited<ReturnType<typeof seat>>[], code: string
   if (!turn) throw new Error("Missing turn");
   const [owner, other] = seats.filter((s) => s !== turn);
   if (owner !== seats[0]) await makeGuestHost(seats[0].page, code, owner.name);
-  return { turn: turn.page, owner, other: other.page, lobbyId };
+  return { turn: turn.page, turnName: turn.name, code, owner, other: other.page, lobbyId };
 }
 
 async function deal(
@@ -263,36 +263,83 @@ for (const delivery of ["normal", "delayed", "rejected"]) {
   });
 }
 
-for (const outcome of ["keyboard", "button", "failed", "unconfirmed"]) {
+async function confirmAndLeave(turn: Page, click: boolean) {
+  const confirm = await button(turn, en.placing.confirmPlacement).elementHandle();
+  await button(turn, "Leave").evaluate(
+    (leave: HTMLButtonElement, { confirm, click }) => {
+      if (!(confirm instanceof HTMLButtonElement) || !confirm.isConnected)
+        throw new Error("Missing placement control");
+      const press = (key: string) =>
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }),
+        );
+      press("ArrowDown");
+      if (click) confirm.click();
+      else press("Enter");
+      leave.click();
+      leave.click();
+    },
+    { confirm, click },
+  );
+}
+
+for (const outcome of [
+  "keyboard",
+  "button",
+  "failed",
+  "unconfirmed",
+  "rapid Enter",
+  "rapid click",
+  "rapid rejection",
+]) {
   test(`Leave respects placement confirmation (${outcome})`, async ({ browser, context }) => {
     await using second = await browser.newContext({ serviceWorkers: "block" });
     await using third = await browser.newContext({ serviceWorkers: "block" });
     const errors: string[] = [];
     const { hold, capture } = heldActions();
-    const { turn, owner } = await deal([context, second, third], errors, hold);
+    const { turn, owner, turnName, code, lobbyId } = await deal(
+      [context, second, third],
+      errors,
+      hold,
+    );
     const leave = button(turn, "Leave");
     await expect(button(owner.page, en.game.resumeRound)).toBeEnabled();
     await expect(button(turn, en.placing.confirmPlacement)).toBeEnabled();
     await expect(owner.page.getByRole("button", { name: /^Before /, pressed: true })).toBeVisible();
+    const rapid = outcome.startsWith("rapid");
+    if (outcome === "rapid click") {
+      await makeGuestHost(owner.page, code, turnName);
+      await expect(button(owner.page, en.game.resumeRound)).toHaveCount(0);
+    }
     const preview = capture("rounds:setPlacementPreview");
-    await turn.keyboard.press("ArrowDown");
+    const confirm = capture("rounds:submitPlacement");
+    const departures = capture("lobbies:leave");
+    if (rapid) await confirmAndLeave(turn, outcome === "rapid click");
+    else await turn.keyboard.press("ArrowDown");
     const pending = await preview.first;
     if (outcome === "unconfirmed") {
+      departures.stop();
       await expect(leave).toBeEnabled();
       await leave.click();
       await expect(turn.getByLabel("Display Name")).toBeVisible();
       pending.reject();
     } else {
-      const confirm = capture("rounds:submitPlacement");
       if (outcome === "button") await button(turn, en.placing.confirmPlacement).click();
-      else await turn.keyboard.press("Enter");
+      else if (!rapid) await turn.keyboard.press("Enter");
       await expect(leave).toBeDisabled();
-      if (outcome !== "failed") {
+      expect(departures.frames).toHaveLength(0);
+      expect(confirm.frames).toHaveLength(0);
+      if (outcome !== "failed" && outcome !== "rapid rejection") {
         pending.forward();
         const submitting = await confirm.first;
         await expect(leave).toBeDisabled();
+        expect(departures.frames).toHaveLength(0);
+        expect(confirm.frames).toHaveLength(1);
         submitting.forward();
         await expect(button(owner.page, en.betting.openSlot)).toBeEnabled();
+        expect(
+          (await client.query(api.rounds.getCurrent, { lobbyId }))?.placement?.proposedIndex,
+        ).toBe(1);
       } else {
         pending.reject();
         await expect(toast(turn, en.placing.failedPreview)).toBeVisible();
@@ -300,6 +347,8 @@ for (const outcome of ["keyboard", "button", "failed", "unconfirmed"]) {
         expect(confirm.frames).toHaveLength(0);
       }
       await expect(leave).toBeEnabled();
+      expect(departures.frames).toHaveLength(0);
+      departures.stop();
       await leave.click();
       await expect(turn.getByLabel("Display Name")).toBeVisible();
     }

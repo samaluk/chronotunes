@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "../ui/toast-queue";
 import { useRouter } from "@/i18n/routing";
 import { roomStep, type RoomAction, type RoomSnapshot, type RoomState } from "./room-actions";
@@ -9,7 +9,14 @@ import { roomStep, type RoomAction, type RoomSnapshot, type RoomState } from "./
 export function useRoomActions(input: RoomSnapshot) {
   const feedback = useFeedback();
   const [state, setState] = useState<RoomState>(null);
-  const current = roomStep(input, state);
+  const [committing, setCommitting] = useState(false);
+  const placement = useRef(false);
+  const report = useCallback((pending: boolean) => {
+    // Leave may arrive in the same task as confirmation, before the button repaints.
+    placement.current = pending;
+    setCommitting(pending);
+  }, []);
+  const current = roomStep({ ...input, committing }, state);
   if (current.reset) setState(current.state);
   const live = useRef<((action: RoomAction) => ReturnType<typeof roomStep>) | null>(null);
 
@@ -18,7 +25,7 @@ export function useRoomActions(input: RoomSnapshot) {
   useLayoutEffect(() => {
     let snapshot = current.state;
     live.current = (action) => {
-      const next = roomStep(input, snapshot, action);
+      const next = roomStep({ ...input, committing: placement.current }, snapshot, action);
       snapshot = next.state;
       setState(snapshot);
       feedback(next);
@@ -28,7 +35,7 @@ export function useRoomActions(input: RoomSnapshot) {
       live.current = null;
     };
   });
-  return { tree: current.tree, send: (action: RoomAction) => live.current?.(action) };
+  return { tree: current.tree, report, send: (action: RoomAction) => live.current?.(action) };
 }
 
 function useFeedback() {
