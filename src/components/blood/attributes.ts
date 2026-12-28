@@ -1,4 +1,4 @@
-import { decide } from "../../../engine/bridge/wasm";
+import { codeInput } from "./code-input";
 import type { ChangeEvent } from "react";
 import type { useTranslations } from "next-intl";
 
@@ -23,58 +23,30 @@ function slider(props: Props, t: Translate, dispatch: Dispatch) {
   };
 }
 
-function unselectedLength(input: HTMLInputElement) {
-  const { selectionStart, selectionEnd, value } = input;
-  return value.length - ((selectionEnd ?? 0) - (selectionStart ?? 0));
-}
-
-function insertedText(event: ClipboardEvent | InputEvent) {
-  if ("clipboardData" in event) return event.clipboardData?.getData("text/plain");
-  return event.data ?? event.dataTransfer?.getData("text/plain");
-}
-
-// The OTP widget folds Unicode and truncates pasted text before its change callback.
-function captureInsertion(reject: () => void) {
-  return (root: HTMLElement | null) => {
-    if (!root) return;
-    const check = (event: ClipboardEvent | InputEvent) => {
-      const input = event.target;
-      if (!(input instanceof HTMLInputElement)) return;
-      const raw = insertedText(event);
-      if (!raw) return;
-      const kept = unselectedLength(input);
-      if (decide({ codeEdit: { raw, kept } }) === true) return;
-      event.preventDefault();
-      event.stopPropagation();
-      reject();
-    };
-    root.addEventListener("paste", check, true);
-    root.addEventListener("beforeinput", check, true);
-    return () => {
-      root.removeEventListener("paste", check, true);
-      root.removeEventListener("beforeinput", check, true);
-    };
-  };
-}
-
 function control(tag: string, props: Props, t: Translate, dispatch: Dispatch) {
   const change = (value: string) => dispatch(props["change"], 0, value);
   switch (tag) {
+    case "ReadOnlyInput":
+      return {
+        value: props["text"],
+        readOnly: true,
+        onFocus: (event: ChangeEvent<HTMLInputElement>) => event.target.select(),
+      };
     case "Input":
       return {
         value: props["text"],
         placeholder: t(props["placeholder"]),
         onChange: (event: ChangeEvent<HTMLInputElement>) => change(event.target.value),
       };
-    case "InputOTP":
+    case "CodeInput":
       return {
-        value: props["text"],
-        maxLength: Number(props["maxLength"]),
-        onValueChange: change,
-        ref: captureInsertion(() => dispatch(props["reject"], 0, "")),
+        defaultValue: props["text"],
+        autoComplete: "one-time-code",
+        autoCapitalize: "off",
+        autoCorrect: "off",
+        spellCheck: false,
+        ref: codeInput(props["text"], change, () => dispatch(props["reject"], 0, "")),
       };
-    case "InputOTPSlot":
-      return { index: Number(props["index"]) };
     case "Slider":
       return slider(props, t, dispatch);
     case "Switch":

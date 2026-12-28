@@ -76,9 +76,12 @@ priv fn code_characters(text: str) -> bool {
     true
 }
 
-priv fn fits_code(raw: str, kept: u64) -> bool {
-    let text = clean(raw)
-    code_characters(text) && (text.len() == CODE_SIZE || text.len()+kept <= CODE_SIZE)
+priv fn code_edit(raw: str, before: str, after: str, paste: bool) -> Option<str> {
+    let text = if paste { clean(raw) } else { raw.clone() }
+    if !code_characters(text) { return .None }
+    if paste && text.len() == CODE_SIZE { return .Some(text) }
+    if before.len()+text.len()+after.len() > CODE_SIZE { return .None }
+    .Some("${before}${text}${after}")
 }
 
 priv fn lookup_code(raw: str) -> str {

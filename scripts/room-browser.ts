@@ -1,3 +1,7 @@
+import { ConvexHttpClient } from "convex/browser";
+import { validate } from "convex-helpers/validators";
+import { vSessionId } from "convex-helpers/server/sessions";
+import { api } from "../convex/_generated/api.js";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 
 // The separate, disposable Convex instance has four fictional tracks, all with
@@ -11,6 +15,7 @@ export async function seat(
   name: string,
   errors: string[],
   onHeartbeat?: () => void,
+  hold?: (path: string, reject: () => void) => boolean,
 ) {
   const presence = Promise.withResolvers<void>();
   const page = await context.newPage();
@@ -30,6 +35,31 @@ export async function seat(
     const server = socket.connectToServer();
     socket.onMessage((frame) => {
       if (typeof frame === "string" && frame.includes('"presence:sendHeartbeat"')) onHeartbeat?.();
+      if (hold && typeof frame === "string") {
+        const message: unknown = JSON.parse(frame);
+        if (
+          typeof message === "object" &&
+          message !== null &&
+          "type" in message &&
+          message.type === "Mutation" &&
+          "udfPath" in message &&
+          typeof message.udfPath === "string" &&
+          "requestId" in message &&
+          typeof message.requestId === "number" &&
+          hold(message.udfPath, () => {
+            socket.send(
+              JSON.stringify({
+                type: "MutationResponse",
+                requestId: message.requestId,
+                success: false,
+                result: "Denied",
+                logLines: [],
+              }),
+            );
+          })
+        )
+          return;
+      }
       server.send(frame);
     });
     server.onMessage((frame) => {
@@ -48,4 +78,17 @@ export async function join(page: Page, code: string) {
   await page.getByRole("textbox", { name: "Lobby Code" }).pressSequentially(code.toLowerCase());
   await button(page, "Join Game").click();
   await page.waitForURL(`**/lobby/${code}`);
+}
+
+// Use the public transfer mutation to select the desired role after a random deal.
+export async function makeGuestHost(host: Page, code: string) {
+  const client = new ConvexHttpClient("http://127.0.0.1:37853");
+  const raw = await host.evaluate(() => localStorage.getItem("chronotunes-session-id"));
+  const sessionId: unknown = raw && JSON.parse(raw);
+  const lobby = await client.query(api.lobbies.get, { code });
+  if (!lobby || !validate(vSessionId, sessionId)) throw new Error("Missing host");
+  const players = await client.query(api.players.list, { lobbyId: lobby._id });
+  const guest = players.find((p) => !p.isHost);
+  if (!guest) throw new Error("Missing guest");
+  await client.mutation(api.lobbies.transferHost, { code, sessionId, newHostPlayerId: guest._id });
 }

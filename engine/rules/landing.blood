@@ -26,15 +26,16 @@ priv fn entry_buttons(s: Entry, disabled: bool) -> Node {
     }
     let slots: Vec<Node> = []
     for i in 0..CODE_SIZE {
-        slots.push(el("InputOTPSlot","aspect-square h-auto w-auto flex-1 text-3xl",[]).attr("index","$i").key("$i"))
+        slots.push(el("span","aspect-square flex-1 border-y border-r border-input shadow-xs first:rounded-l-md first:border-l last:rounded-r-md dark:bg-input/30",[]).key("$i"))
     }
     div("flex flex-col gap-4",[
         div("flex flex-col gap-2",[
             el("Label","",[msg("landing.lobbyCodeLabel")]).attr("htmlFor","joinCode"),
-            div("flex w-full items-center justify-center",[
-                el("InputOTP","w-full",[el("InputOTPGroup","w-full",move slots)])
-                    .attr("id","joinCode").attr("inputMode","text").attr("pattern","alphanumeric")
-                    .attr("reject","invalidCode").attr("maxLength","$CODE_SIZE").attr("change","code").attr("text",s.code).disabled(s.busy)
+            div("relative w-full overflow-clip rounded-md [container-type:inline-size] focus-within:ring-3 focus-within:ring-ring/50",[
+                div("flex w-full",move slots).attr("aria-hidden","true"),
+                el("CodeInput","absolute inset-y-0 left-0 w-[calc(100%+100cqw/12)] bg-transparent pl-[calc(100cqw/12-0.5ch)] font-mono text-3xl tracking-[calc(100cqw/6-1ch)] outline-none disabled:opacity-50",[])
+                    .attr("id","joinCode").attr("inputMode","text").attr("type","text")
+                    .attr("reject","invalidCode").attr("change","code").attr("text",s.code).disabled(s.busy)
             ])
         ]),
         div("flex justify-between gap-4",[

@@ -113,6 +113,9 @@ test("two players can paste padded names and codes and reopen the same lobby", a
   const url = new URL(host.url());
   const code = url.pathname.split("/").at(-1);
   if (!code) throw new Error("Missing room code");
+  await button(host, "Copy Code").click();
+  await expect(host.getByText("Copied!", { exact: true })).toBeVisible();
+  expect(await host.evaluate(() => navigator.clipboard.readText())).toBe(code);
   await button(guest, "Join Game").click();
   const input = guest.getByRole("textbox", { name: "Lobby Code" });
   await input.pressSequentially("ab");

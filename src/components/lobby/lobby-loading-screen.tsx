@@ -1,8 +1,9 @@
 "use client";
-import { useView, view } from "@/components/blood/view";
+import { useView } from "@/components/blood/view";
+import { roomStep } from "./room-actions";
 export function LobbyLoadingScreen() {
   const renderView = useView();
   return renderView(
-    view({ lobby: { input: { pending: true, missing: false, players: [], code: "pending" } } }),
+    roomStep({ pending: true, missing: false, players: [], code: "pending" }, null).tree,
   );
 }

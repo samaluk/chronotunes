@@ -47,6 +47,7 @@
     "share": "Share",
     "shareCode": "Share Code",
     "copyCode": "Copy Code",
+    "manualCopy": "Clipboard unavailable. Select the code and copy manually.",
     "copiedToClipboard": "Lobby code copied to clipboard",
     "leave": "Leave",
     "leftLobby": "Left lobby",
