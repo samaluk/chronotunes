@@ -28,7 +28,8 @@ function seat(player: Player) {
 export function BettingPanel(props: Readonly<BettingPanelProps>) {
   const { lobbyId, roundId, me } = props;
   const render = useView();
-  const bets = useQuery(api.bets.listForRound, { lobbyId }) ?? [];
+  const saved = useQuery(api.bets.listForRound, { lobbyId });
+  const bets = saved ?? [];
   const resume = useSessionMutation(api.lobbies.resumeRound);
   const preview = useSessionMutation(api.bets.preview);
   const lock = useSessionMutation(api.bets.lockIn);
@@ -49,7 +50,7 @@ export function BettingPanel(props: Readonly<BettingPanelProps>) {
         round: roundId,
         busy: "",
         notice: false,
-        loaded: Boolean(props.track),
+        loaded: Boolean(props.track) && saved !== undefined,
         live: props.showLiveBets,
       },
       scope: {

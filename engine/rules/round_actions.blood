@@ -10,9 +10,12 @@ priv struct Decision {
 priv struct Panel { scope: Decision, placing: Option<Placing>, betting: Option<Betting> }
 
 @derive(std.Json, Eq)
+priv struct Preview { token: u64, index: i64 }
+
+@derive(std.Json, Eq)
 priv struct Attempt {
     scope: Decision, serial: u64, token: u64, command: str, queued: str,
-    initialized: bool, published: bool, server: Option<i64>, target: Option<i64>, earlier: Vec<i64>,
+    initialized: bool, published: bool, server: Option<i64>, target: Option<i64>, earlier: Vec<Preview>,
     declined: bool, lost: Option<i64>, notice: u64, shake: Option<i64>, shaking: u64,
 }
 
@@ -70,18 +73,22 @@ priv fn open_bet(b: Betting, r: Rights, i: i64) -> bool {
         visible_slot(b.placement) != .Some(i) && !occupied(b,r,i)
 }
 
-// A subscription can publish the chosen slot before its mutation settles.
-// Intermediate previews from the same sequence must not displace the final pick.
+// A subscription can skip intermediate updates or visit the same slot twice.
+// Consume the earliest matching request before treating a value as the final pick.
 priv fn observe_slot(mut s: Attempt, server: Option<i64>) {
     if server == s.server { return }
     s.server = server
     if server is .Some(i) {
-        if s.target == server {
-            s.published = true
-            if !previewing(s.command) { s.target = .None; s.earlier = [] }
+        if s.earlier.find_index({ p => p.index == i }) is .Some(at) {
+            s.earlier = [s.earlier[j].clone() for j in (at+1)..s.earlier.len()]
             return
         }
-        if !s.published && s.earlier.contains(i) { return }
+        if s.target == server {
+            s.published = true
+            s.earlier = []
+            if !previewing(s.command) { s.target = .None }
+            return
+        }
     }
     forget_pick(mut s)
 }
@@ -142,8 +149,8 @@ priv fn issue(mut reply: ActionReply, name: str, index: Option<i64>) {
 priv fn select_slot(mut reply: ActionReply, name: str, index: i64) {
     let pick: Option<i64> = .Some(index)
     if reply.state.target == pick || (reply.state.target.is_none() && reply.state.server == pick) { return }
-    if reply.state.target is .Some(previous) && !reply.state.earlier.contains(previous) {
-        reply.state.earlier.push(previous)
+    if reply.state.target is .Some(previous) && !reply.state.published {
+        reply.state.earlier.push(Preview { token:reply.state.token, index:previous })
     }
     reply.state.published = false
     reply.state.target = pick
@@ -199,7 +206,12 @@ priv fn act_placing(mut reply: ActionReply, p: Placing, name: str, index: Option
 }
 
 priv fn complete_action(mut reply: ActionReply, a: InputEvent) {
-    if reply.state.token == 0 || a.token != .Some(reply.state.token) { return }
+    if reply.state.token == 0 || a.token != .Some(reply.state.token) {
+        if a.ok == .Some(false) {
+            reply.state.earlier = [p.clone() for p in reply.state.earlier if a.token != .Some(p.token)]
+        }
+        return
+    }
     let name = reply.state.command.clone()
     let queued = reply.state.queued.clone()
     clear_request(mut reply.state)

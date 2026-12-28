@@ -305,3 +305,98 @@ test("changing hosts cannot restore a stale slot for a player still placing", ()
   expect(step({ event: "submit" }, promoted)).toMatchObject({ command: "" });
   expect(step({ token: 1, ok: true }, promoted)).toMatchObject({ command: "submit", index: 1 });
 });
+
+function previewPanel(event: string, index = 0) {
+  const cards = [card, { ...card, year: 1999, trackId: "lake" }];
+  if (event === "submit") return { scope, placing: { ...placer, preview: index, timeline: cards } };
+  const me = { _id: "river", displayName: "River", isHost: false, coins: 1 };
+  const bet = {
+    playerId: me._id,
+    playerDisplayName: me.displayName,
+    proposedIndex: index,
+    lockedIn: false,
+    declinedToBet: false,
+  };
+  return {
+    scope: { ...scope, phase: "betting", viewer: me._id, host: false },
+    betting: {
+      round: scope.round,
+      me,
+      turn: scope.turn,
+      players: [me],
+      placement: 0,
+      bets: index ? [bet] : [],
+      timeline: cards,
+      known: [],
+      busy: "",
+      loaded: true,
+      notice: false,
+    },
+  };
+}
+
+for (const event of ["submit", "lock", "cancel", "decline"]) {
+  for (const mode of ["ordered", "grouped", "coalesced"]) {
+    for (const sequence of [
+      [1, 2, 1],
+      [2, 1, 2],
+      [1, 2, 1, 2],
+      [2, 1, 2, 1],
+      [1, 2, 1, 2, 1],
+      [2, 1, 2, 1, 2],
+    ]) {
+      test(`${event} confirms ${sequence.join(" → ")} once with ${mode} previews`, () => {
+        const { length } = sequence;
+        const index = sequence[length - 1];
+        const step = controls(previewPanel(event));
+        for (const [i, pick] of sequence.entries()) {
+          expect(step({ event: "preview", index: pick })).toMatchObject({
+            token: i + 1,
+            index: pick,
+          });
+        }
+        expect(step({ event })).toMatchObject({ command: "" });
+        for (const [i, pick] of sequence.entries()) {
+          if (mode === "coalesced" && i < length - 1) continue;
+          const snapshot = previewPanel(event, pick);
+          const signals: object[] = [{}];
+          if (mode === "ordered" && i < length - 1) signals.push({ token: i + 1, ok: true });
+          for (const signal of signals)
+            expect(step(signal, snapshot)).toMatchObject({
+              command: "",
+              busy: true,
+              ui: { selected: index },
+            });
+        }
+        const last = previewPanel(event, index);
+        for (let token = 1; token < length; token++)
+          expect(step({ token, ok: true }, last)).toMatchObject({ command: "", busy: true });
+        expect(step({ token: length, ok: true }, last)).toMatchObject({ command: event, index });
+        expect(step({ token: length, ok: true }, last)).toMatchObject({ command: "" });
+      });
+    }
+  }
+}
+
+test("a prior publication cannot authorize a rejected return to that slot", () => {
+  const step = controls(previewPanel("submit"));
+  for (const index of [1, 2, 1]) step({ event: "preview", index });
+  step({ event: "submit" });
+  const first = previewPanel("submit", 1);
+  step({}, first);
+  expect(step({ token: 3, ok: false }, first)).toMatchObject({
+    command: "",
+    error: "placing.failedPreview",
+    busy: false,
+  });
+});
+
+test("a rejected intermediate preview cannot hide a later change from another tab", () => {
+  const step = controls(previewPanel("lock"));
+  for (const index of [1, 2, 1]) step({ event: "preview", index });
+  step({ event: "lock" });
+  expect(step({ token: 2, ok: false })).toMatchObject({ error: "", busy: true });
+  const other = previewPanel("lock", 2);
+  expect(step({}, other)).toMatchObject({ busy: false, ui: { selected: 2 } });
+  expect(step({ token: 3, ok: true }, other)).toMatchObject({ command: "" });
+});

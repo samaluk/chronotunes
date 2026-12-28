@@ -1,5 +1,4 @@
 "use client";
-import { useState } from "react";
 import { PlacementStatus } from "@/components/game/game-context";
 import { GameView } from "@/components/game/game-view";
 import { useLobbyRoom } from "@/components/lobby/use-lobby-room";
@@ -12,8 +11,7 @@ export interface LobbyPageContentProps {
 
 export function LobbyPageContent({ code: raw }: LobbyPageContentProps) {
   const renderView = useView();
-  const [committing, report] = useState(false);
-  const { code, lobby, tree, dispatch } = useLobbyRoom(raw, committing);
+  const { code, lobby, tree, dispatch, report } = useLobbyRoom(raw);
   return renderView(tree, dispatch, {
     locale: <LocaleSwitcher />,
     game: lobby && (

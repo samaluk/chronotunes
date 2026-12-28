@@ -92,7 +92,11 @@ function useExpiry(receiver: Receiver, expired: number, delay: number) {
   }, [receiver, expired, delay]);
 }
 
-export function useRoundActions(input: RoundInput, bindings: Bindings) {
+export function useRoundActions(
+  input: RoundInput,
+  bindings: Bindings,
+  report?: ((committing: boolean) => void) | null,
+) {
   const t = useTranslations();
   const [state, setState] = useState<Snapshot | null>(null);
   const current = step(input, state);
@@ -110,6 +114,7 @@ export function useRoundActions(input: RoundInput, bindings: Bindings) {
       const next = step(input, cursor.current, signal);
       cursor.current = next.state;
       keys.current = next.ui.keys;
+      report?.(next.committing);
       setState(next.state);
       if (next.error) toast.error(t(next.error));
       if (next.info) toast.info(t(next.info));
@@ -125,6 +130,10 @@ export function useRoundActions(input: RoundInput, bindings: Bindings) {
       receive.current = null;
     };
   });
+  useLayoutEffect(() => {
+    report?.(current.committing);
+    return () => report?.(false);
+  }, [report, current.committing]);
   useEffect(() => {
     if (current.initialize) receive.current?.({ event: "initialize" });
   }, [current.initialize]);
@@ -132,5 +141,5 @@ export function useRoundActions(input: RoundInput, bindings: Bindings) {
   useExpiry(receive, current.shake, current.shakeMs);
   const dispatch = (event: string, index: number) => receive.current?.({ event, index });
   const lookup = (key: string) => keys.current[key];
-  return { dispatch, lookup, busy: current.busy, committing: current.committing, ui: current.ui };
+  return { dispatch, lookup, busy: current.busy, ui: current.ui };
 }
