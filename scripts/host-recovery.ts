@@ -18,9 +18,9 @@ interface Profiles {
   kai: BrowserContext;
 }
 
-async function pair({ sol, kai }: Profiles, errors: string[]) {
-  const { page: host, present: hostPresent } = await seat(sol, "Sol", errors);
-  const { page: guest, present: guestPresent } = await seat(kai, "Kai", errors);
+async function pair({ sol, kai }: Profiles, errors: string[], onHeartbeat: () => void) {
+  const { page: host, present: hostPresent } = await seat(sol, "Sol", errors, onHeartbeat);
+  const { page: guest, present: guestPresent } = await seat(kai, "Kai", errors, onHeartbeat);
   await button(host, "Create Game").click();
   await host.waitForURL("**/lobby/*");
   const code = new URL(host.url()).pathname.split("/").at(-1);
@@ -74,8 +74,13 @@ async function freshWindow(page: Page) {
   await expect(page.getByText("Time's up")).toHaveCount(0);
 }
 
-async function prepareRoom(profiles: Profiles, errors: string[], phase: Scenario) {
-  const { host, guest, code } = await pair(profiles, errors);
+async function prepareRoom(
+  profiles: Profiles,
+  errors: string[],
+  phase: Scenario,
+  onHeartbeat: () => void,
+) {
+  const { host, guest, code } = await pair(profiles, errors, onHeartbeat);
   if (phase === "lobby") return { departing: host, survivor: guest, code };
   await button(host, "Start Game").click();
   if (phase === "standings") {
@@ -112,26 +117,32 @@ async function prepareRoom(profiles: Profiles, errors: string[], phase: Scenario
   };
 }
 
-async function presenceGracePeriod(code: string) {
-  const client = new ConvexClient("http://127.0.0.1:37853");
+// Observe the first guest heartbeat after the announced deadline. Whether the
+// server promoted the guest is deliberately left to each journey to assert.
+async function recoverRoom(profiles: Profiles, errors: string[], phase: Scenario) {
+  let deadline = Infinity;
   const elapsed = Promise.withResolvers<void>();
+  const { departing, survivor, code } = await prepareRoom(profiles, errors, phase, () => {
+    if (Date.now() > deadline) elapsed.resolve();
+  });
+  await departing.close();
+  const client = new ConvexClient("http://127.0.0.1:37853");
   const timeout = AbortSignal.timeout(105_000);
   timeout.addEventListener("abort", () =>
-    elapsed.reject(new Error("Presence grace period did not complete")),
+    elapsed.reject(new Error("No heartbeat after the scheduled host transfer")),
   );
-  let pending = false;
   try {
     client.onUpdate(
       api.lobbies.get,
       { code },
       (lobby) => {
         if (!lobby) elapsed.reject(new Error("Lobby disappeared"));
-        else if (lobby.hostTransferDeadline !== undefined) pending = true;
-        else if (pending) elapsed.resolve();
+        else if (lobby.hostTransferDeadline !== undefined) deadline = lobby.hostTransferDeadline;
       },
       elapsed.reject,
     );
     await elapsed.promise;
+    return { departing, survivor, errors };
   } finally {
     await client.close();
   }
@@ -139,11 +150,7 @@ async function presenceGracePeriod(code: string) {
 
 function recover(phase: Scenario) {
   return async ({ profiles }: { profiles: Profiles }, use: (room: Recovery) => Promise<void>) => {
-    const errors: string[] = [];
-    const { departing, survivor, code } = await prepareRoom(profiles, errors, phase);
-    await departing.close();
-    await presenceGracePeriod(code);
-    await use({ departing, survivor, errors });
+    await use(await recoverRoom(profiles, [], phase));
   };
 }
 

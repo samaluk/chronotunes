@@ -6,7 +6,12 @@ const app = "http://127.0.0.1:37856";
 const backend = "ws://127.0.0.1:37853";
 export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-export async function seat(context: BrowserContext, name: string, errors: string[]) {
+export async function seat(
+  context: BrowserContext,
+  name: string,
+  errors: string[],
+  onHeartbeat?: () => void,
+) {
   const presence = Promise.withResolvers<void>();
   const page = await context.newPage();
   context.setDefaultTimeout(10000);
@@ -23,6 +28,10 @@ export async function seat(context: BrowserContext, name: string, errors: string
       return;
     }
     const server = socket.connectToServer();
+    socket.onMessage((frame) => {
+      if (typeof frame === "string" && frame.includes('"presence:sendHeartbeat"')) onHeartbeat?.();
+      server.send(frame);
+    });
     server.onMessage((frame) => {
       socket.send(frame);
       if (typeof frame === "string" && frame.includes('"sessionToken"')) presence.resolve();

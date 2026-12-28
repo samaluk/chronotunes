@@ -154,7 +154,9 @@ Each recovery fixture waits for both players’ first heartbeats before closing
 the host tab in the lobby, during placement, with a preview or locked bet, or
 on the standings. The public transfer mutation sets up each role
 after a random deal. Allow up to 105 seconds for presence expiry and automatic
-transfer. During play the survivor resolves the round and places again before
+transfer. Setup ends with the first guest heartbeat sent after the announced
+deadline. Each test checks the successor's control, even if the deadline
+never clears. During play the survivor resolves the round and places again before
 the former host returns as a guest. The header shows a fresh betting window
 when placement is confirmed after takeover. Reloading or changing hosts
 during betting keeps the original deadline. The clock allows overtime bets.
