@@ -31,7 +31,14 @@ export function GameHeader() {
         totalSeconds={bettingWindowSeconds}
       />
     ),
-    media: <YouTubePlayer youtubeVideoId={track?.youtubeVideoId ?? ""} />,
+    media: (
+      <YouTubePlayer
+        game={currentRound?.gameId}
+        round={currentRound?._id}
+        track={track?._id}
+        youtubeVideoId={track?.youtubeVideoId}
+      />
+    ),
     volume: <VolumeSlider />,
   });
 }

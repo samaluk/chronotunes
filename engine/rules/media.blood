@@ -1,41 +1,52 @@
 namespace chronotunes
 
+@derive(std.Json, Eq)
+priv struct Source { game: Option<str>, round: Option<str>, track: Option<str>, video: Option<str> }
+
 @derive(std.Json)
 priv struct Media {
-    video: Option<str>,
-    event: str,
-    status: str,
-    mobile: bool,
-    enabled: bool,
-    muted: bool,
-    volume: f64,
-    cls: str,
+    source: Source, compact: bool, muted: Option<bool>, volume: Option<f64>, cls: str,
 }
+
+@derive(std.Json, Eq)
+priv struct PlayerState { source: Source, token: u64, status: str, enabled: bool }
+
+@derive(std.Json)
+priv struct PlayerEvent { event: str, token: u64 }
 
 @derive(std.Json)
 priv struct Playback {
-    tree: Node,
-    playing: bool,
-    muted: bool,
-    volume: f64,
-    status: str,
-    enabled: bool,
+    state: PlayerState, reset: bool, token: u64, tree: Node, playing: bool, muted: bool, volume: f64,
 }
 
-priv fn playback(input: Media) -> Playback {
-    let status = match input.event {
-        "playing" => "playing"
-        "error" => "error"
-        "ready" => if input.status == "playing" { "playing" } else { "loading" }
-        "change" => "loading"
-        _ => input.status.clone()
+priv struct Preferences { muted: bool, volume: f64 }
+
+priv fn preferences(saved: Option<f64>, muted: Option<bool>) -> Preferences {
+    let raw = saved ?? 80.0
+    let volume = if raw < 0.0 { 0.0 } else if raw > 100.0 { 100.0 } else { raw }
+    Preferences { volume, muted:muted ?? false }
+}
+
+priv fn playback(input: Media, state: Option<PlayerState>, action: Option<PlayerEvent>) -> Playback {
+    let s = state.clone().unwrap_or(PlayerState { source:input.source.clone(), token:1, status:"loading", enabled:false })
+    if s.source != input.source {
+        s.source = input.source.clone()
+        s.token += 1
+        s.status = "loading"
     }
-    let enabled = input.enabled || input.event == "enable"
-    let blocked = input.mobile && !enabled
-    let muted = blocked || input.muted
-    let failed = input.video.is_none() || input.video == .Some("") || status == "error"
-    let volume = if muted || input.volume < 0.0 { 0.0 } else if input.volume > 100.0 { 1.0 } else { input.volume / 100.0 }
-    let result = Playback { tree: empty(), playing: !blocked && !failed, muted, volume, status, enabled }
+    // Ready can follow Play. No callback can restart a failed source.
+    if action is .Some(a) && a.token == s.token && s.status != "error" {
+        if a.event == "enable" { s.enabled = true }
+        if a.event == "playing" { s.status = "playing" }
+        if a.event == "error" { s.status = "error" }
+    }
+    let prefs = preferences(input.volume,input.muted)
+    let blocked = input.compact && !s.enabled
+    let muted = blocked || prefs.muted
+    let failed = s.source.video.is_none() || s.source.video == .Some("") || s.status == "error"
+    let volume = if muted { 0.0 } else { prefs.volume / 100.0 }
+    let result = Playback { tree: empty(), playing: !blocked && !failed, muted, volume,
+        token:s.token, reset:state != .Some(s.clone()), state:move s }
     let cls = input.cls
     if failed {
         result.tree = div("flex items-center justify-center rounded-lg border border-destructive/20 bg-destructive/10 p-4 $cls",[
@@ -46,7 +57,7 @@ priv fn playback(input: Media) -> Playback {
         ])
         return result
     }
-    let live = result.status == "playing"
+    let live = result.state.status == "playing"
     let label = if blocked { "player.tapToEnableAudio" } else if live { "player.playingAudio" } else { "player.loadingAudio" }
     let tone = if blocked { "text-warning dark:text-warning" } else if live { "text-success dark:text-success" } else { "text-muted-foreground" }
     let indicator = if blocked { el("span","h-2 w-2 animate-pulse rounded-full bg-warning",[]) }
@@ -165,12 +176,12 @@ priv struct Level {
 }
 
 @derive(std.Json)
-priv struct Volume { tree: Node, muted: bool, volume: f64 }
+priv struct Volume { tree: Node, muted: bool, volume: f64, writeMuted: bool, writeVolume: bool }
 
 priv fn level(l: Level) -> Volume {
-    let raw = l.next ?? l.volume ?? 80.0
-    let volume = if raw < 0.0 { 0.0 } else if raw > 100.0 { 100.0 } else { raw }
-    let muted = l.muted ?? false
+    let saved = preferences(l.volume,l.muted)
+    let volume = if l.next.is_some() { preferences(l.next,l.muted).volume } else { saved.volume }
+    let muted = saved.muted
     if l.event == "toggle" { muted = !muted }
     if l.next.is_some() { muted = volume == 0.0 }
     let display = if muted { 0.0 } else { volume }
@@ -183,5 +194,5 @@ priv fn level(l: Level) -> Volume {
         el("Slider","h-2 w-28",[]).attr("values","$display").attr("min","0").attr("max","100")
             .attr("step","1").attr("change","volume").attr("thumbs","player.volume")
     ])
-    Volume { tree, muted, volume }
+    Volume { tree, muted, volume, writeVolume:l.next.is_some() && l.volume != .Some(volume), writeMuted:muted != saved.muted }
 }

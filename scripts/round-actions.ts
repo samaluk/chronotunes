@@ -493,3 +493,124 @@ test("host transfers keep a pending decline and a queued cancellation", async ({
   ]);
   expect(errors).toStrictEqual([]);
 });
+
+async function observePlayer(page: Page) {
+  await page.addInitScript(() => {
+    window.addEventListener("synthetic-player-state", (event) => {
+      if (event instanceof CustomEvent)
+        document.documentElement.dataset["playback"] = JSON.stringify(event.detail);
+    });
+  });
+}
+
+test("active games read saved player preferences independently without rewriting them", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { owner } = await deal([context, second, third], errors, heldActions().hold);
+  const { page } = owner;
+  await observePlayer(page);
+  for (const [volume, muted, display, silent] of [
+    [null, null, 80, false],
+    ["0", "false", 0, false],
+    ["42", "false", 42, false],
+    ["45", "true", 0, true],
+    ["-20", "false", 0, false],
+    ["275", "false", 100, false],
+    ["null", "false", 80, false],
+    ['"50"', "true", 0, true],
+    ["39", "null", 39, false],
+    ["37", '"no"', 37, false],
+    ["{", "true", 0, true],
+    ["[]", "{}", 80, false],
+    ["42.5", "false", 42.5, false],
+    ["1e999", "false", 80, false],
+    ["y", "n", 80, false],
+  ] as const) {
+    await page.evaluate(
+      ({ volume, muted }) => {
+        for (const [key, value] of [
+          ["chronotunes-volume", volume],
+          ["chronotunes-muted", muted],
+        ] as const) {
+          if (value === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, value);
+        }
+      },
+      { volume, muted },
+    );
+    await page.reload();
+    await expect(page.getByText(en.player.videoUnavailable)).toBeVisible();
+    await expect(page.getByRole("slider", { name: en.player.volume })).toHaveAttribute(
+      "aria-valuetext",
+      String(display),
+    );
+    await expect(button(page, silent ? en.player.unmute : en.player.mute)).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-playback",
+      JSON.stringify({ volume: display / 100, muted: silent, playing: true }),
+    );
+    expect(
+      await page.evaluate(() => [
+        localStorage.getItem("chronotunes-volume"),
+        localStorage.getItem("chronotunes-muted"),
+      ]),
+    ).toStrictEqual([volume, muted]);
+  }
+  expect(errors).toStrictEqual([]);
+});
+
+test("compact player gates audio and ignores late SDK notifications after failure", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { owner } = await deal([context, second, third], errors, heldActions().hold);
+  const { page } = owner;
+  await observePlayer(page);
+  await page.addInitScript(() => {
+    window.addEventListener("synthetic-player-start", (event) => {
+      if (!(event instanceof CustomEvent)) return;
+      event.preventDefault();
+      const handlers: unknown = event.detail;
+      if (!handlers || typeof handlers !== "object") throw new Error("Missing SDK callbacks");
+      const isCallback = (value: unknown): value is () => void => typeof value === "function";
+      for (const [name, callback] of Object.entries(handlers)) {
+        if (isCallback(callback)) window.addEventListener(name, callback);
+      }
+    });
+  });
+  const signal = async (name: string) =>
+    page.evaluate((type) => window.dispatchEvent(new Event(type)), name);
+  const playback = (volume: number, muted: boolean, playing: boolean) =>
+    expect(page.locator("html")).toHaveAttribute(
+      "data-playback",
+      JSON.stringify({ volume, muted, playing }),
+    );
+  await page.setViewportSize({ width: 767, height: 900 });
+  await page.reload();
+  await playback(0, true, false);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await playback(0.8, false, true);
+  await page.setViewportSize({ width: 767, height: 900 });
+  await button(page, en.player.tapToEnableAudio).click();
+  await signal("onPlay");
+  await expect(page.getByText(en.player.playingAudio)).toBeVisible();
+  await page.getByRole("slider", { name: en.player.volume }).press("ArrowDown");
+  await playback(0.79, false, true);
+  await button(page, en.player.mute).click();
+  await playback(0, true, true);
+  await button(page, en.player.unmute).click();
+  await playback(0.79, false, true);
+  await signal("onError");
+  await expect(page.getByText(en.player.videoUnavailable)).toBeVisible();
+  await signal("onReady");
+  await signal("onPlay");
+  await expect(page.getByText(en.player.videoUnavailable)).toBeVisible();
+  expect(errors).toStrictEqual([]);
+});
