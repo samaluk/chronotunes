@@ -1,5 +1,4 @@
 "use client";
-import { storedSlot } from "../../../engine/bridge/slots";
 
 import { controls, useView } from "@/components/blood/view";
 
@@ -27,7 +26,8 @@ export function TurnPlayerTimeline({
           name: turnPlayerName,
           timeline,
           known: revealedTracks,
-          preview: existingPreviewIndex === null ? null : storedSlot(existingPreviewIndex),
+          preview: existingPreviewIndex,
+          present: existingPreviewIndex !== null,
           submitting: false,
           spectator: true,
           loaded: true,

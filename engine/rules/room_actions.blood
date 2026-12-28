@@ -99,7 +99,7 @@ priv fn room_event(l: LobbyView, mut r: RoomReply, a: RoomEvent) {
         r.state.copying = token
         r.state.manual = false
         r.command = "copy"
-    } else if event == "leave" && l.viewer.is_some() && r.state.starting == 0 {
+    } else if event == "leave" && can_leave(l,r.state) {
         r.state = fresh_room(l,r.state.serial)
         r.state.leaving = token
         r.command = "leave"

@@ -1,0 +1,308 @@
+import { expect, test, type Page, type BrowserContext } from "@playwright/test";
+import { ConvexHttpClient } from "convex/browser";
+import { api } from "../convex/_generated/api.js";
+import en from "../messages/en.json" with { type: "json" };
+import es from "../messages/es.json" with { type: "json" };
+import { button, join, makeGuestHost, seat } from "./room-browser";
+
+const client = new ConvexHttpClient("http://127.0.0.1:37853");
+const toast = (page: Page, text: string) =>
+  page.locator('[data-slot="toast-title"]').filter({ hasText: text });
+
+function heldActions() {
+  type Frame = { reject: () => void; forward: () => void };
+  const held = new Map<string, (frame: Frame) => void>();
+  const hold = (path: string, reject: () => void, forward: () => void) => {
+    const accept = held.get(path);
+    if (!accept) return false;
+    accept({ reject, forward });
+    return true;
+  };
+  function capture(path: string) {
+    const frames: Frame[] = [];
+    const first = Promise.withResolvers<Frame>();
+    held.set(path, (frame) => {
+      frames.push(frame);
+      first.resolve(frame);
+    });
+    return { frames, first: first.promise, stop: () => held.delete(path) };
+  }
+  const rejectTwice = async (
+    page: Page,
+    path: string,
+    label: string,
+    failure: string,
+    escape = false,
+  ) => {
+    const pending = capture(path);
+    const target = button(page, label);
+    await expect(target).toBeEnabled();
+    await target.evaluate((node: HTMLButtonElement) => {
+      node.click();
+      node.click();
+    });
+    if (escape) {
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(target).toHaveCount(0);
+    }
+    (await pending.first).reject();
+    await expect(toast(page, failure)).toBeVisible();
+    await expect(target).toBeEnabled();
+    pending.stop();
+    expect(pending.frames).toHaveLength(1);
+  };
+  return { hold, rejectTwice, capture };
+}
+
+async function pickRoles(seats: Awaited<ReturnType<typeof seat>>[], code: string) {
+  const room = await client.query(api.lobbies.get, { code });
+  if (!room || room.settings.showLiveBets) throw new Error("Missing private table");
+  const lobbyId = room._id;
+  const round = await client.query(api.rounds.getCurrent, { lobbyId });
+  const players = await client.query(api.players.list, { lobbyId });
+  const name = players.find((player) => player._id === round?.turnPlayerId)?.displayName;
+  const turn = seats.find((s) => s.name === name);
+  if (!turn) throw new Error("Missing turn");
+  const [owner, other] = seats.filter((s) => s !== turn);
+  if (owner !== seats[0]) await makeGuestHost(seats[0].page, code, owner.name);
+  return { turn: turn.page, owner, other: other.page, lobbyId };
+}
+
+async function deal(
+  contexts: BrowserContext[],
+  errors: string[],
+  hold: ReturnType<typeof heldActions>["hold"],
+) {
+  const seats = await Promise.all(
+    contexts.map((ctx, i) => seat(ctx, `Sky ${i}`, errors, undefined, hold)),
+  );
+  const creator = seats[0].page;
+  await button(creator, "Create Game").click();
+  const code = await creator.locator("header code").innerText();
+  await Promise.all(seats.slice(1).map((s) => join(s.page, code)));
+  await Promise.all(seats.map((s) => s.present));
+  await button(creator, "Game Settings").click();
+  await creator.locator("#toggle-showLiveBets").click();
+  await button(creator, "Start Game").click();
+  await expect(creator.getByText("Video unavailable")).toBeVisible();
+  return pickRoles(seats, code);
+}
+
+for (const [locale, copy] of [
+  ["en", en],
+  ["es", es],
+] as const) {
+  test(`${locale} retries each round action once and keeps hidden bets anonymous`, async ({
+    browser,
+    context,
+  }) => {
+    const errors: string[] = [];
+    const { hold, rejectTwice, capture } = heldActions();
+    await using second = await browser.newContext({ serviceWorkers: "block" });
+    await using third = await browser.newContext({ serviceWorkers: "block" });
+    const { turn, owner, other, lobbyId } = await deal([context, second, third], errors, hold);
+    const host = owner.page;
+    if (locale === "es")
+      await Promise.all(
+        [turn, host, other].map(async (page) => {
+          await page
+            .context()
+            .addCookies([{ name: "locale", value: locale, url: "http://127.0.0.1:37856" }]);
+          await page.reload();
+        }),
+      );
+    const { game, placing, betting, timer, results, gameOver } = copy;
+    await rejectTwice(host, "lobbies:resumeRound", game.resumeRound, game.failedResume);
+    await button(host, game.resumeRound).click();
+    await expect(toast(host, game.stillWaiting)).toBeVisible();
+    await rejectTwice(
+      turn,
+      "rounds:submitPlacement",
+      placing.confirmPlacement,
+      placing.failedSubmit,
+    );
+    const before = await client.query(api.rounds.getCurrent, { lobbyId });
+    expect(before?.placementPreview?.proposedIndex).toBe(0);
+    const preview = capture("rounds:setPlacementPreview");
+    const quickPick = () =>
+      turn.evaluate(() => {
+        for (const key of ["ArrowDown", "ArrowDown", "Enter"])
+          window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+      });
+    await quickPick();
+    (await preview.first).reject();
+    await expect(toast(turn, placing.failedPreview)).toBeVisible();
+    expect(await client.query(api.rounds.getCurrent, { lobbyId })).toStrictEqual(before);
+    expect(preview.frames).toHaveLength(1);
+    preview.stop();
+    const retry = capture("rounds:setPlacementPreview");
+    await quickPick();
+    const delayed = await retry.first;
+    expect(await client.query(api.rounds.getCurrent, { lobbyId })).toStrictEqual(before);
+    delayed.forward();
+    await expect(button(host, betting.openSlot)).toBeEnabled();
+    retry.stop();
+    expect(retry.frames).toHaveLength(1);
+    expect((await client.query(api.rounds.getCurrent, { lobbyId }))?.placement?.proposedIndex).toBe(
+      1,
+    );
+    await rejectTwice(host, "bets:preview", betting.openSlot, betting.failedToPreview);
+    await button(host, betting.openSlot).click();
+    await expect(button(host, betting.confirmBet)).toBeEnabled();
+    for (const page of [turn, other]) {
+      const open = button(page, betting.openSlot);
+      await expect(open).not.toContainText(owner.name);
+      await expect(open.getByTitle(owner.name)).toHaveCount(0);
+    }
+    await rejectTwice(host, "bets:cancel", copy.common.cancel, betting.failedToCancel);
+    await button(host, copy.common.cancel).click();
+    await expect(button(host, betting.confirmBet)).toHaveCount(0);
+    const cancel = capture("bets:cancel");
+    await button(host, betting.openSlot).evaluate((node: HTMLButtonElement) => {
+      node.click();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    });
+    (await cancel.first).forward();
+    await expect(button(host, betting.confirmBet)).toHaveCount(0);
+    cancel.stop();
+    expect(cancel.frames).toHaveLength(1);
+    expect(await client.query(api.bets.listForRound, { lobbyId })).toStrictEqual([]);
+    await button(host, betting.openSlot).click();
+    await rejectTwice(host, "bets:lockIn", betting.confirmBet, betting.failedToLockIn);
+    await button(host, betting.confirmBet).click();
+    for (const page of [other, turn]) {
+      const locked = button(page, betting.slotTaken);
+      await expect(locked).toBeDisabled();
+      await expect(locked).not.toContainText(owner.name);
+      await expect(locked.getByTitle(owner.name)).toHaveCount(0);
+    }
+    await rejectTwice(other, "rounds:declineBet", betting.declineBet, betting.failedToDecline);
+    await button(other, betting.declineBet).click();
+    await rejectTwice(host, "games:resolveRound", timer.resolveRound, timer.failedResolve);
+    await button(host, timer.resolveRound).click();
+    await expect(host.getByRole("dialog")).toContainText("Cloud Count");
+    await rejectTwice(
+      host,
+      "games:resolveAndNext",
+      results.startNextRound,
+      results.failedToAdvance,
+      true,
+    );
+    await button(host, results.startNextRound).click();
+    await rejectTwice(host, "games:playAgain", gameOver.playAgain, gameOver.failedToPlayAgain);
+    await button(host, gameOver.playAgain).click();
+    await expect(button(host, copy.startGame.startGame)).toBeEnabled();
+    expect(errors).toStrictEqual([]);
+  });
+}
+
+for (const delivery of ["normal", "delayed", "rejected"]) {
+  test(`same-task direction reversal confirms only the final preview (${delivery})`, async ({
+    context,
+    browser,
+  }) => {
+    await using second = await browser.newContext({ serviceWorkers: "block" });
+    await using third = await browser.newContext({ serviceWorkers: "block" });
+    const errors: string[] = [];
+    const last = Promise.withResolvers<() => void>();
+    let previews = 0;
+    let submissions = 0;
+    let armed = false;
+    const { turn, owner, lobbyId } = await deal(
+      [context, second, third],
+      errors,
+      (path, deny, forward) => {
+        if (!armed) return false;
+        if (path === "rounds:submitPlacement") submissions++;
+        if (path === "rounds:setPlacementPreview" && ++previews === 2 && delivery !== "normal") {
+          last.resolve(delivery === "rejected" ? deny : forward);
+          return true;
+        }
+        return false;
+      },
+    );
+    const current = () => client.query(api.rounds.getCurrent, { lobbyId });
+    await expect(button(turn, en.placing.confirmPlacement)).toBeEnabled();
+    await expect(button(owner.page, en.game.resumeRound)).toBeEnabled();
+    await expect(
+      owner.page.locator('button[aria-pressed="true"]').filter({ hasText: /pick/ }),
+    ).toBeVisible();
+    expect((await current())?.placementPreview?.proposedIndex).toBe(0);
+    armed = true;
+    await turn.evaluate(() => {
+      for (const key of ["ArrowDown", "ArrowUp", "Enter"])
+        window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+    });
+    if (delivery === "delayed") {
+      await expect(
+        owner.page.getByRole("button", { name: /^After /, pressed: true }),
+      ).toBeVisible();
+      expect(submissions).toBe(0);
+      (await last.promise)();
+    }
+    if (delivery === "rejected") {
+      (await last.promise)();
+      await expect(toast(turn, en.placing.failedPreview)).toBeVisible();
+      expect(submissions).toBe(0);
+      await expect(
+        turn.getByRole("button", { name: /^After /, pressed: true, disabled: false }),
+      ).toBeVisible();
+      expect(await current()).toMatchObject({
+        phase: "placing",
+        placementPreview: { proposedIndex: 1 },
+      });
+      await turn.keyboard.press("ArrowUp");
+      await turn.keyboard.press("Enter");
+    }
+    await expect(button(owner.page, en.betting.openSlot)).toBeEnabled();
+    expect(await current()).toMatchObject({ phase: "betting", placement: { proposedIndex: 0 } });
+    expect(previews).toBe(delivery === "rejected" ? 3 : 2);
+    expect(submissions).toBe(1);
+    expect(errors).toStrictEqual([]);
+  });
+}
+
+for (const outcome of ["keyboard", "button", "failed", "unconfirmed"]) {
+  test(`Leave respects placement confirmation (${outcome})`, async ({ browser, context }) => {
+    await using second = await browser.newContext({ serviceWorkers: "block" });
+    await using third = await browser.newContext({ serviceWorkers: "block" });
+    const errors: string[] = [];
+    const { hold, capture } = heldActions();
+    const { turn, owner } = await deal([context, second, third], errors, hold);
+    const leave = button(turn, "Leave");
+    await expect(button(owner.page, en.game.resumeRound)).toBeEnabled();
+    await expect(button(turn, en.placing.confirmPlacement)).toBeEnabled();
+    await expect(owner.page.getByRole("button", { name: /^Before /, pressed: true })).toBeVisible();
+    const preview = capture("rounds:setPlacementPreview");
+    await turn.keyboard.press("ArrowDown");
+    const pending = await preview.first;
+    if (outcome === "unconfirmed") {
+      await expect(leave).toBeEnabled();
+      await leave.click();
+      await expect(turn.getByLabel("Display Name")).toBeVisible();
+      pending.reject();
+    } else {
+      const confirm = capture("rounds:submitPlacement");
+      if (outcome === "button") await button(turn, en.placing.confirmPlacement).click();
+      else await turn.keyboard.press("Enter");
+      await expect(leave).toBeDisabled();
+      if (outcome !== "failed") {
+        pending.forward();
+        const submitting = await confirm.first;
+        await expect(leave).toBeDisabled();
+        submitting.forward();
+        await expect(button(owner.page, en.betting.openSlot)).toBeEnabled();
+      } else {
+        pending.reject();
+        await expect(toast(turn, en.placing.failedPreview)).toBeVisible();
+        await expect(button(turn, en.placing.confirmPlacement)).toBeEnabled();
+        expect(confirm.frames).toHaveLength(0);
+      }
+      await expect(leave).toBeEnabled();
+      await leave.click();
+      await expect(turn.getByLabel("Display Name")).toBeVisible();
+    }
+    expect(errors).toStrictEqual([]);
+  });
+}

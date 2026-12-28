@@ -6,6 +6,7 @@ export default defineConfig({
       name: "multiplayer",
       testMatch: [
         "round-journey.ts",
+        "round-actions.ts",
         "room-actions.ts",
         "entry-journey.ts",
         "seat-recovery.ts",

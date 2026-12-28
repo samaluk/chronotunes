@@ -33,6 +33,10 @@ priv fn stored_slot(value: Option<f64>) -> i64 {
     SAFE_INTEGER
 }
 
+priv fn visible_slot(value: Option<f64>) -> Option<i64> {
+    if value.is_some() { .Some(stored_slot(value)) } else { .None }
+}
+
 priv fn stored(input: StoredNumbers) -> WholeNumbers {
     let target = (input.target ?? 0.0).ceil()
     let fallback = defaults().target_timeline_size ?? 10.0

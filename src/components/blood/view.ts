@@ -156,7 +156,7 @@ function nullableIndex(value: unknown): value is number | null {
   return value === null || Number.isSafeInteger(value);
 }
 
-function interaction(value: unknown): value is Interaction {
+export function interaction(value: unknown): value is Interaction {
   return (
     record(value) &&
     element(value["tree"]) &&

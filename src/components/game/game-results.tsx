@@ -1,12 +1,10 @@
 "use client";
 import { useSessionMutation, useSessionQuery } from "convex-helpers/react/sessions";
 import { useQuery } from "convex/react";
-import { useTranslations } from "next-intl";
-import { useState } from "react";
 import { useView, view } from "@/components/blood/view";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { runTrackedMutation } from "@/lib/run-safely";
+import { useRoundActions } from "./use-round-actions";
 
 export interface GameResultsProps {
   code: string;
@@ -15,11 +13,26 @@ export interface GameResultsProps {
 
 export function GameResults({ lobbyId }: GameResultsProps) {
   const renderView = useView();
-  const t = useTranslations("gameOver");
-  const [busy, setLoading] = useState(false);
   const scores = useQuery(api.games.getResults, lobbyId ? { lobbyId } : "skip");
   const me = useSessionQuery(api.players.getMe, lobbyId ? { lobbyId } : "skip");
   const playAgain = useSessionMutation(api.games.playAgain);
+  const { busy, dispatch } = useRoundActions(
+    {
+      scope: {
+        lobby: lobbyId,
+        game: scores?.game._id,
+        phase: scores?.game.status,
+        host: me?.isHost ?? false,
+        viewer: me?._id,
+      },
+    },
+    {
+      rematch: () => {
+        if (!scores) throw new Error("Missing results");
+        return playAgain({ expectedGameId: scores.game._id, lobbyId });
+      },
+    },
+  );
   const tree = view({
     standings: {
       input: {
@@ -31,12 +44,5 @@ export function GameResults({ lobbyId }: GameResultsProps) {
       },
     },
   });
-  return renderView(tree, () => {
-    if (scores)
-      void runTrackedMutation({
-        errorLabel: t("failedToPlayAgain"),
-        mutation: () => playAgain({ expectedGameId: scores.game._id, lobbyId }),
-        setLoading,
-      });
-  });
+  return renderView(tree, dispatch);
 }

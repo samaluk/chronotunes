@@ -5,7 +5,8 @@ priv struct Placing {
     name: str,
     timeline: Vec<Card>,
     known: Vec<VisibleTrack>,
-    preview: Option<i64>,
+    preview: Option<f64>,
+    present: Option<bool>,
     pending: Option<i64>,
     submitting: bool,
     spectator: bool,
@@ -28,6 +29,11 @@ priv fn place_label(cards: Vec<Card>, index: i64) -> Node {
     msg("placing.betweenYears").attr("year1","$before").attr("year2","$after")
 }
 
+priv fn placement_preview(input: Placing) -> Option<i64> {
+    if input.present == .Some(true) { return .Some(stored_slot(input.preview)) }
+    visible_slot(input.preview)
+}
+
 priv fn placing(move input: Placing) -> Interaction {
     let result = interaction()
     if !input.loaded { result.tree = loading("placing.loadingTrack"); return result }
@@ -35,10 +41,11 @@ priv fn placing(move input: Placing) -> Interaction {
     let name = input.name
     let disabled = input.submitting || input.spectator
     let first: i64 = 0
-    if !input.spectator && input.preview.is_none() { result.initialize = .Some(first) }
-    let selected = input.pending ?? (input.preview ?? first)
+    let preview = placement_preview(input)
+    if !input.spectator && preview.is_none() { result.initialize = .Some(first) }
+    let selected = input.pending ?? (preview ?? first)
     let valid = selected >= 0 && selected <= input.timeline.len().to_i64()
-    if valid && (!input.spectator || input.preview.is_some()) { result.selected = .Some(selected) }
+    if valid && (!input.spectator || preview.is_some()) { result.selected = .Some(selected) }
     let slots: Vec<Node> = []
     for i in 0..=input.timeline.len() {
         let index = i.to_i64()

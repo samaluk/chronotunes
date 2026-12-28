@@ -1,0 +1,307 @@
+import { expect, test } from "vite-plus/test";
+import { decide } from "../engine/bridge/wasm";
+import { storedNumbers } from "../engine/bridge/slots";
+
+const card = { trackId: "sky", year: 1980, earnedAtRoundNumber: 0, earnedBy: "initial" };
+const timeline = [card];
+const slots = [0, 1, -1, 0.5, 2, 2 ** 53, 1e25];
+test("bet selection uses the stored balance and slot even in legacy games", () => {
+  for (const coins of [
+    0,
+    0.99,
+    1,
+    1.2,
+    3.14,
+    Number.MAX_SAFE_INTEGER,
+    2 ** 53,
+    1e25,
+    -2,
+    NaN,
+    Infinity,
+  ]) {
+    const me = { _id: "river", displayName: "River", isHost: false, coins };
+    for (const proposedIndex of slots) {
+      const saved = storedNumbers({ coins: [coins], slots: [proposedIndex] });
+      const input = {
+        round: "one",
+        timeline,
+        known: [],
+        turn: "sky",
+        me,
+        players: [me],
+        loaded: true,
+        busy: "",
+        notice: false,
+        placement: 1,
+        bets: [
+          {
+            playerId: me._id,
+            playerDisplayName: me.displayName,
+            proposedIndex,
+            lockedIn: false,
+            declinedToBet: false,
+          },
+        ],
+      };
+      expect(decide({ betting: { input } })).toMatchObject({
+        server: saved.slots[0],
+        selected: saved.coins[0] >= 1 && proposedIndex === 0 ? 0 : null,
+      });
+    }
+  }
+});
+
+test("invalid placements are neither missing nor eligible for confirmation", () => {
+  for (const preview of slots) {
+    const input = {
+      preview,
+      timeline,
+      known: [],
+      name: "River",
+      spectator: false,
+      loaded: true,
+      submitting: false,
+    };
+    expect(decide({ placing: { input } })).toMatchObject({
+      initialize: null,
+      selected: preview === 0 || preview === 1 ? preview : null,
+    });
+  }
+});
+
+test("a promoted host only inherits the turn if the former host was placing", () => {
+  for (const count of [4, 5, 6]) {
+    const ids = Array.from({ length: count }, (_, i) => String(i));
+    const order = [ids[1], ids[0], ...ids.slice(2).reverse()];
+    const run = (turn: string, guestOnline: boolean, seed: number) => {
+      const seats = ids.map((id, i) => ({
+        id,
+        host: i === 0,
+        online: i >= 2 || (i === 1 && guestOnline),
+      }));
+      const input = {
+        turn,
+        order,
+        seats,
+        seed,
+        room: "a",
+        host: "0",
+        phase: "placing",
+        now: 50000,
+        deadline: 40000,
+        status: "in_game",
+        transfer: true,
+        candidates: seats.map(({ id, online }) => ({
+          id,
+          entries: [{ roomId: "a", online, lastDisconnected: online ? 0 : 1000 }],
+        })),
+      };
+      return decide({ presence: { input } });
+    };
+    const successors = new Set();
+    for (let seed = 1; seed <= 18; seed++) {
+      const guest = run("1", false, seed);
+      if (!guest || typeof guest !== "object" || !("successor" in guest))
+        throw new Error("Missing promotion");
+      successors.add(guest.successor);
+      expect(guest).toMatchObject({ turn: order[2] });
+      expect(run("0", false, seed)).toMatchObject({ turn: guest.successor });
+      expect(run("1", true, seed)).toMatchObject({ turn: null });
+    }
+    expect(successors.size).toBeGreaterThan(1);
+  }
+});
+
+const scope = {
+  lobby: "lab",
+  round: "first",
+  game: "game",
+  phase: "placing",
+  viewer: "sky",
+  turn: "sky",
+  host: true,
+};
+const placer = {
+  name: "Sky",
+  timeline,
+  known: [],
+  loaded: true,
+  spectator: false,
+  submitting: false,
+  preview: 0,
+};
+
+function controls(input: object) {
+  let state: unknown = null;
+  return (action: object, snapshot: object = input) => {
+    const result = decide({ roundAction: { input: snapshot, state, action } });
+    if (!result || typeof result !== "object" || !("state" in result))
+      throw new Error("Missing action state");
+    state = result.state;
+    return result;
+  };
+}
+
+test("rapid selection and confirmation wait for the intended slot and can retry a rejection", () => {
+  const step = controls({ scope, placing: placer });
+  expect(step({ event: "preview", index: 1 })).toMatchObject({
+    command: "place",
+    index: 1,
+    token: 1,
+  });
+  expect(step({ event: "preview", index: 1 })).toMatchObject({ command: "" });
+  expect(step({ event: "submit" })).toMatchObject({ command: "" });
+  expect(step({ token: 1, ok: true })).toMatchObject({ command: "submit", index: 1, token: 2 });
+  expect(step({ event: "submit" })).toMatchObject({ command: "" });
+  expect(step({ token: 2, ok: false })).toMatchObject({ error: "placing.failedSubmit" });
+  expect(step({ event: "submit" })).toMatchObject({ command: "submit", index: 1 });
+});
+
+test("an old placement failure cannot undo a newer intent or confirm a rejected slot", () => {
+  const step = controls({ scope, placing: placer });
+  step({ event: "preview", index: 1 });
+  expect(step({ event: "preview", index: 0 })).toMatchObject({
+    command: "place",
+    index: 0,
+    token: 2,
+  });
+  expect(step({ token: 1, ok: false })).toMatchObject({ error: "", index: null });
+  expect(step({ event: "submit" })).toMatchObject({ command: "" });
+  expect(step({ token: 2, ok: false })).toMatchObject({ command: "" });
+});
+
+for (const [phase, event] of [
+  ["resolved", "advance"],
+  ["finished", "rematch"],
+  ["placing", "resume"],
+  ["betting", "recover"],
+]) {
+  test(`${event} belongs to one host and game decision`, () => {
+    const input = { scope: { ...scope, phase, turn: "guest", seated: event !== "recover" } };
+    const step = controls(input);
+    expect(step({ event })).toMatchObject({ command: event, token: 1 });
+    expect(step({ event })).toMatchObject({ command: "" });
+    const rejected = step({ token: 1, ok: false });
+    expect("error" in rejected && rejected.error).toMatch(/failed/i);
+    expect(step({ event })).toMatchObject({ command: event, token: 2 });
+    expect(step({ token: 2, ok: false }, { scope: { ...input.scope, host: false } })).toMatchObject(
+      { error: "", busy: false },
+    );
+    expect(step({ event })).toMatchObject({ command: event, token: 3 });
+    expect(
+      step({ token: 3, ok: false }, { scope: { ...input.scope, game: "other" } }),
+    ).toMatchObject({ error: "", busy: false });
+  });
+}
+
+test("a reservation beats the pending preview and owns a single expiring notice", () => {
+  const me = { _id: "river", displayName: "River", isHost: false, coins: 1 };
+  const rival = {
+    playerId: "fern",
+    playerDisplayName: "Fern",
+    proposedIndex: 0,
+    lockedIn: true,
+    declinedToBet: false,
+  };
+  const panel = (locked: boolean) => ({
+    scope: { ...scope, phase: "betting", viewer: me._id, host: false },
+    betting: {
+      round: scope.round,
+      me,
+      turn: scope.turn,
+      players: [me],
+      placement: 1,
+      bets: locked ? [rival] : [],
+      timeline,
+      known: [],
+      busy: "",
+      loaded: true,
+      notice: false,
+    },
+  });
+  const step = controls(panel(true));
+  expect(step({ event: "preview", index: 0 }, panel(false))).toMatchObject({ token: 1 });
+  expect(step({ event: "lock" }, panel(false))).toMatchObject({ command: "" });
+  expect(step({})).toMatchObject({ notice: 2, noticeMs: 2500, busy: false });
+  expect(step({ token: 1, ok: false })).toMatchObject({ notice: 2, command: "", error: "" });
+  expect(step({ expired: 1 })).toMatchObject({ notice: 2 });
+  expect(step({ expired: 2 })).toMatchObject({ notice: 0 });
+  expect(step({ event: "preview", index: 0 })).toMatchObject({ command: "", notice: 0 });
+  expect(step({ event: "preview", index: 0 }, panel(false))).toMatchObject({ command: "preview" });
+});
+
+test("finishing a game retires a pending connection check even with the same round", () => {
+  const active = { ...scope, turn: "guest", seated: true, status: "active" };
+  const step = controls({ scope: active });
+  expect(step({ event: "resume" })).toMatchObject({ command: "resume", token: 1 });
+  const finished = { scope: { ...active, status: "finished" } };
+  expect(step({ token: 1, ok: true, changed: false }, finished)).toMatchObject({ info: "" });
+  expect(step({ event: "resume" }, finished)).toMatchObject({ command: "" });
+});
+
+test("longer timelines retain the newest preview through intermediate publications", () => {
+  const placing = { ...placer, timeline: [card, { ...card, year: 1999, trackId: "lake" }] };
+  const step = controls({ scope, placing });
+  expect(step({ event: "preview", index: 1 })).toMatchObject({
+    ui: { keys: { ArrowDown: "preview:2" } },
+  });
+  expect(step({ event: "preview", index: 2 })).toMatchObject({
+    ui: { keys: { ArrowUp: "preview:1" } },
+  });
+  expect(step({ event: "submit" })).toMatchObject({ command: "" });
+  const middle = { scope, placing: { ...placing, preview: 1 } };
+  expect(step({ token: 1, ok: true }, middle)).toMatchObject({ ui: { selected: 2 }, command: "" });
+  expect(step({ token: 2, ok: true }, middle)).toMatchObject({ command: "submit", index: 2 });
+  expect(
+    step({ token: 3, ok: false }, { scope: { ...scope, round: "next" }, placing }),
+  ).toMatchObject({ error: "", busy: false });
+});
+
+test("a lost pending bet leaves the saved selection usable without confirming it", () => {
+  const me = { _id: "river", displayName: "River", isHost: false, coins: 1 };
+  const panel = (locked: boolean) => ({
+    scope: { ...scope, phase: "betting", viewer: me._id, host: false },
+    betting: {
+      round: scope.round,
+      me,
+      turn: scope.turn,
+      players: [me],
+      placement: 0,
+      bets: ["River", "Fern"].map((name, i) => ({
+        playerId: name.toLowerCase(),
+        playerDisplayName: name,
+        proposedIndex: i + 1,
+        lockedIn: locked && i === 1,
+        declinedToBet: false,
+      })),
+      timeline: [card, { ...card, year: 1999, trackId: "lake" }],
+      known: [],
+      busy: "",
+      loaded: true,
+      notice: false,
+      live: false,
+    },
+  });
+  const step = controls(panel(true));
+  expect(step({ event: "preview", index: 2 }, panel(false))).toMatchObject({ token: 1 });
+  expect(step({ event: "lock" }, panel(false))).toMatchObject({ command: "" });
+  for (const signal of [{}, {}, { token: 1, ok: false }, {}]) {
+    expect(step(signal)).toMatchObject({
+      notice: 2,
+      ui: { selected: 1 },
+      busy: false,
+      command: "",
+      error: "",
+    });
+  }
+  expect(step({ event: "lock" })).toMatchObject({ notice: 0, command: "lock", index: 1 });
+});
+
+test("changing hosts cannot restore a stale slot for a player still placing", () => {
+  const step = controls({ scope, placing: placer });
+  expect(step({ event: "preview", index: 1 })).toMatchObject({ command: "place", token: 1 });
+  const promoted = { scope: { ...scope, host: false }, placing: placer };
+  expect(step({}, promoted)).toMatchObject({ ui: { selected: 1 }, busy: true });
+  expect(step({ event: "submit" }, promoted)).toMatchObject({ command: "" });
+  expect(step({ token: 1, ok: true }, promoted)).toMatchObject({ command: "submit", index: 1 });
+});
