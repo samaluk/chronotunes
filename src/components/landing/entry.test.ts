@@ -44,7 +44,6 @@ test("only recognized failures produce specific localization keys", () => {
   const join = entry({ ...draft, code: "ABC234", joining: true }, true, 1, "join");
   for (const [message, key] of [
     ["Lobby not found", "missingRoom"],
-    ["You are already in this lobby", "alreadyJoined"],
     ["Cannot join lobby that is not in lobby status", "closedRoom"],
     ["secret\nstack", "failedToJoin"],
     ["", "failedToJoin"],
@@ -73,4 +72,52 @@ test("storage only provisions absent or deliberately repaired identities and req
   expect(plan("unreadable", true)).toMatchObject({ command: "blocked" });
   for (const state of ["absent", "invalid", "unreadable", "mismatch"])
     expect(plan(state, true, true)).toMatchObject({ command: "blocked" });
+});
+
+test("only a current membership confirmation offers a separate navigation without saving the retry", () => {
+  const state = { ...draft, code: "abc234", joining: true };
+  const first = entry(state, true, 1, "join");
+  const canceled = entry(first.state, true, 1, "hidden");
+  const retry = entry(canceled.state, true, 1, "join");
+  const member = "You are already in this lobby";
+  const late = entry(retry.state, true, 1, "failed", member, first.token);
+  expect(late).toMatchObject({ state: retry.state, error: "", route: "", save: false });
+  const confirmed = entry(late.state, true, 1, "failed", member, retry.token);
+  expect(confirmed).toMatchObject({
+    command: "",
+    route: "",
+    save: false,
+    success: "",
+    state: { busy: false },
+  });
+  expect(JSON.stringify(confirmed.tree)).toContain("landing.alreadyJoined");
+  expect(entry(confirmed.state, true, 1, "open")).toMatchObject({
+    command: "navigate",
+    route: "/lobby/ABC234",
+    save: false,
+    success: "",
+    error: "",
+  });
+  for (const invalid of [
+    entry(confirmed.state, true, 1, "hidden"),
+    entry(confirmed.state, true, 2),
+    entry(confirmed.state, false, 1),
+    entry(confirmed.state, true, 1, "cancel"),
+    entry(confirmed.state, true, 1, "code", "XYZ345"),
+    entry(confirmed.state, true, 1, "invalidCode"),
+    entry(
+      retry.state,
+      true,
+      1,
+      "failed",
+      "Cannot join lobby that is not in lobby status",
+      retry.token,
+    ),
+    entry(retry.state, true, 1, "failed", "Lobby not found", retry.token),
+  ])
+    expect(entry(invalid.state, true, 1, "open")).toMatchObject({
+      command: "",
+      route: "",
+      save: false,
+    });
 });

@@ -82,17 +82,35 @@ async function reconcile(expected: Snapshot, repair = false, candidate?: Session
   }
 }
 
-function observe(event: StorageEvent) {
-  if (event.key !== sessionKey && event.key !== null) return;
-  const observation = readStorage();
+function applyObservation(observation: Observation) {
   const next = plan(observation.read);
   if (next.command === "use" && observation.read === "stored") {
-    if (snapshot.id !== observation.id || event.newValue !== JSON.stringify(snapshot.id))
-      publish(observation.id);
+    publish(observation.id);
   } else if (next.command === "write") {
     publish();
     void reconcile(snapshot);
   } else publish(undefined, next.tree);
+}
+
+function observe(event: StorageEvent) {
+  if (event.key !== sessionKey && event.key !== null) return;
+  const observation = readStorage();
+  if (
+    observation.read === "stored" &&
+    snapshot.id === observation.id &&
+    event.newValue === JSON.stringify(snapshot.id)
+  )
+    return;
+  applyObservation(observation);
+}
+
+// A write in this document does not generate a storage event here.
+export function verifySession(id: SessionId, revision: number) {
+  if (snapshot.revision !== revision || snapshot.id !== id) return false;
+  const observation = readStorage();
+  if (observation.read === "stored" && id === observation.id) return true;
+  applyObservation(observation);
+  return false;
 }
 
 function subscribe(listener: () => void) {

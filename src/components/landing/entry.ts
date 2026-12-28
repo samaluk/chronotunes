@@ -6,6 +6,7 @@ export interface Entry {
   code: string;
   busy: boolean;
   joining: boolean;
+  seat?: string | null;
 }
 
 function isEntry(value: unknown): value is Entry {
@@ -14,6 +15,7 @@ function isEntry(value: unknown): value is Entry {
     typeof value["name"] === "string" &&
     typeof value["code"] === "string" &&
     typeof value["busy"] === "boolean" &&
+    (value["seat"] == null || typeof value["seat"] === "string") &&
     typeof value["joining"] === "boolean"
   );
 }
@@ -52,8 +54,11 @@ export function entry(
   event = "",
   value = "",
   token?: number,
+  verified = true,
 ) {
-  const result = decide({ entry: { input: { state, session, revision, event, value, token } } });
+  const result = decide({
+    entry: { input: { state, session, revision, event, value, token, verified } },
+  });
   if (!isResult(result)) throw new Error("Invalid entry response");
   return result;
 }

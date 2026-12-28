@@ -168,14 +168,16 @@ priv struct Plan {
     promotion: Option<Promotion>,
 }
 
+const EXISTING_SEAT: str = "You are already in this lobby"
+
 priv fn authorize(r: Room, name: str) -> str {
     if r.action == "name" {
         if !name_error(name).is_empty() { return "Display name must be between 1 and 20 characters" }
         return ""
     }
     if r.action == "join" {
+        if r.member == .Some(true) && (r.status == "lobby" || r.status == "in_game") { return EXISTING_SEAT }
         if r.status != "lobby" { return "Cannot join lobby that is not in lobby status" }
-        if r.member == .Some(true) { return "You are already in this lobby" }
         return ""
     }
     if r.action == "leave" {
