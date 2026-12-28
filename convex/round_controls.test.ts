@@ -306,8 +306,9 @@ test("changing hosts cannot restore a stale slot for a player still placing", ()
   expect(step({ token: 1, ok: true }, promoted)).toMatchObject({ command: "submit", index: 1 });
 });
 
-function previewPanel(event: string, index = 0) {
+function previewPanel(event: string, index = 0, longer = false) {
   const cards = [card, { ...card, year: 1999, trackId: "lake" }];
+  if (longer) cards.push({ ...card, year: 2010, trackId: "harbor" });
   if (event === "submit") return { scope, placing: { ...placer, preview: index, timeline: cards } };
   const me = { _id: "river", displayName: "River", isHost: false, coins: 1 };
   const bet = {
@@ -400,3 +401,85 @@ test("a rejected intermediate preview cannot hide a later change from another ta
   expect(step({}, other)).toMatchObject({ busy: false, ui: { selected: 2 } });
   expect(step({ token: 3, ok: true }, other)).toMatchObject({ command: "" });
 });
+
+for (const event of ["submit", "lock", "cancel", "decline"]) {
+  const start = event === "submit" ? 0 : 1;
+  test(`${event} retries the saved slot when a stale rejection is the only sign of a second edit`, () => {
+    const step = controls(previewPanel(event, start));
+    step({ event: "preview", index: start + 1 });
+    step({ event });
+    expect(step({ token: 1, ok: true })).toMatchObject({
+      command: event,
+      index: start + 1,
+      token: 2,
+    });
+    const stale = { ok: false, reason: "Your selection has changed" };
+    expect(step({ ...stale, token: 1 })).toMatchObject({ busy: true, ui: { selected: start + 1 } });
+    expect(step({ ...stale, token: 2 })).toMatchObject({ busy: false, ui: { selected: start } });
+    for (const token of [3, 4, 5]) {
+      expect(step({ event })).toMatchObject({ command: event, index: start, token });
+      step({ token, ok: false });
+    }
+  });
+  test(`${event} stays in flight when another tab supersedes an unpublished pick`, () => {
+    const step = controls(previewPanel(event, start, true));
+    const newer = previewPanel(event, start + 2, true);
+    expect(step({ event: "preview", index: start + 1 })).toMatchObject({ token: 1 });
+    expect(step({ event })).toMatchObject({ command: "" });
+    expect(step({ token: 1, ok: true })).toMatchObject({
+      command: event,
+      index: start + 1,
+      token: 2,
+    });
+    expect(step({}, newer)).toMatchObject({ busy: true });
+    expect(step({ event }, newer)).toMatchObject({ command: "" });
+    const failure = step({ token: 2, ok: false }, newer);
+    expect("error" in failure && failure.error).toMatch(/failed/i);
+    expect(failure).toMatchObject({ busy: false, ui: { selected: start + 2 } });
+    expect(step({ event }, newer)).toMatchObject({ command: event, index: start + 2 });
+  });
+  for (const final of [start, start + 1]) {
+    const other = final === start ? start + 1 : start;
+    test(`${event} stays in flight through delayed publications of a repeated pick at ${final}`, () => {
+      const initial = previewPanel(event, other);
+      const last = previewPanel(event, final);
+      const step = controls(initial);
+      for (const index of [final, other, final]) step({ event: "preview", index });
+      expect(step({ event })).toMatchObject({ command: "" });
+      for (const token of [1, 2]) step({ token, ok: true });
+      expect(step({ token: 3, ok: true })).toMatchObject({
+        command: event,
+        index: final,
+        token: 4,
+      });
+      for (const snapshot of [last, initial, last, initial]) {
+        expect(step({}, snapshot)).toMatchObject({ busy: true });
+        expect(step({ event }, snapshot)).toMatchObject({ command: "" });
+      }
+      expect(step({ token: 4, ok: false }, initial)).toMatchObject({
+        busy: false,
+        ui: { selected: other },
+      });
+      expect(step({ event }, initial)).toMatchObject({ command: event, index: other });
+    });
+    for (const timing of ["callbacks first", "published first", "ordered"]) {
+      test(`${event} follows a second tab to ${other} after repeated visits to ${final} (${timing})`, () => {
+        const initial = previewPanel(event, other);
+        const last = previewPanel(event, final);
+        const step = controls(initial);
+        for (const index of [final, other, final]) step({ event: "preview", index });
+        if (timing === "ordered") {
+          step({}, last);
+          step({}, initial);
+        }
+        const snapshot = timing === "callbacks first" ? initial : last;
+        for (const token of [1, 2, 3, 3]) step({ token, ok: true }, snapshot);
+        expect(step({}, last)).toMatchObject({ busy: false, ui: { selected: final } });
+        expect(step({}, initial)).toMatchObject({ busy: false, ui: { selected: other } });
+        expect(step({ event }, initial)).toMatchObject({ command: event, index: other, token: 4 });
+        expect(step({ token: 4, ok: false }, initial)).toMatchObject({ busy: false });
+        expect(step({ event }, initial)).toMatchObject({ command: event, index: other });
+      });
+    }
+  }
+}

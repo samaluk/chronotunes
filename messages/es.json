@@ -279,7 +279,10 @@
     "title": "Página no encontrada",
     "description": "La página que buscas no existe o se ha movido."
   },
+  "theme": { "toggle": "Cambiar tema" },
   "locale": {
+    "failed": "No se pudo cambiar el idioma. Inténtalo de nuevo.",
+    "saved": "Idioma actualizado.",
     "selectLanguage": "Seleccionar idioma",
     "english": "Inglés",
     "spanish": "Español"

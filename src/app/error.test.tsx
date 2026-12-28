@@ -18,16 +18,16 @@ describe("ErrorPage", () => {
     render(<ErrorPage error={new Error("boom")} retry={() => {}} />);
 
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByText("translated:somethingWrong")).toBeInTheDocument();
+    expect(screen.getByText("translated:error.somethingWrong")).toBeInTheDocument();
     // oxlint-disable-next-line typescript/no-unsafe-call
-    expect(screen.getByRole("button", { name: "translated:tryAgain" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "translated:common.tryAgain" })).toBeInTheDocument();
   });
 
   it("calls retry when Try Again is clicked", () => {
     const retry = vi.fn<() => void>();
     render(<ErrorPage error={new Error("boom")} retry={retry} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "translated:tryAgain" }));
+    fireEvent.click(screen.getByRole("button", { name: "translated:common.tryAgain" }));
 
     expect(retry).toHaveBeenCalledOnce();
   });

@@ -1,6 +1,13 @@
 "use client";
 
 import {
+  AlertCircle,
+  CircleDashed,
+  Globe,
+  Moon,
+  RefreshCw,
+  Sun,
+  WifiOff,
   Settings2,
   ChevronDown,
   ChevronUp,
@@ -37,7 +44,7 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { attributes as propsFor, type Dispatch } from "./attributes";
 import HomeLink from "next/link";
-import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { catchError } from "next/error";
 import {
   SkeletonLobbyCode,
   SkeletonPlayerList,
@@ -67,9 +74,25 @@ export interface Interaction {
 
 type Translate = ReturnType<typeof useTranslations>;
 
+function InsetError({ retry }: { retry: () => void }) {
+  const render = useView();
+  return render(view({ recovery: { missing: false, inset: true } }), () => retry());
+}
+
+export const ErrorBoundary = catchError<{ fallback?: ReactNode }>(({ fallback }, { retry }) =>
+  fallback === undefined ? createElement(InsetError, { retry }) : fallback,
+);
+
 const components = new Map<string, ElementType>(
   Object.entries({
     AlertTriangle,
+    AlertCircle,
+    CircleDashed,
+    Globe,
+    Moon,
+    RefreshCw,
+    Sun,
+    WifiOff,
     Settings2,
     ChevronDown,
     ChevronUp,

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, join, makeGuestHost, seat } from "./room-browser";
+import en from "../messages/en.json" with { type: "json" };
+import es from "../messages/es.json" with { type: "json" };
+import { button, join, makeGuestHost, profile, roomSnapshot, seat } from "./room-browser";
 
 async function compose(page: Page, ...parts: string[]) {
   const session = await page.context().newCDPSession(page);
@@ -234,3 +236,77 @@ test("drops a held host edit when another player takes over", async ({ context, 
   await expect(page.getByRole("slider").first()).toHaveValue("11");
   expect(errors).toStrictEqual([]);
 });
+
+test("keeps the session, seat and saved settings across both language changes", async ({
+  context,
+}) => {
+  const errors: string[] = [];
+  const { page } = await seat(context, "Río", errors);
+  const code = await create(page);
+  await button(page, "Game Settings").click();
+  const slider = page.getByRole("slider").first();
+  await slider.press("ArrowRight");
+  await expect
+    .poll(async () => (await roomSnapshot(page, code)).settings.targetTimelineSize)
+    .toBe(11);
+  const before = await roomSnapshot(page, code);
+  const storage = () => page.evaluate(() => localStorage.getItem("chronotunes-session-id"));
+  const session = await storage();
+  expect(Boolean(session)).toBe(true);
+  for (const [label, choice, locale] of [
+    ["Select Language", "Español", "es"],
+    ["Seleccionar idioma", "English", "en"],
+  ]) {
+    await button(page, label).press("Enter");
+    await button(page, choice).press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await expect(page.locator("header code")).toHaveText(code);
+    await expect(slider).toHaveValue("11");
+    expect((await storage()) === session).toBe(true);
+    expect(await roomSnapshot(page, code)).toStrictEqual(before);
+  }
+  expect(errors).toStrictEqual([]);
+});
+
+for (const [locale, copy] of [
+  ["es", es],
+  ["en", en],
+] as const) {
+  test(`a fresh profile can create and leave after Wasm startup retry in ${locale}`, async ({
+    context,
+  }) => {
+    const errors: string[] = [];
+    const { page, app } = await profile(context, errors);
+    await context.addCookies([{ name: "locale", value: locale, url: app }]);
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("restored")) return;
+      const original = WebAssembly.Module;
+      WebAssembly.Module = new Proxy(original, {
+        construct() {
+          throw new Error("Wasm temporarily unavailable");
+        },
+      });
+      window.addEventListener("restore-wasm", () => {
+        sessionStorage.setItem("restored", "true");
+        WebAssembly.Module = original;
+      });
+    });
+    await page.goto(app);
+    const retry = button(page, copy.common.tryAgain);
+    await expect(retry).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("restore-wasm")));
+    await retry.click();
+    const createGame = button(page, copy.landing.createGame);
+    await expect(createGame).toBeEnabled();
+    expect(await page.evaluate(() => Boolean(localStorage.getItem("chronotunes-session-id")))).toBe(
+      true,
+    );
+    await page.getByLabel(copy.landing.displayNameLabel).fill("Cloud");
+    await createGame.click();
+    await page.waitForURL("**/lobby/*");
+    await button(page, copy.lobby.leave).click();
+    await page.waitForURL(app + "/");
+    await expect(createGame).toBeEnabled();
+    expect(errors).toStrictEqual([]);
+  });
+}

@@ -279,7 +279,10 @@
     "title": "Page not found",
     "description": "The page you're looking for doesn't exist or has been moved."
   },
+  "theme": { "toggle": "Toggle theme" },
   "locale": {
+    "failed": "Could not change the language. Please try again.",
+    "saved": "Language updated.",
     "selectLanguage": "Select Language",
     "english": "English",
     "spanish": "Spanish"
