@@ -453,3 +453,43 @@ test("a second tab removing a preview cannot submit a second decline", async ({
   await expect(page.getByText(en.betting.declinedToBet)).toBeVisible();
   expect(errors).toStrictEqual([]);
 });
+
+test("host transfers keep a pending decline and a queued cancellation", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { capture, hold } = heldActions();
+  const { owner, turn, turnName, code } = await deal([context, second, third], errors, hold);
+  const { page } = owner;
+  await button(turn, en.placing.confirmPlacement).click();
+  await button(page, en.betting.openSlot).click();
+  const decline = capture("rounds:declineBet");
+  const buttonDecline = button(page, en.betting.declineBet);
+  await buttonDecline.click();
+  const pending = await decline.first;
+  await makeGuestHost(page, code, turnName);
+  await expect(button(turn, en.game.resumeRound)).toBeEnabled();
+  await expect(buttonDecline).toBeDisabled();
+  pending.reject();
+  await expect(toast(page, en.betting.failedToDecline)).toBeVisible();
+  await button(page, en.common.cancel).click();
+  await expect(button(page, en.common.cancel)).toHaveCount(0);
+  const preview = capture("bets:preview");
+  const cancel = capture("bets:cancel");
+  await button(page, en.betting.openSlot).click();
+  const saved = await preview.first;
+  await page.keyboard.press("Escape");
+  await makeGuestHost(turn, code, owner.name);
+  await expect(button(turn, en.game.resumeRound)).toHaveCount(0);
+  saved.forward();
+  await expect(page.getByText(en.betting.cancellingBet)).toBeVisible();
+  (await cancel.first).forward();
+  await expect(button(page, en.common.cancel)).toHaveCount(0);
+  expect([decline.frames.length, preview.frames.length, cancel.frames.length]).toStrictEqual([
+    1, 1, 1,
+  ]);
+  expect(errors).toStrictEqual([]);
+});

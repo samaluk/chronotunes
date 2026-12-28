@@ -532,3 +532,54 @@ test("a pending decline ends on a consumed decision or lost seat", () => {
     expect(step({ token: 1, ok: false }, next)).toMatchObject({ busy: false, error: "" });
   }
 });
+
+function wagerRole(host: boolean, slot = 1) {
+  const saved = previewPanel("lock", slot);
+  if (!saved.betting) throw new Error("Missing bet");
+  const me = { ...saved.betting.me, isHost: host };
+  return { scope: { ...saved.scope, host }, betting: { ...saved.betting, me, players: [me] } };
+}
+for (const host of [false, true]) {
+  for (const event of ["lock", "cancel", "decline"]) {
+    test(`host=${host} keeps a personal ${event} before and after preview acknowledgement`, () => {
+      const old = wagerRole(!host);
+      const next = wagerRole(host);
+      const active = controls(old);
+      expect(active({ event })).toMatchObject({ command: event, token: 1, index: 1 });
+      expect(active({ event }, next)).toMatchObject({ command: "", busy: true });
+      expect(active({ token: 1, ok: false }, next)).toMatchObject({ busy: false });
+      expect(active({ event }, next)).toMatchObject({ command: event, token: 2 });
+      const queued = controls(wagerRole(!host, 0));
+      queued({ event: "preview", index: 1 });
+      queued({ event });
+      expect(queued({ token: 1, ok: true }, wagerRole(host, 0))).toMatchObject({
+        command: event,
+        index: 1,
+        token: 2,
+      });
+      expect(queued({ event }, old)).toMatchObject({ command: "", busy: true });
+      expect(
+        queued({ token: 2, ok: false }, { ...old, scope: { ...old.scope, viewer: "different" } }),
+      ).toMatchObject({ busy: false, error: "" });
+    });
+  }
+}
+for (const event of ["resolve", "resume"]) {
+  test(`losing host authority retires a betting ${event}`, () => {
+    const initial = wagerRole(true);
+    const { betting } = initial;
+    const players =
+      event === "resolve"
+        ? betting.players
+        : [...betting.players, { ...betting.me, _id: "guest", isHost: false }];
+    const step = controls({
+      ...initial,
+      betting: { ...betting, players, bets: [{ ...betting.bets[0], lockedIn: true }] },
+    });
+    expect(step({ event })).toMatchObject({ command: event, token: 1 });
+    expect(step({ token: 1, ok: false }, wagerRole(false))).toMatchObject({
+      busy: false,
+      error: "",
+    });
+  });
+}

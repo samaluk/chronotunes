@@ -258,9 +258,10 @@ priv fn act(mut reply: ActionReply, input: Panel, a: InputEvent) {
 
 priv fn round_action(input: Panel, state: Option<Attempt>, action: Option<InputEvent>) -> ActionReply {
     let s = state.clone().unwrap_or(ready(input.scope,0))
-    // Placement belongs to the turn player. Transferring the host alone
-    // cannot change that player's slot or cancel a pending confirmation.
-    if input.placing.is_some() { s.scope.host = input.scope.host }
+    // A host transfer changes authority to resolve or resume. Personal
+    // placements and wagers still belong to the same seat and round.
+    let personal = input.betting.is_some() && s.command != "resolve" && s.command != "resume"
+    if input.placing.is_some() || personal { s.scope.host = input.scope.host }
     if s.scope != input.scope { s = ready(input.scope,s.serial) }
     if input.placing is .Some(p) {
         observe_slot(mut s,placement_preview(p))
