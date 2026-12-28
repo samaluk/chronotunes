@@ -49,7 +49,7 @@ priv fn lobby_header(l: LobbyView, s: RoomState) -> Node {
                 ])
             } else { empty() }
         ])
-    ])
+    ]).attr("escape","")
 }
 
 priv fn lobby_players(players: Vec<Person>, viewer: Option<str>) -> Node {

@@ -395,3 +395,61 @@ test("a returning bettor waits for the saved preview before declining", async ({
   await expect(page.getByText(en.betting.declinedToBet)).toBeVisible();
   expect(errors).toStrictEqual([]);
 });
+
+test("language controls isolate keyboard events from a saved wager", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { turn, owner, lobbyId } = await deal([context, second, third], errors, heldActions().hold);
+  const { page } = owner;
+  await button(turn, en.placing.confirmPlacement).click();
+  await button(page, en.betting.openSlot).click();
+  await expect(button(page, en.betting.confirmBet)).toBeEnabled();
+  const language = button(page, en.locale.selectLanguage);
+  await language.press("Enter");
+  await button(page, "English").press("Escape");
+  await expect(language).toBeFocused();
+  await language.press("Enter");
+  await button(page, "Español").press("Tab");
+  await expect(button(page, en.lobby.leave)).toBeFocused();
+  await expect(language).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Escape");
+  await expect(button(page, en.betting.confirmBet)).toBeEnabled();
+  expect(await client.query(api.bets.listForRound, { lobbyId })).toMatchObject([
+    { proposedIndex: 1 },
+  ]);
+  expect(errors).toStrictEqual([]);
+});
+
+test("a second tab removing a preview cannot submit a second decline", async ({
+  browser,
+  context,
+}) => {
+  await using second = await browser.newContext({ serviceWorkers: "block" });
+  await using third = await browser.newContext({ serviceWorkers: "block" });
+  const errors: string[] = [];
+  const { capture, hold } = heldActions();
+  const { turn, owner } = await deal([context, second, third], errors, hold);
+  const { page } = owner;
+  await button(turn, en.placing.confirmPlacement).click();
+  await button(page, en.betting.openSlot).click();
+  const sibling = await page.context().newPage();
+  await sibling.goto(page.url());
+  await expect(button(sibling, en.betting.confirmBet)).toBeEnabled();
+  const request = capture("rounds:declineBet");
+  const decline = button(page, en.betting.declineBet);
+  await decline.click();
+  const pending = await request.first;
+  await button(sibling, en.common.cancel).click();
+  await expect(button(page, en.betting.confirmBet)).toHaveCount(0);
+  await expect(decline).toBeDisabled();
+  pending.forward();
+  await expect(toast(page, en.betting.failedToDecline)).toBeVisible();
+  request.stop();
+  await decline.click();
+  await expect(page.getByText(en.betting.declinedToBet)).toBeVisible();
+  expect(errors).toStrictEqual([]);
+});

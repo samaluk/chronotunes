@@ -78,14 +78,14 @@ priv fn open_bet(b: Betting, r: Rights, i: i64) -> bool {
 priv fn observe_slot(mut s: Attempt, server: Option<i64>) {
     if server == s.server { return }
     s.server = server
+    // Removing a preview still leaves Decline available. Only observe_bets
+    // can tell whether that decision has been consumed.
+    if s.command == "decline" || (server.is_some() && (s.command == "submit" || s.command == "lock" || s.command == "cancel")) {
+        s.target = .None
+        s.earlier = []
+        return
+    }
     if server is .Some(i) {
-        // Once a confirmation has been sent, further slot updates change the
-        // selection for a retry but cannot authorize a second request.
-        if s.command == "submit" || s.command == "lock" || s.command == "cancel" || s.command == "decline" {
-            s.target = .None
-            s.earlier = []
-            return
-        }
         if (s.target != server || previewing(s.command)) &&
             s.earlier.find_index({ p => p.index == i }) is .Some(at) {
             s.earlier = [s.earlier[j].clone() for j in (at+1)..s.earlier.len()]
@@ -225,9 +225,11 @@ priv fn complete_action(mut reply: ActionReply, a: InputEvent) {
     clear_request(mut reply.state)
     let published = previewing(name) && reply.state.published
     if a.ok != .Some(true) && !published {
-        // A different tab can restore the original value without any visible
-        // publication. Only a stale selection rejection disproves the target.
-        if previewing(name) || a.reason == .Some(STALE_PREVIEW) { forget_pick(mut reply.state) }
+        // Keep the target for transport failures. A sibling tab may have
+        // cancelled it without this subscription ever seeing the preview.
+        let missing = (name == "cancel" && a.reason == .Some(CANCEL_MISSING)) ||
+            (name == "lock" && a.reason == .Some(LOCK_MISSING))
+        if previewing(name) || missing || a.reason == .Some(STALE_PREVIEW) { forget_pick(mut reply.state) }
         reply.error = failure_key(name)
         return
     }

@@ -483,3 +483,52 @@ for (const event of ["submit", "lock", "cancel", "decline"]) {
     }
   }
 }
+
+for (const [event, reason] of [
+  ["lock", "No bet to lock in"],
+  ["cancel", "No bet to cancel"],
+]) {
+  test(`${event} drops an unpublished bet another tab cancelled`, () => {
+    const step = controls(previewPanel(event));
+    step({ event: "preview", index: 1 });
+    step({ token: 1, ok: true });
+    expect(step({ event })).toMatchObject({ command: event, token: 2, index: 1 });
+    expect(step({ token: 2, ok: false, reason })).toMatchObject({
+      busy: false,
+      ui: { selected: null },
+    });
+    expect(step({ event })).toMatchObject({ command: "" });
+    expect(step({ event: "preview", index: 1 })).toMatchObject({ command: "preview", index: 1 });
+  });
+}
+
+test("a pending decline survives removal of the preview until the request settles", () => {
+  const step = controls(previewPanel("decline", 1));
+  const empty = previewPanel("decline");
+  expect(step({ event: "decline" })).toMatchObject({ token: 1, index: 1 });
+  expect(step({}, empty)).toMatchObject({ busy: true, ui: { selected: null } });
+  expect(step({ event: "decline" }, empty)).toMatchObject({ command: "" });
+  expect(step({ token: 1, ok: false, reason: "Your selection has changed" }, empty)).toMatchObject({
+    busy: false,
+    error: "betting.failedToDecline",
+  });
+  expect(step({ event: "decline" }, empty)).toMatchObject({ command: "decline", index: null });
+});
+
+test("a pending decline ends on a consumed decision or lost seat", () => {
+  const active = previewPanel("decline", 1);
+  if (!active.betting) throw new Error("Missing bet");
+  const betting = active.betting;
+  for (const next of [
+    { ...active, betting: { ...betting, me: null } },
+    { ...active, betting: { ...betting, bets: [{ ...betting.bets[0], declinedToBet: true }] } },
+    { ...active, betting: { ...betting, bets: [{ ...betting.bets[0], lockedIn: true }] } },
+    { scope: { ...active.scope, phase: "resolved" } },
+    { scope: { ...active.scope, viewer: "new" } },
+  ]) {
+    const step = controls(active);
+    step({ event: "decline" });
+    expect(step({}, next)).toMatchObject({ busy: false });
+    expect(step({ token: 1, ok: false }, next)).toMatchObject({ busy: false, error: "" });
+  }
+});

@@ -64,7 +64,7 @@ priv fn language_tree(s: Language, current: str, id: str) -> Node {
     } else if s.notice == "locale.saved" {
         children.push(para("sr-only",msg(s.notice)).attr("role","status"))
     }
-    div("relative",move children).attr("escape",if opened { "dismiss" } else { "" })
+    div("relative",move children).attr("blurOutside",if opened { "blur" } else { "" }).attr("escape",if opened { "dismiss" } else { "" })
 }
 
 priv fn language(locale: str, id: str, move state: Option<Language>, action: str) -> LanguageReply {
@@ -80,6 +80,8 @@ priv fn language(locale: str, id: str, move state: Option<Language>, action: str
     } else if action == "toggle" {
         s.open = !s.open
         s.notice = ""
+    } else if action == "blur" {
+        s.open = false
     } else if s.open && (action == "dismiss" || !language_name(action).is_empty()) {
         s.open = false
         if action != "dismiss" && action != locale {
