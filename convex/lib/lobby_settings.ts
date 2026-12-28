@@ -68,7 +68,20 @@ export const handover = v.object({
 
 const plan = v.object({
   absences,
-  name: v.string(),
+  lobby: v.union(
+    v.object({ status: v.literal("lobby"), settings: lobbySettingsValidator }),
+    v.null(),
+  ),
+  seat: v.union(
+    v.object({
+      displayName: v.string(),
+      isHost: v.boolean(),
+      coins: v.number(),
+      timeline: v.array(timelineEntry),
+      timelineSize: v.literal(0),
+    }),
+    v.null(),
+  ),
   promotion: v.union(handover, v.null()),
   error: v.string(),
   close: v.boolean(),
@@ -100,7 +113,8 @@ const plan = v.object({
 
 export interface RoomInput {
   action:
-    | "name"
+    | "create"
+    | "prepareJoin"
     | "join"
     | "leave"
     | "resume"
