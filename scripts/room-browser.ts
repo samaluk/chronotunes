@@ -10,12 +10,13 @@ const app = "http://127.0.0.1:37856";
 const backend = "ws://127.0.0.1:37853";
 export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-export async function seat(
+type Hold = (path: string, reject: () => void, forward: () => void) => boolean;
+
+export async function profile(
   context: BrowserContext,
-  name: string,
   errors: string[],
   onHeartbeat?: () => void,
-  hold?: (path: string, reject: () => void) => boolean,
+  hold?: Hold,
 ) {
   const presence = Promise.withResolvers<void>();
   const page = await context.newPage();
@@ -46,17 +47,21 @@ export async function seat(
           typeof message.udfPath === "string" &&
           "requestId" in message &&
           typeof message.requestId === "number" &&
-          hold(message.udfPath, () => {
-            socket.send(
-              JSON.stringify({
-                type: "MutationResponse",
-                requestId: message.requestId,
-                success: false,
-                result: "Denied",
-                logLines: [],
-              }),
-            );
-          })
+          hold(
+            message.udfPath,
+            () => {
+              socket.send(
+                JSON.stringify({
+                  type: "MutationResponse",
+                  requestId: message.requestId,
+                  success: false,
+                  result: "Denied",
+                  logLines: [],
+                }),
+              );
+            },
+            () => server.send(frame),
+          )
         )
           return;
       }
@@ -67,10 +72,21 @@ export async function seat(
       if (typeof frame === "string" && frame.includes('"sessionToken"')) presence.resolve();
     });
   });
+  return { page, present: presence.promise, app };
+}
+
+export async function seat(
+  context: BrowserContext,
+  name: string,
+  errors: string[],
+  onHeartbeat?: () => void,
+  hold?: Hold,
+) {
+  const { page, present } = await profile(context, errors, onHeartbeat, hold);
   await page.goto(app);
   await expect(button(page, "Create Game")).toBeEnabled();
   await page.getByLabel("Display Name").fill(name);
-  return { page, present: presence.promise };
+  return { page, present };
 }
 
 export async function join(page: Page, code: string) {

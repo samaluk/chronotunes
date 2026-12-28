@@ -6,13 +6,15 @@ import type { Locale } from "next-intl";
 import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
 import { Toaster } from "@/components/ui/toast";
-import { useLocalStorage } from "usehooks-ts";
+import { SessionNotice, sessionKey, useSessionStorage } from "@/components/landing/session-storage";
 
 import { ConnectionBanner } from "@/components/ui/network-status";
 import { LocaleActionProvider } from "@/i18n/locale-action";
 
 // oxlint-disable-next-line typescript/no-non-null-assertion
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
+
+const sessionOptions = { ssrFriendly: true, storageKey: sessionKey, useStorage: useSessionStorage };
 
 export function Providers({
   children,
@@ -23,16 +25,7 @@ export function Providers({
 }): ReactNode {
   return (
     <ConvexProvider client={convex}>
-      {/* convex-helpers' SessionProvider API only accepts a storage hook as a
-          value (UseStorage<T>), which the React Compiler flags as a hook
-          referenced outside a call position. Runtime behavior is correct:
-          SessionProvider itself calls it unconditionally at its top level. */}
-      {/* react-doctor-disable-next-line react-hooks-js/hooks */}
-      <SessionProvider
-        ssrFriendly
-        storageKey="chronotunes-session-id"
-        useStorage={useLocalStorage} // oxlint-disable-line react/hooks -- SessionProvider requires a storage hook value
-      >
+      <SessionProvider {...sessionOptions}>
         <ThemeProvider
           attribute="class"
           defaultTheme="system"
@@ -40,6 +33,7 @@ export function Providers({
           enableSystem
         >
           <LocaleActionProvider changeLocaleAction={changeLocaleAction}>
+            <SessionNotice />
             {children}
           </LocaleActionProvider>
           <ConnectionBanner />

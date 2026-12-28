@@ -1,0 +1,18 @@
+namespace chronotunes
+
+@derive(std.Json)
+priv struct SessionPlan { command: str, tree: Node }
+
+// Storage observations cross the bridge. The credential itself stays in the browser.
+priv fn session_plan(read: str, repair: bool, verify: bool) -> SessionPlan {
+    if read == "stored" { return SessionPlan { command: "use", tree: empty() } }
+    if !verify && (read == "absent" || read == "refresh" || (repair && read == "invalid")) {
+        return SessionPlan { command: "write", tree: empty() }
+    }
+    let invalid = read == "invalid" && !verify
+    let tree = div("flex flex-wrap items-center justify-center gap-3 border-b bg-card px-4 py-3 text-sm",[
+        para("max-w-lg",msg(if invalid { "landing.invalidSession" } else { "landing.storageUnavailable" })).attr("role","status"),
+        button(if invalid { "repair" } else { "retry" },"sm","shrink-0",[msg(if invalid { "landing.newSession" } else { "common.tryAgain" })])
+    ])
+    SessionPlan { command: if invalid { "invalid" } else { "blocked" }, tree }
+}
