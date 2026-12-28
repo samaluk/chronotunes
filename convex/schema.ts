@@ -77,7 +77,9 @@ export default defineSchema({
     hostTransferDeadline: v.optional(v.number()),
     settings: lobbySettingsValidator,
     status: lobbyStatus,
-  }).index("by_code", ["code"]),
+  })
+    .index("by_code", ["code"])
+    .index("by_active_game", ["activeGameId"]),
 
   // Players table
   players: defineTable({

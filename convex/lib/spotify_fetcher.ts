@@ -1,10 +1,9 @@
+import { validate } from "convex-helpers/validators";
+import { type Infer, v } from "convex/values";
+import { decide } from "../../engine/bridge/wasm";
+import { ProviderError, providerRequest } from "./provider_http";
 import { providers } from "./providers";
-import {
-  parseSpotifyPlaylistId,
-  type RawSpotifyAlbum,
-  type RawSpotifyArtist,
-  type RawSpotifyPlaylistItem,
-} from "./spotify";
+import { parseSpotifyPlaylistId, type RawSpotifyPlaylistItem } from "./spotify";
 
 export interface SpotifyAuthCredentials {
   clientId?: string;
@@ -12,10 +11,14 @@ export interface SpotifyAuthCredentials {
   token?: string;
 }
 
-export interface FetchSpotifyPlaylistOptions {
-  credentials?: SpotifyAuthCredentials;
+export interface PageOptions {
   fetchFn?: typeof fetch;
   maxTracks?: number;
+  requireComplete?: boolean;
+}
+
+export interface FetchSpotifyPlaylistOptions extends PageOptions {
+  credentials?: SpotifyAuthCredentials;
 }
 
 export interface SpotifyPlaylistFetchResult {
@@ -25,21 +28,44 @@ export interface SpotifyPlaylistFetchResult {
   source: "api" | "embed";
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const text = v.optional(v.string());
+const flag = v.optional(v.boolean());
+const track = v.object({
+  album: v.optional(v.object({ name: text, release_date: text })),
+  artists: v.optional(v.array(v.object({ name: v.string() }))),
+  duration_ms: v.optional(v.number()),
+  id: text,
+  is_local: flag,
+  is_playable: flag,
+  name: text,
+  type: text,
+});
+const page = v.object({
+  state: v.object({
+    id: v.string(),
+    limit: v.number(),
+    embed: v.boolean(),
+    strict: v.boolean(),
+    offset: v.number(),
+    total: v.union(v.null(), v.number()),
+    name: v.union(v.null(), v.string()),
+  }),
+  items: v.array(v.object({ is_local: flag, track: v.union(v.null(), track) })),
+  url: v.union(v.null(), v.string()),
+});
 
-/**
- * Obtains a Spotify Client Credentials access token.
- */
 export async function getSpotifyClientCredentialsToken(
   clientId: string,
   clientSecret: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<string> {
-  const credentials = btoa(`${clientId.trim()}:${clientSecret.trim()}`);
-
-  const response = await fetchFn("https://accounts.spotify.com/api/token", {
+  let credentials: string;
+  try {
+    credentials = btoa(`${clientId.trim()}:${clientSecret.trim()}`);
+  } catch {
+    throw new ProviderError("token");
+  }
+  const data = await providerRequest(fetchFn, "token", "https://accounts.spotify.com/api/token", {
     body: "grant_type=client_credentials",
     headers: {
       Authorization: `Basic ${credentials}`,
@@ -47,271 +73,108 @@ export async function getSpotifyClientCredentialsToken(
     },
     method: "POST",
   });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(`Failed to authenticate with Spotify API (${response.status}): ${errorBody}`);
-  }
-
-  const rawData: unknown = await response.json();
-  if (isRecord(rawData) && typeof rawData["access_token"] === "string") {
-    return rawData["access_token"];
-  }
-
-  throw new Error("Spotify authentication response did not contain an access token");
+  if (
+    typeof data === "object" &&
+    data &&
+    "access_token" in data &&
+    typeof data.access_token === "string" &&
+    data.access_token.trim()
+  )
+    return data.access_token;
+  throw new ProviderError("token");
 }
 
-function parseWebApiArtists(artistsRaw: unknown): RawSpotifyArtist[] | undefined {
-  if (!Array.isArray(artistsRaw)) {
-    return undefined;
-  }
-  const artists: RawSpotifyArtist[] = [];
-  for (const a of artistsRaw) {
-    if (isRecord(a) && typeof a["name"] === "string") {
-      artists.push({ name: a["name"] });
-    }
-  }
-  return artists;
+function readPage(task: unknown) {
+  const result = decide(task);
+  if (!validate(page, result)) throw new ProviderError("api");
+  return result;
 }
 
-function parseWebApiAlbum(albumRaw: unknown): RawSpotifyAlbum | undefined {
-  if (!isRecord(albumRaw)) {
-    return undefined;
+function nextPage({ state, url }: Infer<typeof page>) {
+  if (url === null) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new ProviderError("api");
   }
-  return {
-    name: typeof albumRaw["name"] === "string" ? albumRaw["name"] : undefined,
-    release_date:
-      typeof albumRaw["release_date"] === "string" ? albumRaw["release_date"] : undefined,
-  };
-}
-
-function parseWebApiItem(item: unknown): RawSpotifyPlaylistItem {
-  if (!isRecord(item)) {
-    return { track: null };
-  }
-  const is_local = typeof item["is_local"] === "boolean" ? item["is_local"] : undefined;
-  const trackObj = isRecord(item["track"]) ? item["track"] : null;
-
-  if (!trackObj) {
-    return { is_local, track: null };
-  }
-
-  return {
-    is_local,
-    track: {
-      album: parseWebApiAlbum(trackObj["album"]),
-      artists: parseWebApiArtists(trackObj["artists"]),
-      duration_ms:
-        typeof trackObj["duration_ms"] === "number" ? trackObj["duration_ms"] : undefined,
-      id: typeof trackObj["id"] === "string" ? trackObj["id"] : undefined,
-      is_local: typeof trackObj["is_local"] === "boolean" ? trackObj["is_local"] : undefined,
-      is_playable:
-        typeof trackObj["is_playable"] === "boolean" ? trackObj["is_playable"] : undefined,
-      name: typeof trackObj["name"] === "string" ? trackObj["name"] : undefined,
-      type: typeof trackObj["type"] === "string" ? trackObj["type"] : undefined,
+  const instruction = decide({
+    advance: {
+      state,
+      url: {
+        origin: parsed.origin,
+        path: parsed.pathname,
+        offsets: parsed.searchParams.getAll("offset"),
+        userinfo: Boolean(parsed.username || parsed.password),
+        fragment: Boolean(parsed.hash),
+      },
     },
-  };
+  });
+  if (instruction === "stop") return null;
+  if (instruction !== "continue") throw new ProviderError("api");
+  return parsed.href;
 }
 
-function parseWebApiResponse(rawData: unknown): {
-  items: RawSpotifyPlaylistItem[];
-  nextUrl: string | null;
-  playlistName?: string;
-} {
-  if (!isRecord(rawData)) {
-    return { items: [], nextUrl: null };
+async function fetchPages(
+  playlistId: string,
+  source: "api" | "embed",
+  headers: HeadersInit,
+  { fetchFn = fetch, maxTracks, requireComplete = false }: PageOptions,
+): Promise<SpotifyPlaylistFetchResult> {
+  let { state, url } = readPage({
+    begin: { id: playlistId, embed: source === "embed", cap: maxTracks, strict: requireComplete },
+  });
+  const items: RawSpotifyPlaylistItem[] = [];
+  while (url !== null) {
+    const raw = await providerRequest(fetchFn, source, url, { headers }, playlistId);
+    const reply = readPage({ page: { state, raw } });
+    url = nextPage(reply);
+    state = reply.state;
+    items.push(...reply.items);
   }
-
-  const playlistName = typeof rawData["name"] === "string" ? rawData["name"] : undefined;
-
-  let rawItemList: unknown[] = [];
-  if (isRecord(rawData["tracks"]) && Array.isArray(rawData["tracks"]["items"])) {
-    rawItemList = rawData["tracks"]["items"];
-  } else if (Array.isArray(rawData["items"])) {
-    rawItemList = rawData["items"];
-  }
-
-  const items = rawItemList.map(parseWebApiItem);
-  let nextUrl: string | null = null;
-  if (isRecord(rawData["tracks"]) && typeof rawData["tracks"]["next"] === "string") {
-    nextUrl = rawData["tracks"]["next"];
-  } else if (typeof rawData["next"] === "string") {
-    nextUrl = rawData["next"];
-  }
-
-  return { items, nextUrl, playlistName };
+  return { items, playlistId, playlistName: state.name ?? undefined, source };
 }
 
-/**
- * Fetches tracks from a Spotify playlist using the official Spotify Web API.
- * Supports pagination up to maxTracks.
- */
 export async function fetchPlaylistFromWebApi(
   playlistId: string,
   token: string,
-  options: { fetchFn?: typeof fetch; maxTracks?: number } = {},
+  options: PageOptions = {},
 ): Promise<SpotifyPlaylistFetchResult> {
-  const fetchFn = options.fetchFn ?? fetch;
-  const maxTracks = options.maxTracks ?? 500;
-  const items: RawSpotifyPlaylistItem[] = [];
-  let playlistName: string | undefined;
-
-  let nextUrl: string | null =
-    `https://api.spotify.com/v1/playlists/${playlistId}?fields=name,tracks(items(is_local,track(id,name,type,is_local,is_playable,duration_ms,artists(name),album(name,release_date))),next,total)`;
-
-  while (nextUrl && items.length < maxTracks) {
-    const response = await fetchFn(nextUrl, {
-      headers: {
-        Authorization: `Bearer ${token.trim()}`,
-      },
-    });
-
-    if (!response.ok) {
-      if (response.status === 404) {
-        throw new Error(`Spotify playlist "${playlistId}" was not found or is private`);
-      }
-      if (response.status === 429) {
-        throw new Error("Spotify API rate limit exceeded. Please try again later.");
-      }
-      const errorText = await response.text();
-      throw new Error(`Spotify API error (${response.status}): ${errorText}`);
-    }
-
-    const rawData: unknown = await response.json();
-    const parsed = parseWebApiResponse(rawData);
-
-    if (!playlistName && parsed.playlistName) {
-      playlistName = parsed.playlistName;
-    }
-
-    items.push(...parsed.items);
-    nextUrl = parsed.nextUrl;
-  }
-
-  return {
-    items: items.slice(0, maxTracks),
-    playlistId,
-    playlistName,
-    source: "api",
-  };
+  return await fetchPages(playlistId, "api", { Authorization: `Bearer ${token.trim()}` }, options);
 }
 
-function parseEmbedTrackItem(t: unknown): RawSpotifyPlaylistItem {
-  if (!isRecord(t)) {
-    return { track: null };
-  }
-  const uri = typeof t["uri"] === "string" ? t["uri"] : undefined;
-  const spotifyId = uri ? uri.split(":").pop() : undefined;
-  const title = typeof t["title"] === "string" ? t["title"] : undefined;
-  const subtitle = typeof t["subtitle"] === "string" ? t["subtitle"] : undefined;
-  const duration = typeof t["duration"] === "number" ? t["duration"] : undefined;
-  const isPlayable = typeof t["isPlayable"] === "boolean" ? t["isPlayable"] : undefined;
-  const entityType = typeof t["entityType"] === "string" ? t["entityType"] : undefined;
-
-  return {
-    is_local: false,
-    track: {
-      album: { release_date: undefined },
-      artists: subtitle ? [{ name: subtitle }] : [],
-      duration_ms: duration,
-      id: spotifyId,
-      is_playable: isPlayable,
-      name: title,
-      type: entityType,
-    },
-  };
-}
-
-function parseEmbedData(rawData: unknown): {
-  items: RawSpotifyPlaylistItem[];
-  playlistName?: string;
-} {
-  if (
-    !isRecord(rawData) ||
-    !isRecord(rawData["props"]) ||
-    !isRecord(rawData["props"]["pageProps"])
-  ) {
-    return { items: [] };
-  }
-
-  const pageProps = rawData["props"]["pageProps"];
-  const state = isRecord(pageProps["state"]) ? pageProps["state"] : undefined;
-  const data = state && isRecord(state["data"]) ? state["data"] : undefined;
-  const entity = data && isRecord(data["entity"]) ? data["entity"] : undefined;
-
-  if (!entity) {
-    return { items: [] };
-  }
-
-  const playlistName = typeof entity["name"] === "string" ? entity["name"] : undefined;
-  const trackList = Array.isArray(entity["trackList"]) ? entity["trackList"] : [];
-  const items = trackList.map(parseEmbedTrackItem);
-  return { items, playlistName };
-}
-
-/**
- * Fetches public Spotify playlist data from the open embed page without requiring credentials.
- */
 export async function fetchPlaylistFromEmbed(
   playlistId: string,
-  options: { fetchFn?: typeof fetch } = {},
+  options: PageOptions = {},
 ): Promise<SpotifyPlaylistFetchResult> {
-  const fetchFn = options.fetchFn ?? fetch;
-  const url = `https://open.spotify.com/embed/playlist/${playlistId}`;
-
-  const response = await fetchFn(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0 (compatible; ChronoTunes/1.0)",
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(
-      `Failed to fetch Spotify public playlist embed (${response.status}): ${response.statusText}`,
-    );
-  }
-
-  const html = await response.text();
-  const match = html.match(/id="__NEXT_DATA__"[^>]*>([\s\S]+?)<\/script>/);
-  if (!match || !match[1]) {
-    throw new Error(
-      "Could not extract playlist data from Spotify embed. The playlist may be private or Spotify's page structure may have changed.",
-    );
-  }
-
-  const rawData: unknown = JSON.parse(match[1]);
-  const { items, playlistName } = parseEmbedData(rawData);
-
-  return {
-    items,
+  return await fetchPages(
     playlistId,
-    playlistName,
-    source: "embed",
-  };
+    "embed",
+    { "User-Agent": "Mozilla/5.0 (compatible; ChronoTunes/1.0)" },
+    options,
+  );
 }
 
-/**
- * Fetches a Spotify playlist by URL or identifier, using provided credentials or falling back to public embed.
- */
 export async function fetchSpotifyPlaylist(
   input: string,
   options: FetchSpotifyPlaylistOptions = {},
 ): Promise<SpotifyPlaylistFetchResult> {
-  const playlistId = parseSpotifyPlaylistId(input);
-  const fetchFn = options.fetchFn ?? fetch;
+  let playlistId: string;
+  try {
+    playlistId = parseSpotifyPlaylistId(input);
+  } catch {
+    throw new ProviderError("api");
+  }
   const { token = "", clientId = "", clientSecret = "" } = options.credentials ?? {};
   const { playlist } = providers({
     token: Boolean(token.trim()),
     client: Boolean(clientId.trim()),
     secret: Boolean(clientSecret.trim()),
   });
-  if (playlist === "embed") return await fetchPlaylistFromEmbed(playlistId, { fetchFn });
+  if (playlist === "embed") return await fetchPlaylistFromEmbed(playlistId, options);
   const bearer =
     playlist === "token"
       ? token.trim()
-      : await getSpotifyClientCredentialsToken(clientId, clientSecret, fetchFn);
-  return await fetchPlaylistFromWebApi(playlistId, bearer, {
-    fetchFn,
-    maxTracks: options.maxTracks,
-  });
+      : await getSpotifyClientCredentialsToken(clientId, clientSecret, options.fetchFn);
+  return await fetchPlaylistFromWebApi(playlistId, bearer, options);
 }

@@ -76,8 +76,8 @@ priv fn import_error(t: ImportItem) -> str {
     ""
 }
 
-priv fn replace_requested(dry: bool, replace: bool, resolved: u64) -> bool {
-    !dry && replace && resolved > 0
+priv fn replace_requested(dry: bool, replace: bool) -> bool {
+    !dry && replace
 }
 
 @derive(std.Json)
@@ -130,6 +130,12 @@ priv fn plan_import(items: Vec<ImportItem>, mode: str) -> ImportPlan {
             return plan
         }
     }
-    plan.clear = mode == "catalog" || mode == "replaceCsv"
+    plan.clear = mode == "catalog" || mode == "replaceCsv" || mode == "seed"
     plan
+}
+
+priv fn maintenance(attached: bool, occupied: bool) -> str {
+    if occupied { return "Lobby TEST01 already exists" }
+    if attached { return "The catalog is in use. Close or rematch existing games before replacing it." }
+    ""
 }

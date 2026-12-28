@@ -4,13 +4,15 @@ namespace chronotunes
 priv struct Replacement {
     @std.Json(rename_all: "camelCase") deleted_count: u64,
     imported_count: u64,
+    track_ids: Vec<str>,
 }
 
 @derive(std.Json)
 priv struct Report {
     @std.Json(rename_all: "camelCase") dry_run: bool,
     playlist_id: str,
-    playlist_name: Option<str>,
+    @std.Json(omit_empty: true) playlist_name: Option<str>,
+    imported_count: u64,
     fetch_source: str,
     total_examined: u64,
     valid_count: u64,
@@ -24,6 +26,35 @@ priv struct Report {
     unresolved_count: u64,
     unresolved_tracks: Vec<Unresolved>,
     replace_result: Option<Replacement>,
+}
+
+@derive(std.Json)
+priv struct CatalogWrite { source: str, tracks: Vec<ImportItem> }
+
+priv fn catalog_write(id: str, replace: bool, resolved: Vec<Playable>) -> Option<CatalogWrite> {
+    if !replace || resolved.is_empty() { return .None }
+    let tracks: Vec<ImportItem> = []
+    for item in resolved {
+        tracks.push(ImportItem {
+            title:item.title.clone(), artist:item.artist.clone(), year:.Some(item.year.to_f64()),
+            spotify_track_id:.Some(item.spotify_track_id.clone()), youtube_video_id:.Some(item.youtube_video_id.clone()),
+            duration_ms:item.duration_ms, links:.None, mbid:.None,
+        })
+    }
+    .Some(CatalogWrite {source:"spotify:$id", tracks})
+}
+
+priv fn summary(id: str, name: Option<str>, source: str, dry: bool, metadata: Derivation, playback: References, receipt: Option<Replacement>) -> Report {
+    Report {
+        dry_run:dry, playlist_id:id.clone(), playlist_name:name.clone(), fetch_source:source.clone(),
+        total_examined:metadata.total_examined, valid_count:metadata.valid_count,
+        duplicate_count:metadata.duplicate_count, malformed_count:metadata.malformed_count,
+        unavailable_count:metadata.unavailable_count, duplicates:metadata.duplicates.clone(),
+        malformed:metadata.malformed.clone(), unavailable:metadata.unavailable.clone(),
+        resolved_count:playback.resolved_count, unresolved_count:playback.unresolved_count,
+        unresolved_tracks:playback.unresolved_tracks.clone(), replace_result:receipt.clone(),
+        imported_count:if receipt is .Some(r) { r.imported_count } else { 0 },
+    }
 }
 
 priv fn remaining_samples(mut lines: Vec<str>, count: u64) {

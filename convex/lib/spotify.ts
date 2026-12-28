@@ -38,7 +38,7 @@ export const derivedTrack = v.object({
   year: v.number(),
 });
 
-const issue = v.object({
+export const issue = v.object({
   artist: v.optional(v.string()),
   details: v.string(),
   index: v.number(),

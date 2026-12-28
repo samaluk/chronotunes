@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  executeCli,
   extractJsonFromOutput,
   formatReport,
   formatUsage,
@@ -175,3 +176,148 @@ Process completed.`;
     );
   });
 });
+
+const playlist = "CloudCountFable0000123";
+const marker = "private-runner-detail";
+const success = {
+  status: 0,
+  stdout: JSON.stringify({
+    dryRun: true,
+    duplicateCount: 0,
+    duplicates: [],
+    fetchSource: "api",
+    importedCount: 0,
+    malformed: [],
+    malformedCount: 0,
+    playlistId: playlist,
+    replaceResult: null,
+    resolvedCount: 1,
+    totalExamined: 1,
+    unavailable: [],
+    unavailableCount: 0,
+    unresolvedCount: 0,
+    unresolvedTracks: [],
+    validCount: 1,
+  }),
+};
+const flags = {
+  "--api-key": "youtubeApiKey",
+  "--youtube-api-key": "youtubeApiKey",
+  "--spotify-token": "spotifyToken",
+  "--token": "spotifyToken",
+  "--client-id": "spotifyClientId",
+  "--client-secret": "spotifyClientSecret",
+  "--deployment": "deployment",
+};
+
+function exercise(args: string[]) {
+  const calls: string[][] = [];
+  const result = executeCli(args, (argv) => {
+    calls.push(argv);
+    return success;
+  });
+  return { calls, result };
+}
+
+for (const [flag, key] of Object.entries(flags)) {
+  it(`rejects missing values for ${flag} before launching the runner`, () => {
+    for (const args of [[flag, "--dry-run"], [flag], [flag, ""], [flag + "="], [flag + "=   "]]) {
+      const { calls, result } = exercise([playlist, "--replace", ...args]);
+      expect(calls).toHaveLength(0);
+      expect(result.code).toBe(1);
+    }
+  });
+  it(`retains equals in ${flag} and gives dry run precedence`, () => {
+    const value = "opaque=with=equals";
+    const { calls, result } = exercise([playlist, "--replace", flag + "=" + value, "--dry-run"]);
+    const action: unknown = JSON.parse(calls[0][4]);
+    expect(action).toMatchObject({ replaceExisting: false, dryRun: true });
+    const actual = key === "deployment" ? { deployment: calls[0][6] } : action;
+    expect(actual).toMatchObject({ [key]: value });
+    expect(result.code).toBe(0);
+    expect(JSON.stringify(result)).not.toContain(value);
+  });
+}
+
+it("requires one playlist and unambiguous flags before replacement", () => {
+  for (const args of [
+    [],
+    [playlist, "--dryrun"],
+    [playlist, "another"],
+    [playlist, "--dry-run=false"],
+  ]) {
+    const { calls, result } = exercise(["--replace", ...args]);
+    expect(result.code).toBe(1);
+    expect(calls).toHaveLength(0);
+  }
+  expect(exercise(["--help"]).calls).toHaveLength(0);
+  for (const replace of [false, true]) {
+    const { calls } = exercise(replace ? [playlist, "--replace"] : [playlist]);
+    const action: unknown = JSON.parse(calls[0][4]);
+    expect(action).toMatchObject({ replaceExisting: replace, dryRun: false });
+  }
+});
+
+it("fails without echoing exceptions, failed process streams or malformed reports", () => {
+  for (const run of [
+    () => {
+      throw new Error(marker);
+    },
+    () => ({ error: new Error(marker), status: null, stdout: marker }),
+    () => ({ status: 4, stdout: marker, stderr: marker }),
+    () => ({ status: 0, stdout: marker }),
+    () => ({ status: 0, stdout: JSON.stringify({ playlistId: marker, replaceResult: null }) }),
+  ]) {
+    const result = executeCli([playlist, "--dry-run"], run);
+    expect(result.code).toBe(1);
+    expect(JSON.stringify(result)).not.toContain(marker);
+  }
+});
+
+const receipt = { deletedCount: 2, importedCount: 1, trackIds: ["first"] };
+const written = {
+  dryRun: false,
+  duplicateCount: 0,
+  duplicates: [],
+  fetchSource: "api",
+  importedCount: 1,
+  malformed: [],
+  malformedCount: 0,
+  playlistId: playlist,
+  replaceResult: receipt,
+  resolvedCount: 1,
+  totalExamined: 1,
+  unavailable: [],
+  unavailableCount: 0,
+  unresolvedCount: 0,
+  unresolvedTracks: [],
+  validCount: 1,
+};
+for (const input of [
+  playlist,
+  `spotify:playlist:${playlist}`,
+  `https://open.spotify.com/playlist/${playlist}?si=${marker}`,
+]) {
+  it(`verifies request and receipt for ${input.split(":")[0]}`, () => {
+    const check = (opts: string[], result: unknown) =>
+      executeCli([input, ...opts], () => ({ status: 0, stdout: JSON.stringify(result) }));
+    const valid = check(["--replace"], written);
+    expect(valid.code).toBe(0);
+    expect(valid.output).toContain("SUCCESS");
+    for (const result of [
+      check(["--replace", "--dry-run"], written),
+      check([], written),
+      check(["--replace"], { ...written, playlistId: "AnotherFable0000123" }),
+      check(["--replace"], {
+        ...written,
+        importedCount: 2,
+        replaceResult: { ...receipt, importedCount: 2, trackIds: ["first", "second"] },
+      }),
+      check(["--replace"], { ...written, importedCount: 0, replaceResult: null }),
+    ]) {
+      expect(result.code).toBe(1);
+      expect(result.output).toContain("could not be verified");
+      expect(result.output).not.toContain(marker);
+    }
+  });
+}

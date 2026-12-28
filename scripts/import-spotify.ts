@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import process from "node:process";
+import { validate } from "convex-helpers/validators";
+import { v } from "convex/values";
 import { decide } from "#blood/wasm";
 
 import type { SpotifyImportReport } from "../convex/catalog_admin";
@@ -23,70 +25,61 @@ export interface CliOptions {
   tokenPassedViaCli?: boolean;
 }
 
-export function parseArgs(args: string[]): CliOptions {
+const index = v.union(v.null(), v.number());
+const invocation = v.object({
+  apiKey: index,
+  token: index,
+  clientId: index,
+  clientSecret: index,
+  deployment: index,
+  playlist: index,
+  dryRun: v.boolean(),
+  replace: v.boolean(),
+  help: v.boolean(),
+  conflict: v.boolean(),
+  write: v.boolean(),
+  warnings: v.array(v.string()),
+});
+
+function parseInvocation(args: string[]) {
+  const flags = decide({ cliFlags: {} });
+  if (!validate(v.array(v.string()), flags)) throw new Error("Invalid CLI configuration");
+  const values: string[] = [];
+  const tokens = args.map((arg) => {
+    const option = arg.startsWith("-");
+    const split = option ? arg.indexOf("=") : -1;
+    const name = split === -1 ? arg : arg.slice(0, split);
+    const value = arg.slice(split + 1);
+    const flag = option ? (flags.find((known) => known === name) ?? "?") : "";
+    const handle = values.indexOf(value);
+    if (handle === -1) values.push(value);
+    return {
+      flag,
+      inline: split !== -1,
+      value: value.trim() ? (handle === -1 ? values.length - 1 : handle) : null,
+    };
+  });
+  const plan = decide({ invocation: { args: tokens } });
+  if (!validate(invocation, plan)) throw new Error("Invalid import arguments");
+  const read = (key: number | null) => (key === null ? undefined : values[key]);
   const options: CliOptions = {
-    dryRun: false,
-    help: false,
-    replace: false,
+    apiKey: read(plan.apiKey),
+    clientId: read(plan.clientId),
+    clientSecret: read(plan.clientSecret),
+    conflictingApiKeyFlags: plan.conflict || undefined,
+    deployment: read(plan.deployment),
+    dryRun: plan.dryRun,
+    help: plan.help,
+    playlistInput: read(plan.playlist),
+    replace: plan.replace,
+    token: read(plan.token),
+    tokenPassedViaCli: plan.token !== null || undefined,
   };
+  return { options, write: plan.write, warnings: plan.warnings };
+}
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (!arg) {
-      continue;
-    }
-
-    if (arg === "-h" || arg === "--help") {
-      options.help = true;
-    } else if (arg === "--replace") {
-      options.replace = true;
-    } else if (arg === "--dry-run") {
-      options.dryRun = true;
-    } else if (arg === "--api-key" || arg === "--youtube-api-key") {
-      const newKey = args[++i];
-      if (options.apiKey && newKey && options.apiKey !== newKey) {
-        options.conflictingApiKeyFlags = true;
-      }
-      options.apiKey = newKey;
-    } else if (arg.startsWith("--api-key=")) {
-      const newKey = arg.split("=")[1];
-      if (options.apiKey && newKey && options.apiKey !== newKey) {
-        options.conflictingApiKeyFlags = true;
-      }
-      options.apiKey = newKey;
-    } else if (arg.startsWith("--youtube-api-key=")) {
-      const newKey = arg.split("=")[1];
-      if (options.apiKey && newKey && options.apiKey !== newKey) {
-        options.conflictingApiKeyFlags = true;
-      }
-      options.apiKey = newKey;
-    } else if (arg === "--token" || arg === "--spotify-token") {
-      options.token = args[++i];
-      options.tokenPassedViaCli = true;
-    } else if (arg.startsWith("--token=")) {
-      options.token = arg.split("=")[1];
-      options.tokenPassedViaCli = true;
-    } else if (arg.startsWith("--spotify-token=")) {
-      options.token = arg.split("=")[1];
-      options.tokenPassedViaCli = true;
-    } else if (arg === "--client-id") {
-      options.clientId = args[++i];
-    } else if (arg.startsWith("--client-id=")) {
-      options.clientId = arg.split("=")[1];
-    } else if (arg === "--client-secret") {
-      options.clientSecret = args[++i];
-    } else if (arg.startsWith("--client-secret=")) {
-      options.clientSecret = arg.split("=")[1];
-    } else if (arg === "--deployment") {
-      options.deployment = args[++i];
-    } else if (arg.startsWith("--deployment=")) {
-      options.deployment = arg.split("=")[1];
-    } else if (!arg.startsWith("-") && !options.playlistInput) {
-      options.playlistInput = arg;
-    }
-  }
-
-  return options;
+export function parseArgs(args: string[]): CliOptions {
+  return parseInvocation(args).options;
 }
 
 export function formatUsage(): string {
@@ -112,8 +105,8 @@ Options:
   -h, --help              Show this help message
 
 Examples:
-  pnpm import:spotify 37i9dQZF1DXcBWIGoYBM5M --dry-run
-  pnpm import:spotify https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M --replace
+  pnpm import:spotify CloudCountFable0000123 --dry-run
+  pnpm import:spotify https://open.spotify.com/playlist/CloudCountFable0000123 --replace
 `.trim();
 }
 
@@ -139,116 +132,98 @@ export function formatReport(report: SpotifyImportReport): string {
   return text;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function expectedReport(options: CliOptions, write: boolean) {
+  const input = options.playlistInput?.trim() ?? "";
+  const url = URL.parse(input);
+  const raw = url?.host ? url.origin + url.pathname : input;
+  return { raw, hostname: url?.hostname, path: url?.pathname, dry: options.dryRun, write };
 }
 
-export function isSpotifyImportReport(value: unknown): value is SpotifyImportReport {
-  if (!isRecord(value)) {
-    return false;
-  }
-
+export function isSpotifyImportReport(
+  value: unknown,
+  expected?: ReturnType<typeof expectedReport>,
+): value is SpotifyImportReport {
   return (
-    typeof value["dryRun"] === "boolean" &&
-    typeof value["playlistId"] === "string" &&
-    typeof value["totalExamined"] === "number" &&
-    typeof value["validCount"] === "number" &&
-    Array.isArray(value["duplicates"]) &&
-    Array.isArray(value["malformed"]) &&
-    Array.isArray(value["unavailable"]) &&
-    Array.isArray(value["unresolvedTracks"])
+    typeof value === "object" &&
+    value !== null &&
+    "replaceResult" in value &&
+    decide({ readable: { input: value, expected } }) === true
   );
 }
 
-export function runCli(): void {
-  const options = parseArgs(process.argv.slice(2));
+interface RunnerResult {
+  error?: Error;
+  status: number | null;
+  stdout: string;
+}
+type Runner = (argv: string[]) => RunnerResult;
 
-  if (options.help || !options.playlistInput) {
-    console.log(formatUsage());
-    if (!options.help && !options.playlistInput) {
-      process.exit(1);
-    }
-    return;
+function invoke(run: Runner, argv: string[]) {
+  try {
+    return run(argv);
+  } catch {
+    return null;
   }
+}
 
-  if (options.tokenPassedViaCli) {
-    console.warn(
-      "Warning: Passing tokens via CLI flags may expose them in process listings. Consider using the SPOTIFY_TOKEN environment variable instead.",
-    );
-  }
-
-  if (options.conflictingApiKeyFlags) {
-    console.warn(
-      "Warning: Conflicting YouTube API key arguments provided; the last value will be used.",
-    );
-  }
-
-  const spotifyClientId = options.clientId ?? process.env.SPOTIFY_CLIENT_ID;
-  const spotifyClientSecret = options.clientSecret ?? process.env.SPOTIFY_CLIENT_SECRET;
-  const spotifyToken = options.token ?? process.env.SPOTIFY_TOKEN;
-  const youtubeApiKey = options.apiKey ?? process.env.YOUTUBE_API_KEY;
-  const deployment = options.deployment ?? process.env.CONVEX_DEPLOYMENT ?? "local";
-
+function command(options: CliOptions, write: boolean, env: Partial<NodeJS.ProcessEnv>) {
   const actionArgs = {
     dryRun: options.dryRun,
     playlistInput: options.playlistInput,
-    replaceExisting: options.replace,
-    spotifyClientId: spotifyClientId?.trim() || undefined,
-    spotifyClientSecret: spotifyClientSecret?.trim() || undefined,
-    spotifyToken: spotifyToken?.trim() || undefined,
-    youtubeApiKey: youtubeApiKey?.trim() || undefined,
+    replaceExisting: write,
+    spotifyClientId: (options.clientId ?? env.SPOTIFY_CLIENT_ID)?.trim() || undefined,
+    spotifyClientSecret: (options.clientSecret ?? env.SPOTIFY_CLIENT_SECRET)?.trim() || undefined,
+    spotifyToken: (options.token ?? env.SPOTIFY_TOKEN)?.trim() || undefined,
+    youtubeApiKey: (options.apiKey ?? env.YOUTUBE_API_KEY)?.trim() || undefined,
   };
-
-  console.log(
-    `Connecting to Convex (${deployment}) to import playlist "${options.playlistInput}"...`,
-  );
-
-  const convexArgs = [
+  return [
     "exec",
     "convex",
     "run",
     "catalog_admin:importSpotifyPlaylist",
     JSON.stringify(actionArgs),
     "--deployment",
-    deployment,
+    options.deployment ?? env.CONVEX_DEPLOYMENT ?? "local",
   ];
+}
 
-  const result = spawnSync("pnpm", convexArgs, {
-    encoding: "utf-8",
-    maxBuffer: 10 * 1024 * 1024,
-  });
-
-  if (result.error) {
-    console.error("Error executing Convex runner:", result.error.message);
-    process.exit(1);
+export function executeCli(args: string[], run: Runner, env: Partial<NodeJS.ProcessEnv> = {}) {
+  let plan: ReturnType<typeof parseInvocation>;
+  try {
+    plan = parseInvocation(args);
+  } catch {
+    return { code: 1, output: "Invalid import arguments. See --help.", warnings: [] };
   }
+  const { options, write, warnings } = plan;
+  if (options.help) return { code: 0, output: formatUsage(), warnings };
+  const result = invoke(run, command(options, write, env));
+  const ran = Boolean(result && !result.error);
+  const success = ran && result?.status === 0;
+  const parsed =
+    success && typeof result?.stdout === "string" ? extractJsonFromOutput(result.stdout) : null;
+  const valid = isSpotifyImportReport(parsed, expectedReport(options, write));
+  const failure = decide({ cliFailure: { ran, success, valid } });
+  if (!valid || failure !== "")
+    return { code: 1, output: typeof failure === "string" ? failure : "Import failed", warnings };
+  return { code: 0, output: formatReport(parsed), warnings };
+}
 
-  if (result.status !== 0) {
-    console.error(`Convex command failed with exit code ${result.status}:`);
-    if (result.stderr) {
-      console.error(result.stderr);
-    }
-    if (result.stdout) {
-      console.error(result.stdout);
-    }
-    if (
-      result.stderr?.includes("Could not find a local backend") ||
-      result.stdout?.includes("Could not find a local backend")
-    ) {
-      console.error(
-        "\nHint: Make sure the local Convex backend is running with `just convex` or `pnpm convex:dev`.",
-      );
-    }
-    process.exit(result.status ?? 1);
+export function runCli(): void {
+  const { code, output, warnings } = executeCli(
+    process.argv.slice(2),
+    (argv) =>
+      spawnSync("pnpm", argv, {
+        encoding: "utf-8",
+        maxBuffer: 10 * 1024 * 1024,
+      }),
+    process.env,
+  );
+  for (const warning of warnings) console.warn(warning);
+  if (code) {
+    console.error(output);
+    process.exit(code);
   }
-
-  const parsed = extractJsonFromOutput(result.stdout);
-  if (!isSpotifyImportReport(parsed)) {
-    console.log(result.stdout);
-    return;
-  }
-
-  console.log(formatReport(parsed));
+  console.log(output);
 }
 
 // Only run CLI automatically when invoked directly as a script
