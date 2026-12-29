@@ -1,0 +1,96 @@
+namespace party
+
+const HEALTH: u32 = 1
+const SESSION: u32 = 2
+const CREATE: u32 = 3
+const JOIN: u32 = 4
+const BOARD: u32 = 5
+const STREAM: u32 = 6
+const EVENT: u32 = 7
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Entry { name: str }
+@derive(std.Json)
+priv struct Lobby { code: str }
+
+priv fn token() -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let bytes = std.sys.Random.bytes(24)?
+    std.enc.hex_str(bytes.view_of())
+}
+
+priv fn route(meta: http.RequestMeta, req: http.Request, port: u16, grace: i64) -> http.Outcome
+    needs { Tabs, sql.Db, http.SseHub, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    if req.route_id == HEALTH { return .Reply(http.Response.no_content()) }
+    let host = req.header("host").unwrap_or("")
+    let origin = req.header("origin").unwrap_or("")
+    if host != "127.0.0.1:$port" && host != "localhost:$port" { return .Reply(http.Response.empty(403)) }
+    if (req.method() == .Post || !origin.is_empty()) && origin != "http://$host" { return .Reply(http.Response.empty(403)) }
+    let saved = http.Cookie.get(req.header("cookie").unwrap_or(""), "session").unwrap_or("")
+    let fresh = saved.len() != 48 || !std.enc.is_lower_hex(saved)
+    if req.route_id == SESSION {
+        if !fresh { return .Reply(http.Response.no_content()) }
+        let opts = http.CookieOptions { secure: false, max_age: .Some(31_536_000) }
+        let .Some(cookie) = http.Cookie.format("session", token()?, opts) else { return .Reply(http.Response.empty(500)) }
+        return .Reply(http.Response.no_content().with_header("Set-Cookie", cookie))
+    }
+    if fresh { fail .NotSeated }
+    let identity = std.enc.hex_str(std.hash.blake3(saved))
+    if req.route_id == CREATE || req.route_id == JOIN {
+        let entry = std.json.decode_bytes<Entry>(req.body_bytes()) catch { std.json.Bad { .. } => return .Reply(http.Response.empty(400)) }
+        if req.route_id == CREATE { return .Reply(http.Response.json(200, Lobby { code: create(entry.name, identity)? })) }
+        let code = chronotunes.lookup_code(req.param(0).unwrap_or(""))?
+        announce(join(code, entry.name, identity)?)
+        return .Reply(http.Response.json(200, Lobby { code }))
+    }
+    let code = chronotunes.lookup_code(req.param(0).unwrap_or(""))?
+    if req.route_id == EVENT {
+        let input = std.json.decode_bytes<Input>(req.body_bytes()) catch { std.json.Bad { .. } => return .Reply(http.Response.empty(400)) }
+        update(code, grace, .Some((identity, input)))?
+        return .Reply(http.Response.no_content())
+    }
+    let r = load_room(code)?
+    let .Some(id) = r.owner(identity) else { fail .NotSeated }
+    if req.route_id == BOARD { return .Reply(http.Response.json(200, snapshot(r, id, online(Tabs.watching(code)), catalogs(r)?, .None)?)) }
+    Tabs.attach(Tab { conn: meta.conn_id, code: code.clone(), seat: id, token: token()? })
+    errdefer { let _ = Tabs.detach(meta.conn_id) }
+    update(code, grace, .None)?
+    .Sse { head: http.ResponseHead.sse(), config: http.SseConfig { heartbeat_ms: 3000, write_timeout_ms: 15000 } }
+}
+
+priv layer Routes(port: u16, grace: i64): http.Exchange needs { Tabs, sql.Db, http.SseHub, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/health", HEALTH)?
+        b.add(.Get, "/session", SESSION)?
+        b.add(.Post, "/rooms", CREATE)?
+        b.add(.Post, "/rooms/{code}", JOIN)?
+        b.add(.Get, "/rooms/{code}", BOARD)?
+        b.add_stream(.Get, "/live/{code}", STREAM)?
+        b.add(.Post, "/live/{code}", EVENT)?
+    }
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        route(meta, req, port, grace) catch {
+            chronotunes.Denied.NotSeated | chronotunes.Denied.NotHost => .Reply(http.Response.empty(403)),
+            chronotunes.Denied.Code => .Reply(http.Response.empty(404)),
+            chronotunes.Denied.Name | chronotunes.Denied.InvalidSettings | chronotunes.Rejection.GuessInvalid =>
+                .Reply(http.Response.empty(422)),
+            chronotunes.Denied.Closed | chronotunes.Denied.Stale | chronotunes.Rejection.StalePreview |
+            chronotunes.Rejection.WrongPhase | chronotunes.Rejection.NotEnoughPlayers | chronotunes.Rejection.NotEnoughTracks |
+            chronotunes.Rejection.SlotTaken | chronotunes.Rejection.BetsMissing | chronotunes.Rejection.NotEnoughCoins |
+            chronotunes.Rejection.BetLocked | chronotunes.Rejection.BetMissing | chronotunes.Rejection.SlotIsPlacement |
+            chronotunes.Rejection.IndexOutOfRange | chronotunes.Rejection.IndexNegative | chronotunes.Rejection.GuessSubmitted |
+            chronotunes.Rejection.IsTurnPlayer | chronotunes.Rejection.NotTurnPlayer | chronotunes.Rejection.RetractionDisabled |
+            chronotunes.Rejection.GuessDisabled | chronotunes.Rejection.AlreadyPlaced | chronotunes.Rejection.GameNotActive |
+            chronotunes.Rejection.GameAlreadyStarted | chronotunes.Rejection.PreviewMissing | chronotunes.Rejection.PlayerMissing |
+            chronotunes.Rejection.RoundMissing => .Reply(http.Response.empty(409)),
+            _ => { std.sys.Stdio.eprintln("Room request failed"); .Reply(http.Response.empty(500)) },
+        }
+    }
+    fn on_send(_meta: http.RequestMeta, mut head: http.ResponseHead) {
+        head.headers.set("Cache-Control", "no-store") catch { _ => std.sys.Stdio.eprintln("Invalid cache header") }
+    }
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        if meta.route_id == STREAM && Tabs.detach(meta.conn_id) is .Some(code) { refresh(code, grace) }
+    }
+}

@@ -9,9 +9,8 @@ test "a locked wager and its song survive closing and reopening SQLite" {
         let code = provide { sql.sqlite.Open(path, .{}) } {
             initialize(true)?
             let code = create("Ana", "session-a")?
-            join(code, "Ben", "session-b")?
-            join(code, "Other", "session-b")?
-            let room = load_room(code)?
+            let _ = join(code, "Ben", "session-b")?
+            let room = join(code, "Other", "session-b")?
             assert room.at.players.len() == 2 && room.at.players[1].name == "Ben"
             room.start("1", ["1", "2"], songs, 15, 10)?
             let .Some(round) = room.at.round.clone() else { assert false; return }
@@ -57,5 +56,36 @@ test "SQLite refuses an unrelated database or a switch between sample and standa
         sql.exec_script("CREATE TABLE other(id INTEGER PRIMARY KEY)")?
         let refused = try { initialize(true)?; false } catch { Admin.Mode => true, _ => ? }
         assert refused
+    }
+}
+
+test "an installed playlist survives until the exact standings are confirmed offline for a day" {
+    provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
+        initialize(true)?
+        let songs = demo_songs(true)
+        songs.truncate(3)
+        replace_catalog("Demo", songs)?
+        let code = create("Ana", "a")?
+        let room = join(code, "Ben", "b")?
+        room.attendance(["1", "2"], 50, 30_000, 1)
+        room.start("1", ["1", "2"], load_catalog("Demo")?, 12, 100)?
+        room.advance("1", .Skip, songs, 15, 300)?
+        save(room)?
+        let key = game_key(room)
+        let blocked = try { replace_catalog("Demo", demo_songs(true))?; false } catch { Admin.InUse => true, _ => ? }
+        assert blocked && load_catalog("Demo")? == songs
+        let online = try { retire(code, key, 2 * DAY)?; false } catch { Admin.Occupied => true, _ => ? }
+        assert online
+        room.attendance(["1"], 400, 30_000, 1)
+        room.leave("1", ["1"], 500)?
+        assert room.offline_since == .Some(500) && room.host == "2"
+        save(room)?
+        let recent = try { retire(code, key, DAY + 499)?; false } catch { Admin.Occupied => true, _ => ? }
+        let stale = try { retire(code, "wrong", 2 * DAY)?; false } catch { Admin.Occupied => true, _ => ? }
+        assert recent && stale
+        retire(code, key, DAY + 500)?
+        let lobby = load_room(code)?
+        assert lobby.at.game.is_none() && lobby.generation == 2 && lobby.owner("b") == .Some("2")
+        replace_catalog("Demo", demo_songs(true))?
     }
 }

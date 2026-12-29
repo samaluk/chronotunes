@@ -1,0 +1,38 @@
+namespace party
+
+priv fn demo_songs(sample: bool) -> Vec<chronotunes.Song> {
+    if sample {
+        return [chronotunes.Song { title: "Fiction $i", artist: "Demo $i", video: "testvideo0$i", year: 1960 + i } for i in 0..8i64]
+    }
+    let records: Vec<(str, str, i64, str)> = [
+        ("Johnny B. Goode", "Chuck Berry", 1958, "Uf4rxCB4lys"),
+        ("Stand by Me", "Ben E. King", 1961, "hwZNL7QVJjE"),
+        ("Respect", "Aretha Franklin", 1967, "6FOUqQt3Kg0"),
+        ("Space Oddity", "David Bowie", 1969, "iYYRH4apXDo"),
+        ("September", "Earth, Wind & Fire", 1978, "Gs069dndIYk"),
+        ("Dancing Queen", "ABBA", 1976, "xFrGuyw1V8s"),
+        ("Don't Stop Me Now", "Queen", 1978, "HgzGwKwLmgM"),
+        ("London Calling", "The Clash", 1979, "EfK-WX2pa8c"),
+        ("Take on Me", "a-ha", 1985, "djV11Xbc914"),
+        ("I Wanna Dance with Somebody", "Whitney Houston", 1987, "eH3giaIzONA"),
+        ("Losing My Religion", "R.E.M.", 1991, "xwtdhWltSIg"),
+        ("Creep", "Radiohead", 1992, "XFkzRNyygfk"),
+        ("Zombie", "The Cranberries", 1994, "6Ejga4kJUts"),
+        ("Around the World", "Daft Punk", 1997, "K0HSD_i2DvA"),
+        ("Hey Ya!", "Outkast", 2003, "PWgvGjAhvIw"),
+        ("Feel Good Inc.", "Gorillaz", 2005, "HyHNuVaZJ-k"),
+        ("Seven Nation Army", "The White Stripes", 2003, "0J2QdDbelmY"),
+        ("Paper Planes", "M.I.A.", 2007, "ewRjZoRtu0Y"),
+        ("Single Ladies (Put a Ring on It)", "Beyoncé", 2008, "4m1EFMoRFvY"),
+        ("Somebody That I Used to Know", "Gotye feat. Kimbra", 2011, "8UVNT4wvIGY"),
+        ("Do I Wanna Know?", "Arctic Monkeys", 2013, "bpOSxM0rNPM"),
+        ("Malamente", "Rosalía", 2018, "Rht7rBHuXW8"),
+        ("Don't Start Now", "Dua Lipa", 2019, "oygrmJFKYZY"),
+        ("drivers license", "Olivia Rodrigo", 2021, "ZmDBbnmKpqQ"),
+    ]
+    let songs: Vec<chronotunes.Song> = []
+    for (title, artist, year, video) in records {
+        songs.push(chronotunes.Song { title: title.clone(), artist: artist.clone(), year, video: video.clone() })
+    }
+    songs
+}

@@ -1,0 +1,59 @@
+namespace party
+
+const DAY: i64 = 86_400_000
+
+@derive(Copy, Eq, Show)
+priv enum Admin { Mode, InUse, Occupied, Name, Usage, Unresolved }
+
+@derive(sql.Row)
+priv struct SavedRoom { state: str }
+
+priv fn active_rooms() -> Vec<chronotunes.Room> needs { sql.Db } fails { sql.Error, std.json.Bad } {
+    let rooms: Vec<chronotunes.Room> = []
+    for row in sql"SELECT state FROM rooms ORDER BY code".query_as<SavedRoom>()? {
+        let room = std.json.decode<chronotunes.Room>(row.state)?
+        if room.at.game.is_some() { rooms.push(move room) }
+    }
+    rooms
+}
+
+priv fn game_key(r: chronotunes.Room) -> str { "${r.generation}-${r.began}" }
+
+priv fn playlist_name(raw: str) -> str fails { Admin } {
+    let name = raw.trim()
+    if name.is_empty() || name.len() > 100 { fail .Name }
+    for ch in name.chars() { if ch < 32 || ch == 127 { fail .Name } }
+    name
+}
+
+/// The check and replacement share the same SQLite write lock as starting a game.
+priv fn replace_catalog(raw: str, tracks: Vec<chronotunes.Song>) needs { sql.Db }
+    fails { sql.Error, std.json.Bad, Admin, catalog.Problem } {
+    let name = playlist_name(raw)?
+    catalog.validate(tracks)?
+    let data = std.json.encode(tracks)
+    sql.tx_write() { mut tx =>
+        provide { sql.InTx(tx.id()) } {
+            if active_rooms()?.any({ r => r.settings.catalog == name }) { fail Admin.InUse }
+            let _ = sql"INSERT INTO catalogs(name, songs) VALUES ($name, $data) ON CONFLICT(name) DO UPDATE SET songs = excluded.songs".exec()?
+        }
+    }?
+}
+
+/// Explicit operator recovery only. An unobserved seat is never proof of absence.
+priv fn retire(code: str, expected: str, now: i64) needs { sql.Db, std.sys.Clock }
+    fails { sql.Error, std.json.Bad, Admin, chronotunes.Denied } {
+    sql.tx_write() { mut tx =>
+        provide { sql.InTx(tx.id()) } {
+            let room = load_room(code)?
+            let .Some(since) = room.offline_since else { fail Admin.Occupied }
+            if !room.finished() || game_key(room) != expected || room.ended <= 0 || room.ended > now - DAY ||
+                since > now - DAY || !room.at.players.all({ p => room.observed.contains(p.player_id) }) {
+                fail Admin.Occupied
+            }
+            let host = room.host.clone()
+            room.rematch(host)?
+            save(room)?
+        }
+    }?
+}

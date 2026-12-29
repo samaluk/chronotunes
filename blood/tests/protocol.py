@@ -1,0 +1,266 @@
+"""Independent clients talk to a real loopback binary and a disposable SQLite file."""
+import concurrent.futures
+import contextlib
+import http.client
+import http.cookies
+import json
+import os
+from pathlib import Path
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = ROOT / "build" / "chronotunes"
+ENV = {k: v for k, v in os.environ.items() if not k.startswith(("SPOTIFY_", "YOUTUBE_"))}
+SONGS = [dict(title=f"Fiction {i}", artist=f"Cloud {i}", year=1960+i, youtubeVideoId=f"testvideo0{i}")
+         for i in range(8)]
+
+
+def import_songs(db, *args, ok=True):
+    proc = subprocess.run([BINARY, "import", "--sample", "--db", db, "--name", "Pool", *args],
+                          capture_output=True, text=True, timeout=10, env=ENV)
+    assert (proc.returncode == 0) == ok, (proc.stdout, proc.stderr)
+    return proc.stdout + proc.stderr
+
+
+@contextlib.contextmanager
+def server(db):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    proc = subprocess.Popen([BINARY, "serve", "--sample", "--port", str(port), "--db", db], env=ENV)
+    try:
+        until = time.monotonic() + 8
+        while True:
+            assert proc.poll() is None and time.monotonic() < until, "server did not start"
+            try:
+                Client(port).send("/health", status=204)
+                break
+            except ConnectionRefusedError:
+                time.sleep(0.03)
+        yield port
+    finally:
+        proc.terminate()
+        proc.wait(8)
+
+
+class Client:
+    def __init__(self, port, cookie=""):
+        self.port, self.cookie = port, cookie
+
+    def send(self, path, body=None, status=200, origin=None, stream=False):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=7)
+        headers = {"Cookie": self.cookie, "Origin": origin or f"http://127.0.0.1:{self.port}",
+                   "Content-Type": "application/json"}
+        conn.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body), headers)
+        res = conn.getresponse()
+        expected = (status,) if isinstance(status, int) else status
+        assert res.status in expected, (path, res.status, expected)
+        if stream:
+            assert res.headers["Content-Type"].startswith("text/event-stream")
+            self.conn, self.stream = conn, res
+            return self.read()
+        data = res.read()
+        conn.close()
+        if "Set-Cookie" in res.headers:
+            session = http.cookies.SimpleCookie(res.headers["Set-Cookie"])["session"]
+            assert session["httponly"] and session["samesite"] in ("Lax", "Strict")
+            self.cookie = "session=" + session.value
+        return json.loads(data) if data and res.status < 300 else res.status
+
+    def read(self, accept=lambda state: True):
+        until = time.monotonic() + 6
+        while time.monotonic() < until:
+            line = self.stream.readline()
+            assert line, "closed SSE stream"
+            if line.startswith(b"data:"):
+                state = json.loads(line[5:])
+                if accept(state):
+                    return state
+        raise AssertionError("expected SSE snapshot never arrived")
+
+    def close(self):
+        self.stream.close()
+        self.conn.close()
+
+    def open(self, code):
+        self.code = code
+        state = self.send("/live/" + code, stream=True)
+        self.control, self.seat = state["control"], state["board"]["me"]
+        return state
+
+    def enter(self, name, code=""):
+        self.send("/session", status=204)
+        path = "/rooms/" + code if code else "/rooms"
+        result = self.send(path, {"name": name})
+        self.open(result["code"])
+        return self.code
+
+    def board(self):
+        snapshot = self.send("/rooms/" + self.code)
+        assert snapshot["control"] is None
+        return snapshot
+
+    def act(self, action, status=204, guard=None):
+        return self.send("/live/" + self.code, dict(control=self.control, action=action,
+                         guard=guard or self.board()["guard"]), status)
+
+
+def hidden(frame, song, users):
+    # Compare JSON values. A timestamp or a control token may contain a year by chance.
+    forbidden = {song["title"], song["artist"], song["year"], str(song["year"])}
+    forbidden.update(u.cookie.split("=")[1] for u in users)
+    def check(value):
+        if isinstance(value, (dict, list)):
+            for item in value.values() if isinstance(value, dict) else value:
+                check(item)
+        else:
+            assert value not in forbidden, value
+    check(frame)
+    board = frame["board"]
+    assert not board["history"] and "owners" not in board
+    assert board["round"]["song"] is None and not board["round"]["guesses"]
+
+
+def disconnected_lobby_seat(port):
+    host, guest, away = [Client(port) for _ in range(3)]
+    code = host.enter("Ana")
+    guest.enter("Ben", code)
+    away.enter("Camila", code)
+    seat = away.seat
+    host.read(lambda frame: seat in frame["online"])
+    away.close()
+    host.read(lambda frame: set(frame["online"]) == {host.seat, guest.seat})
+
+    host.act("Start")
+    first = host.board()["board"]["round"]
+    assert first["number"] == 1 and first["turn"] in (host.seat, guest.seat)
+    turn, other = (host, guest) if first["turn"] == host.seat else (guest, host)
+    turn.act({"Confirm": {"index": 0}})
+    other.act({"Pass": {"index": None}})
+    host.act("Resolve")
+    returned = away.open(code)
+    assert away.seat == seat and returned["board"]["round"]["phase"] == "Resolved"
+    host.act("Next")
+    away.act({"Guess": {"title": "Day", "artist": "Sky"}})
+    for user in (host, guest, away):
+        user.close()
+    print("PASS  Lobby disconnect, Round 1 without recovery and same-seat reconnect")
+
+
+def play(port, db, source):
+    host, second, third, stranger = [Client(port) for _ in range(4)]
+    stranger.send("/rooms", {"name": "No cookie"}, 403)
+    stranger.send("/session", status=204)
+    stranger.send("/rooms", {"name": "Cross-site"}, 403, origin="https://example.invalid")
+    stranger.send("/rooms", {"name": " "}, 422)
+    stranger.send("/rooms", {"name": "Fake", "host": True}, 400)
+    code = host.enter("Ana")
+    second.enter("Bjørn", code.lower())
+    third.enter("Camila", code)
+    stranger.send("/rooms/" + code, status=403)
+    stranger.send("/live/" + code, status=403)
+    second.act("Start", 403)
+    mirror = Client(port, host.cookie)
+    assert mirror.open(code)["control"] is None
+    mirror.control = "fake"
+    mirror.act("Start", 409)
+    host.close()
+    mirror.control = mirror.read(lambda s: s["control"])["control"]
+    assert mirror.control != host.control
+    host.act("Start", 409)
+    users = [mirror, second, third]
+    lobby = mirror.board()
+    settings = lobby["board"]["settings"] | {"catalog": "Pool", "live_bets": False}
+    mirror.act({"Settings": {"settings": settings}})
+    mirror.act("Start", 409, lobby["guard"])
+    mirror.act("Start")
+    stranger.send("/rooms/" + code, {"name": "Late"}, 409)
+    assert "in use" in import_songs(db, "--json", source, "--replace", ok=False).lower()
+    start = mirror.board()
+    current = start["board"]["round"]
+    song = next(s for s in SONGS if s["youtubeVideoId"] == current["video"])
+    for u in users:
+        hidden(u.board(), song, users)
+        hidden(u.read(lambda s: s["board"]["round"]), song, users)
+    turn = next(u for u in users if u.seat == current["turn"])
+    others = [u for u in users if u != turn]
+    slot = int(song["year"] > current["timeline"][0]["year"])
+    old = turn.board()["guard"]
+    turn.act({"Preview": {"index": 1-slot}})
+    turn.act({"Confirm": {"index": slot}}, 409)
+    turn.act({"Confirm": {"index": 1-slot}})
+    turn.act({"Preview": {"index": slot}}, 409, old)
+    mirror.act("Resolve", 409)
+    for u in others:
+        u.act({"Preview": {"index": slot}})
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda u: u.act({"Confirm": {"index": slot}}, (204, 409)), others))
+    assert sorted(results) == [204, 409]
+    paid, lost = others[results.index(204)], others[results.index(409)]
+    paid.act({"Guess": {"title": song["title"], "artist": song["artist"]}})
+    lost.act({"Pass": {"index": slot}})
+    state = turn.board()
+    hidden(state, song, users)
+    assert not state["board"]["round"]["bets"] and all(p["coins"] == 3 for p in state["board"]["players"])
+    assert paid.board()["board"]["round"]["bets"][0]["locked_in"]
+    with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as sql:
+        raw = sql.execute("SELECT state FROM rooms WHERE code=?", [code]).fetchone()[0]
+        assert song["title"] in raw and all(u.cookie.split("=")[1] not in raw for u in users)
+    return users, paid, song, slot
+
+
+def run(folder):
+    db, source = folder / "game.db", folder / "songs.json"
+    source.write_text(json.dumps(SONGS))
+    assert "Dry run" in import_songs(db, "--json", source) and not db.exists()
+    import_songs(db, "--json", source, "--replace", "--dry-run", ok=False)
+    import_songs(db, "--json", source, "--csv", source, "--replace", ok=False)
+    assert not db.exists()
+    import_songs(db, "--json", source, "--replace")
+    with server(db) as port:
+        disconnected_lobby_seat(port)
+        users, paid, song, slot = play(port, db, source)
+    for client in users:
+        client.close()
+    with server(db) as port:
+        for user in users:
+            user.port = port
+            seat, stale = user.seat, user.control
+            state = user.open(user.code)
+            assert user.seat == seat and user.control != stale
+            hidden(state, song, users)
+            if user != paid:
+                assert not any(b["locked_in"] for b in state["board"]["round"]["bets"])
+                assert all(p["coins"] == 3 for p in state["board"]["players"])
+        paid.act({"Confirm": {"index": slot}}, 409)
+        host = users[0]
+        host.act("Resolve")
+        result = host.board()["board"]["round"]
+        assert result["song"] == song and result["resolution"]["awarded_player_ids"] == [paid.seat]
+        host.act("Next")
+        nxt = host.board()["board"]["round"]
+        assert nxt["number"] == 2 and nxt["video"] != result["video"]
+        turn = next(u for u in users if u.seat == nxt["turn"])
+        if turn != host:
+            host.act({"Transfer": {"to": turn.seat}})
+        turn.close()
+        live = next(u for u in users if u != turn)
+        live.read(lambda s: s["board"]["host"] == turn.seat and s["board"]["deadline"])
+        board = live.read(lambda s: s["board"]["host"] != turn.seat and s["board"]["round"]["number"] == 2)["board"]
+        assert board["round"]["turn"] == board["host"] and board["round"]["video"] == nxt["video"]
+        assert turn.open(turn.code)["board"]["host"] == board["host"]
+        turn.act("Leave")
+        assert turn.read(lambda s: s is None) is None
+        turn.send("/rooms/" + turn.code, status=403)
+        for user in users:
+            user.close()
+    print("PASS  HTTP/SSE isolation, seat control, redaction, racing bets, restart, scoring and handoff")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as root:
+        run(Path(root))

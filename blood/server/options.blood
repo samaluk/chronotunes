@@ -1,0 +1,35 @@
+namespace party
+
+@derive(cli.Command)
+@cli.Command(name: "chronotunes", about: "Local music timeline game. Use --sample for a separate database, fictional songs and offline imports.")
+priv enum Options {
+    /// Listen on loopback.
+    Serve { db: Option<str>, sample: bool, @cli.Command(default: "38990") port: u16 },
+    /// Preview or install a named playlist.
+    Import(ImportOptions),
+    /// List games holding a playlist.
+    Rooms { db: Option<str>, sample: bool },
+    /// Reopen standings after a full day offline.
+    Retire { db: Option<str>, sample: bool, room: str, game: str },
+}
+
+@derive(cli.Command)
+@cli.Command(after_help: "Choose one source. Imports are read-only unless you pass --replace.")
+priv struct ImportOptions {
+    name: str,
+    db: Option<str>,
+    sample: bool,
+    json: Option<str>,
+    csv: Option<str>,
+    /// SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET authenticate the app only. Private playlists require a user SPOTIFY_TOKEN with the playlist-read-private scope.
+    @cli.Command(conflicts: "sample") spotify: Option<str>,
+    @cli.Command(require: "spotify") limit: Option<u64>,
+    @cli.Command(conflicts: "dry_run") replace: bool,
+    dry_run: bool,
+}
+
+priv fn database(db: Option<str>, sample: bool) -> str fails { Admin } {
+    let path = db.clone().unwrap_or(if sample { "chronotunes-sample.db" } else { "chronotunes.db" })
+    if path.trim().is_empty() || path.starts_with("--") { fail .Usage }
+    path
+}

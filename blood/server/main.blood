@@ -1,0 +1,121 @@
+namespace party
+
+priv fn serve(db: str, sample: bool, port: u16)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Random }
+    fails { sql.Error, std.sys.IoError, http.RouteConflict, Admin } {
+    if port == 0 { fail Admin.Usage }
+    let grace: i64 = if sample { 1200 } else { 30_000 }
+    provide {
+        sql.sqlite.Open(db.clone(), .{}), http.SseHub.Memory(.{}), http.WorkerLane.None, http.PipeLane.None,
+        Live, Routes(port, grace), Pulse(grace)
+    } {
+        initialize(sample)?
+        let demo = std.json.encode(demo_songs(sample))
+        let _ = sql"INSERT OR IGNORE INTO catalogs(name, songs) VALUES ('Demo', $demo)".exec()?
+        std.sys.Stdio.eprintln("ChronoTunes on http://127.0.0.1:$port/")
+        http.serve_exchange(port, http.ServeOptions { tick_ms: .Some(500), max_conns: 128, config: .{ max_body: 16384 } })?
+    }
+}
+
+priv fn source(opts: ImportOptions) -> catalog.Batch needs { std.sys.Env, std.sys.Fs, http.Client }
+    fails { std.sys.IoError, std.Malformed, catalog.Problem, Admin } {
+    let key = if opts.sample { "" } else { std.sys.Env.var("YOUTUBE_API_KEY").unwrap_or("") }
+    match (opts.json, opts.csv, opts.spotify) {
+        (.Some(path), .None, .None) => catalog.local(std.sys.Fs.read_text(path)?, .Json, key)?,
+        (.None, .Some(path), .None) => catalog.local(std.sys.Fs.read_text(path)?, .Csv, key)?,
+        (.None, .None, .Some(id)) => catalog.spotify(catalog.Request {
+            source: id.clone(), key, replace: opts.replace, limit: opts.limit ?? 500,
+            token: std.sys.Env.var("SPOTIFY_TOKEN").unwrap_or(""),
+            client: std.sys.Env.var("SPOTIFY_CLIENT_ID").unwrap_or(""),
+            secret: std.sys.Env.var("SPOTIFY_CLIENT_SECRET").unwrap_or(""),
+        })?,
+        _ => fail .Usage,
+    }
+}
+
+priv fn load_playlist(opts: ImportOptions)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, http.Client }
+    fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, catalog.Problem, Admin } {
+    let name = playlist_name(opts.name)?
+    let db = database(opts.db, opts.sample)?
+    let batch = source(opts)?
+    let count = batch.songs.len()
+    let report = "${batch.examined} examined, $count playable, ${batch.duplicates} duplicates, ${batch.unavailable} unavailable, ${batch.malformed} malformed, ${batch.unresolved} unresolved (${batch.lookup_failures} lookup failures)"
+    std.sys.Stdio.write_out("$report\n")?
+    if !opts.replace {
+        std.sys.Stdio.write_out("Dry run. No database changes.\n")?
+        return
+    }
+    if count == 0 || (opts.spotify.is_none() && batch.unresolved > 0) { fail .Unresolved }
+    provide { sql.sqlite.Open(db.clone(), .{}) } {
+        initialize(opts.sample)?
+        replace_catalog(name, batch.songs)?
+    }
+    std.sys.Stdio.write_out("Installed $count tracks in $name.\n")?
+}
+
+priv fn list_rooms() needs { sql.Db, std.sys.Stdio } fails { sql.Error, std.json.Bad, std.sys.IoError } {
+    for r in active_rooms()? {
+        let status = if r.finished() { "standings" } else { "playing" }
+        let offline = r.offline_since ?? 0
+        std.sys.Stdio.write_out("${r.code}  ${game_key(r)}  $status  offline_since_ms=$offline  ${r.settings.catalog}\n")?
+    }
+}
+
+priv fn command(opts: Options)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Dns, std.sys.TlsRoots }
+    fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict, Admin, catalog.Problem, chronotunes.Denied } {
+    match opts {
+        .Serve { db, sample, port } => serve(database(db, sample)?, sample, port)?,
+        .Import(args) => {
+            if args.sample {
+                provide { http.Client.Stub(.empty()) } { load_playlist(args)? }
+            } else {
+                provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } { load_playlist(args)? }
+            }
+        },
+        .Rooms { db, sample } => {
+            provide { sql.sqlite.Open(database(db, sample)?, .{}) } { initialize(sample)?; list_rooms()? }
+        },
+        .Retire { db, sample, room, game } => {
+            provide { sql.sqlite.Open(database(db, sample)?, .{}) } {
+                initialize(sample)?
+                retire(chronotunes.lookup_code(room)?, game, millis())?
+                std.sys.Stdio.write_out("Standings retired. The lobby is open.\n")?
+            }
+        },
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let opts = cli.parse<Options>(std.os.args()) catch { u => return cli.report(u) }
+        let message = try {
+            command(opts)?
+            return 0
+        } catch {
+            Admin.Usage => "Invalid arguments. Check the command with --help.",
+            Admin.Name => "Provide a playlist name of at most 100 bytes.",
+            Admin.Mode => "Database type mismatch. Use separate files for standard and sample games.",
+            Admin.InUse => "Playlist in use. Close or rematch linked games before replacement.",
+            Admin.Occupied => "Standings changed or a full day offline could not be verified.",
+            Admin.Unresolved => "No replacement. Supply playable video IDs or a playback metadata key.",
+            catalog.Problem.InvalidFile => "Invalid catalog format.",
+            catalog.Problem.InvalidRow { row } => "Invalid track at row $row.",
+            catalog.Problem.Empty => "A playlist needs at least one playable track.",
+            catalog.Problem.Limit => "The import limit is 2,000 tracks.",
+            catalog.Problem.InvalidPlaylist => "Expected a Spotify playlist ID, URI or URL.",
+            catalog.Problem.Incomplete => "Incomplete playlist. Check the page limit and provider response.",
+            catalog.Problem.Credentials => "Supply Spotify app credentials or a user SPOTIFY_TOKEN. Private playlists require playlist-read-private. See 'chronotunes import --help'.",
+            catalog.Problem.AuthFailed => "Spotify authentication failed.",
+            catalog.Problem.SpotifyFailed { status } => "Spotify metadata request failed (status $status).",
+            catalog.Problem.PlaybackFailed { status } => "Playback lookup failed (status $status). Check the API quota.",
+            chronotunes.Denied.Code => "Unknown room code.",
+            std.sys.IoError { .. } => "Could not read or write a file or open the loopback listener.",
+            std.json.Bad { .. } | std.Malformed { .. } => "Invalid UTF-8 or JSON data.",
+            _ => { std.sys.Stdio.eprintln("Database or application error. Check the local configuration."); return 1 },
+        }
+        std.sys.Stdio.eprintln(message)
+        1
+    }
+}
