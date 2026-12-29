@@ -1,0 +1,61 @@
+namespace party
+
+test "a locked wager and its song survive closing and reopening SQLite" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let dir = std.r#test.TempDir.with_prefix("chronotunes")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("rooms.db")?
+        let songs = [chronotunes.Song { title: "Cloud $i", artist: "Mirror", video: "testvideo0$i", year: 1960+i } for i in 0..3i64]
+        let code = provide { sql.sqlite.Open(path, .{}) } {
+            initialize(true)?
+            let code = create("Ana", "session-a")?
+            join(code, "Ben", "session-b")?
+            join(code, "Other", "session-b")?
+            let room = load_room(code)?
+            assert room.at.players.len() == 2 && room.at.players[1].name == "Ben"
+            room.start("1", songs, 15, 10)?
+            let .Some(round) = room.at.round.clone() else { assert false; return }
+            let turn = round.turn_player_id.clone()
+            let guest = if turn == "1" { "2" } else { "1" }
+            let .Some(i) = room.at.player_index(turn) else { assert false; return }
+            let correct: i64 = if round.track.year < room.at.players[i].timeline[0].year { 0 } else { 1 }
+            room.preview(turn, 1 - correct)?
+            assert (try room.confirm(turn, correct, 19)) is .Err(.StalePreview)
+            room.confirm(turn, 1 - correct, 20)?
+            room.preview(guest, correct)?
+            room.confirm(guest, correct, 30)?
+            let song = room.song(round.track.track_id)?
+            room.guess(guest, song.title, song.artist)?
+            save(room)?
+            code
+        }
+        provide { sql.sqlite.Open(path, .{}) } {
+            initialize(true)?
+            let room = load_room(code)?
+            assert room.owner("session-b") == .Some("2") && room.phase_start == 20
+            let .Some(round) = room.at.round.clone() else { assert false; return }
+            assert round.phase == .Betting && round.bets.len() == 1 && round.bets[0].locked_in
+            let bettor = round.bets[0].player_id.clone()
+            let .Some(i) = room.at.player_index(bettor) else { assert false; return }
+            assert room.at.players[i].coins == 2
+            assert (try room.confirm(bettor, round.bets[0].proposed_index, 35)) is .Err(.BetLocked)
+            room.resolve("1", 40)?
+            assert room.at.players[i].coins == 3 && room.at.players[i].timeline.len() == 2
+            room.advance("1", .Next, songs, 20, 50)?
+            assert room.finished() && room.at.game is .Some(g) && g.winner_player_id == .Some(bettor)
+        }
+    }
+}
+
+test "SQLite refuses an unrelated database or a switch between sample and standard games" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        initialize(true)?
+        let refused = try { initialize(false)?; false } catch { Admin.Mode => true, _ => ? }
+        assert refused
+    }
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        sql.exec_script("CREATE TABLE other(id INTEGER PRIMARY KEY)")?
+        let refused = try { initialize(true)?; false } catch { Admin.Mode => true, _ => ? }
+        assert refused
+    }
+}
