@@ -84,9 +84,17 @@ class Client:
 
     def send(self, path, body=None, status=200, origin=None, stream=False):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=7)
-        headers = {"Cookie": self.cookie, "Origin": origin or f"http://127.0.0.1:{self.port}",
-                   "Content-Type": "application/json"}
-        conn.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body), headers)
+        headers = {
+            "Cookie": self.cookie,
+            "Origin": origin or f"http://127.0.0.1:{self.port}",
+            "Content-Type": "application/json",
+        }
+        conn.request(
+            "GET" if body is None else "POST",
+            path,
+            None if body is None else json.dumps(body),
+            headers,
+        )
         res = conn.getresponse()
         expected = (status,) if isinstance(status, int) else status
         assert res.status in expected, (path, res.status, expected)
@@ -144,12 +152,14 @@ def hidden(frame, song, users):
     # Compare JSON values. A timestamp or a control token may contain a year by chance.
     forbidden = {song["title"], song["artist"], song["year"], str(song["year"])}
     forbidden.update(u.cookie.split("=")[1] for u in users)
+
     def check(value):
         if isinstance(value, (dict, list)):
             for item in value.values() if isinstance(value, dict) else value:
                 check(item)
         else:
             assert value not in forbidden, value
+
     check(frame)
     board = frame["board"]
     assert not board["history"] and "owners" not in board
@@ -221,9 +231,9 @@ def play(port, db, source):
     others = [u for u in users if u != turn]
     slot = int(song["year"] > current["timeline"][0]["year"])
     old = turn.board()["guard"]
-    turn.act({"Preview": {"index": 1-slot}})
+    turn.act({"Preview": {"index": 1 - slot}})
     turn.act({"Confirm": {"index": slot}}, 409)
-    turn.act({"Confirm": {"index": 1-slot}})
+    turn.act({"Confirm": {"index": 1 - slot}})
     turn.act({"Preview": {"index": slot}}, 409, old)
     mirror.act("Resolve", 409)
     for u in others:
@@ -236,7 +246,9 @@ def play(port, db, source):
     lost.act({"Pass": {"index": slot}})
     state = turn.board()
     hidden(state, song, users)
-    assert not state["board"]["round"]["bets"] and all(p["coins"] == 3 for p in state["board"]["players"])
+    assert not state["board"]["round"]["bets"] and all(
+        p["coins"] == 3 for p in state["board"]["players"]
+    )
     assert paid.board()["board"]["round"]["bets"][0]["locked_in"]
     with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as sql:
         raw = sql.execute("SELECT state FROM rooms WHERE code=?", [code]).fetchone()[0]
@@ -281,7 +293,9 @@ def run(folder):
         turn.close()
         live = next(u for u in users if u != turn)
         live.read(lambda s: s["board"]["host"] == turn.seat and s["board"]["deadline"])
-        board = live.read(lambda s: s["board"]["host"] != turn.seat and s["board"]["round"]["number"] == 2)["board"]
+        board = live.read(
+            lambda s: s["board"]["host"] != turn.seat and s["board"]["round"]["number"] == 2
+        )["board"]
         assert board["round"]["turn"] == board["host"] and board["round"]["video"] == nxt["video"]
         assert turn.open(turn.code)["board"]["host"] == board["host"]
         turn.act("Leave")
@@ -289,7 +303,9 @@ def run(folder):
         turn.send("/rooms/" + turn.code, status=403)
         for user in users:
             user.close()
-    print("PASS  HTTP/SSE isolation, seat control, redaction, racing bets, restart, scoring and handoff")
+    print(
+        "PASS  HTTP/SSE isolation, seat control, redaction, racing bets, restart, scoring and handoff"
+    )
 
 
 if __name__ == "__main__":
