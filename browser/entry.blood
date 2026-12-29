@@ -1,0 +1,49 @@
+namespace preferences
+
+pub fn root() -> u64 { 0 }
+
+@export("bw_open")
+pub fn open(bytes: [u8]) -> u64 {
+    let page = std.json.decode_bytes<welcome.Page>(bytes) catch { std.json.Bad { .. } => return 0 }
+    std.hot.box_new(web.IslandHost.new<welcome.State, welcome.Action>(welcome.state(page)))
+}
+
+@export("bw_close")
+pub fn close(handle: u64) -> u32 {
+    if std.hot.try_box_drop<web.IslandHost<welcome.State, welcome.Action>>(handle) { 1u32 } else { 0u32 }
+}
+
+enum Input { Resume, Flush, Event(u32, str), Notify(web.HostEvent) }
+
+fn dispatch(handle: u64, move input: Input, mut out: [u8]) -> u32 {
+    let .Some(host) = std.hot.try_box_take<web.IslandHost<welcome.State, welcome.Action>>(handle) else { return 0 }
+    let written = match input {
+        .Resume => host.resume_with(welcome.init, welcome.draw, mut out),
+        .Flush => host.flush(mut out),
+        .Event(slot, value) => host.dispatch(slot, value, welcome.handle, welcome.draw, mut out),
+        .Notify(event) => {
+            host.cmds.clear()
+            let dirty = welcome.notify(mut host.state, event, mut host.cmds)
+            host.settle(dirty, welcome.handle, welcome.draw, mut out)
+        },
+    }
+    let _ = std.hot.try_box_put<web.IslandHost<welcome.State, welcome.Action>>(handle, move host)
+    written
+}
+
+@export("bw_resume")
+pub fn resume(handle: u64, mut out: [u8]) -> u32 { dispatch(handle, .Resume, mut out) }
+
+@export("bw_event")
+pub fn event(handle: u64, slot: u32, bytes: [u8], mut out: [u8]) -> u32 {
+    dispatch(handle, .Event(slot, std.text.from_utf8_lossy(bytes)), mut out)
+}
+
+@export("bw_notify")
+pub fn notify(handle: u64, kind: u32, id: u32, bytes: [u8], mut out: [u8]) -> u32 {
+    let event = web.HostEvent.decode(kind, id, std.text.from_utf8_lossy(bytes))
+    dispatch(handle, .Notify(move event), mut out)
+}
+
+@export("bw_flush")
+pub fn flush(handle: u64, mut out: [u8]) -> u32 { dispatch(handle, .Flush, mut out) }

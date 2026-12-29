@@ -32,7 +32,7 @@ priv fn Audience.owner(a: Audience, code: str, id: str) -> Option<u64> {
     a.tabs.find_index({ t => t.code == code && t.seat == id && !t.retired })
 }
 
-priv fn Audience.render(mut a: Audience, r: chronotunes.Room, en: Messages, es: Messages, catalogs: Vec<str>, now: i64) -> Vec<Delivery>
+priv fn Audience.render(mut a: Audience, r: chronotunes.Room, en: welcome.Messages, es: welcome.Messages, catalogs: Vec<str>, now: i64) -> Vec<Delivery>
     fails { chronotunes.Denied, chronotunes.Rejection } {
     let online = a.online(r.code)
     let seen = Set.new<str>()
@@ -65,6 +65,7 @@ priv service Tabs {
     fn attach(move tab: Tab) -> bool;
     fn detach(conn: http.ConnId) -> Option<str>;
     fn online(code: str) -> Vec<str>;
+    fn set_language(code: str, id: str, token: str, lang: str) -> bool;
     fn due(now: i64) -> Vec<str>;
     fn control(code: str, id: str, token: str, input: Input) -> Option<Control>;
     fn notice(code: str, token: str, message: str);
@@ -74,7 +75,7 @@ priv service Tabs {
 
 priv fn audience() -> std.sync.Mutex<Audience> { std.sync.Mutex.new(Audience {}) }
 
-priv layer Live(en: Messages, es: Messages): Tabs {
+priv layer Live(en: welcome.Messages, es: welcome.Messages): Tabs {
     let state: std.sync.Mutex<Audience> = audience()
 
     fn attach(move tab: Tab) -> bool {
@@ -96,6 +97,18 @@ priv layer Live(en: Messages, es: Messages): Tabs {
             let code = a.tabs[i].code.clone()
             let _ = a.tabs.try_remove(i)
             .Some(code)
+        })
+    }
+
+    fn set_language(code: str, id: str, token: str, lang: str) -> bool {
+        std.sync.Mutex.with<Audience, bool>(state, |mut a: Audience| -> bool {
+            for t in mut a.tabs {
+                if t.code == code && t.seat == id && t.token == token && !t.retired {
+                    t.lang = lang.clone()
+                    return true
+                }
+            }
+            false
         })
     }
 

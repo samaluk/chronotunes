@@ -23,7 +23,7 @@
   "landing": {
     "title": "ChronoTunes",
     "tagline": "Un juego de cronología musical",
-    "description": "Escuchen juntos y decidan qué canción salió primero. Gana quien complete su línea de tiempo.",
+    "description": "Escucha, ordena las canciones por año y completa tu línea de tiempo antes que tus amigos.",
     "displayNameLabel": "Nombre para mostrar",
     "displayNamePlaceholder": "Ingresa tu nombre",
     "createGame": "Crear juego",
@@ -48,7 +48,7 @@
     "joinedGame": "¡Te has unido al juego!",
     "failedToCreate": "No se pudo crear el juego",
     "failedToJoin": "No se pudo unir al juego",
-    "heading": "Encuentra tu lugar en la música.",
+    "heading": "¿De qué año",
     "joinPrompt": "¿Ya tienes un código?",
     "panelTitle": "A jugar",
     "invited": "Únete a una sala",
@@ -56,7 +56,8 @@
     "guideTitle": "Cómo jugar",
     "guideListen": "Escucha una canción misteriosa",
     "guidePlace": "Ordénala según el año",
-    "guideBet": "Apuesta una moneda para ganar la carta"
+    "guideBet": "Apuesta una moneda para ganar la carta",
+    "accent": "es la canción?"
   },
   "lobby": {
     "lockUnavailable": "Este navegador no puede coordinar las pestañas del juego. Usa una conexión segura y un navegador compatible con Web Locks.",
@@ -91,7 +92,8 @@
     "online": "En línea",
     "away": "Sin conexión",
     "transfer": "Cambiar anfitrión",
-    "makeHost": "Dar el control a {name}"
+    "makeHost": "Dar el control a {name}",
+    "goal": "Meta de {target} cartas"
   },
   "startGame": {
     "waitingForHost": "Esperando a que el anfitrión inicie el juego...",
@@ -116,7 +118,7 @@
     "targetCards": "{count} cartas",
     "settingsSaved": "Configuración guardada",
     "failedToSave": "No se pudo guardar la configuración",
-    "allowGuessTitleArtist": "Permitir adivinar título/artista",
+    "allowGuessTitleArtist": "Adivinar título y artista",
     "allowGuessTitleArtistDesc": "Otorgar monedas extra por adivinar detalles de la canción",
     "showLiveBets": "Mostrar apuestas en vivo",
     "showLiveBetsDesc": "Mostrar las apuestas de otros jugadores durante la fase de apuestas",
@@ -246,10 +248,10 @@
     "placementResult": "{name} colocó la canción {result}",
     "validRange": "Posiciones válidas: {min} - {max}",
     "theSongWas": "La canción era",
-    "cardAwards": "Otorgamiento de cartas",
+    "cardAwards": "Cartas ganadas",
     "gotCardVia": "Obtuvo la carta mediante {method}",
     "noCardsAwarded": "No se otorgaron cartas esta ronda",
-    "bettingResults": "Resultados de apuestas",
+    "bettingResults": "Apuestas",
     "betOnPosition": "Apostó en la posición {number}",
     "betResultWon": "Ganó",
     "betResultLost": "Perdió",
@@ -296,10 +298,11 @@
     "finish": "Ver clasificación"
   },
   "network": {
-    "offline": "Sin conexión. Las solicitudes pendientes se reintentarán cuando vuelvas a estar conectado.",
+    "offline": "Sin conexión. Esperando la reconexión…",
     "connecting": "Conectando...",
     "reconnecting": "Reconectando",
-    "hostLost": "El anfitrión se desconectó. Habrá un nuevo anfitrión en {seconds} s."
+    "hostLost": "El anfitrión se desconectó. Habrá un nuevo anfitrión en {seconds} s.",
+    "queued": "Sin conexión. Cambiaremos el idioma cuando vuelvas a conectarte."
   },
   "error": {
     "somethingWrong": "Algo salió mal",
@@ -338,7 +341,7 @@
   },
   "player": {
     "loadingAudio": "Cargando audio...",
-    "playingAudio": "Audio reproduciéndose",
+    "playingAudio": "Reproduciendo",
     "tapToEnableAudio": "Toca para activar el audio",
     "videoUnavailable": "Video no disponible",
     "mute": "Silenciar",

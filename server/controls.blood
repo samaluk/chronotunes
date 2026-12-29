@@ -8,19 +8,19 @@ priv fn submit(mut v: web.View<Control>, b: chronotunes.Board, action: Control, 
     }
 }
 
-priv fn invitation(mut v: web.View<Control>, b: chronotunes.Board, m: Messages) {
+priv fn invitation(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages) {
     v.section { v =>
         v.class("invite")
         v.div { v =>
             v.class("code-block")
-            v.small { v => v.text(t(m, "lobby.lobbyCode")) }
+            v.small { v => v.text(m.t("lobby.lobbyCode")) }
             v.code { v => v.text(b.code) }
             v.button { v =>
                 v.class("quiet copy")
                 v.type_attr("button")
                 v.client_copy(b.code, "")
-                v.aria_label(t(m, "lobby.copyCode"))
-                icon(mut v, .Copy)
+                v.aria_label(m.t("lobby.copyCode"))
+                welcome.icon(mut v, .Copy)
             }
         }
         v.div { v =>
@@ -29,62 +29,62 @@ priv fn invitation(mut v: web.View<Control>, b: chronotunes.Board, m: Messages) 
                 v.type_attr("button")
                 v.class("quiet share")
                 v.client_share("ChronoTunes")
-                icon(mut v, .Share)
-                v.text(t(m, "lobby.share"))
+                welcome.icon(mut v, .Share)
+                v.text(m.t("lobby.share"))
             }
             v.button { v =>
                 v.type_attr("button")
                 v.class("quiet")
                 v.client_dialog_open("leave")
-                v.text(t(m, "lobby.leave"))
+                v.text(m.t("lobby.leave"))
             }
             v.dialog { v =>
                 v.id("leave")
                 v.aria("labelledby", "exit-title")
-                v.h2 { v => v.id("exit-title"); v.text(t(m, "lobby.confirmLeave")) }
-                v.p { v => v.text(t(m, "lobby.exitDetail")) }
+                v.h2 { v => v.id("exit-title"); v.text(m.t("lobby.confirmLeave")) }
+                v.p { v => v.text(m.t("lobby.exitDetail")) }
                 v.div { v =>
                     v.class("actions")
                     v.button { v =>
                         v.type_attr("button")
                         v.class("outline")
                         v.client_dialog_close("leave")
-                        v.text(t(m, "common.cancel"))
+                        v.text(m.t("common.cancel"))
                     }
-                    submit(mut v, b, .Leave, t(m, "lobby.leave"), "accent")
+                    submit(mut v, b, .Leave, m.t("lobby.leave"), "accent")
                 }
             }
         }
     }
 }
 
-priv fn person(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, p: chronotunes.Profile, connected: bool) {
+priv fn person(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, p: chronotunes.Profile, connected: bool) {
     v.div { v =>
         v.class("person")
         v.span { v =>
             v.class("avatar")
-            v.aria_label(t(m, if connected { "players.online" } else { "players.away" }))
+            v.aria_label(m.t(if connected { "players.online" } else { "players.away" }))
             v.text(p.id)
         }
         v.div { v =>
             v.class("person-name")
             v.strong { v => v.text(p.name) }
-            if b.me == p.id { v.small { v => v.text(t(m, "common.you")) } }
-            if b.host == p.id { v.span { v => v.class("host"); v.text(t(m, "players.host")) } }
-            if b.round is .Some(r) && r.turn == p.id { v.span { v => v.class("turn"); v.text(t(m, "players.turn")) } }
-            if !connected { v.small { v => v.text(t(m, "players.away")) } }
+            if b.me == p.id { v.small { v => v.text(m.t("common.you")) } }
+            if b.host == p.id { v.span { v => v.class("host"); v.text(m.t("players.host")) } }
+            if b.round is .Some(r) && r.turn == p.id { v.span { v => v.class("turn"); v.text(m.t("players.turn")) } }
+            if !connected { v.small { v => v.text(m.t("players.away")) } }
         }
         if b.round.is_some() || b.finished {
             v.div { v =>
                 v.class("score")
                 v.span { v =>
-                    v.aria_label(t(m, "players.cards").replace("{count}", "${p.timeline.len()}"))
-                    icon(mut v, .Cards)
+                    v.aria_label(m.t("players.cards").replace("{count}", "${p.timeline.len()}"))
+                    welcome.icon(mut v, .Cards)
                     v.text("${p.timeline.len()}")
                 }
                 v.span { v =>
-                    v.aria_label(t(m, "players.coins").replace("{count}", "${p.coins}"))
-                    icon(mut v, .Coin)
+                    v.aria_label(m.t("players.coins").replace("{count}", "${p.coins}"))
+                    welcome.icon(mut v, .Coin)
                     v.text("${p.coins}")
                 }
             }
@@ -92,12 +92,15 @@ priv fn person(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, p: c
     }
 }
 
-priv fn roster(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, online: Vec<str>) {
+priv fn roster(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, online: Vec<str>) {
     v.aside { v =>
         v.class("panel roster")
         v.h2 { v =>
-            v.text(t(m, "players.title"))
+            v.text(m.t("players.title"))
             v.span { v => v.class("count"); v.text("${b.players.len()}") }
+        }
+        if b.round.is_some() {
+            v.p { v => v.class("goal"); v.text(m.t("players.goal").replace("{target}", "${b.settings.target}")) }
         }
         for p in b.players {
             let connected = online.contains(p.id)
@@ -120,7 +123,7 @@ priv fn roster(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, onli
         if b.host == b.me && online.len() > 1 {
             v.details { v =>
                 v.class("transfer")
-                v.summary { v => v.text(t(m, "players.transfer")) }
+                v.summary { v => v.text(m.t("players.transfer")) }
                 for p in b.players {
                     if p.id == b.me || !online.contains(p.id) { continue }
                     v.form { v =>
@@ -129,7 +132,7 @@ priv fn roster(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, onli
                         hidden(mut v, "to", p.id)
                         v.button { v =>
                             v.class("quiet")
-                            v.text(t(m, "players.makeHost").replace("{name}", p.name))
+                            v.text(m.t("players.makeHost").replace("{name}", p.name))
                         }
                     }
                 }
@@ -165,7 +168,7 @@ priv fn flag(mut v: web.View<Control>, key: str, label: str, enabled: bool) {
     }
 }
 
-priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, catalogs: Vec<str>) {
+priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>) {
     let s = b.settings
     let host = b.host == b.me
     v.form { v =>
@@ -173,9 +176,9 @@ priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, ca
         if host { bind_form(mut v, b, .Settings) }
         v.fieldset { v =>
             v.disabled(!host)
-            v.legend { v => v.text(t(m, "settings.title")) }
+            v.legend { v => v.text(m.t("settings.title")) }
             v.label { v =>
-                v.text(t(m, "settings.catalog"))
+                v.text(m.t("settings.catalog"))
                 v.select { v =>
                     v.name_attr("catalog")
                     for name in catalogs {
@@ -189,37 +192,37 @@ priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, ca
             }
             v.div { v =>
                 v.class("fields")
-                numeric(mut v, "target", t(m, "settings.targetTimelineSize"), s.target, 5, 15)
-                numeric(mut v, "coins", t(m, "settings.startingCoins"), s.coins, 1, 10)
-                numeric(mut v, "turn_seconds", t(m, "settings.turnDuration"), s.turn_seconds, 15, 120)
-                numeric(mut v, "bet_seconds", t(m, "settings.bettingWindow"), s.bet_seconds, 5, 60)
-                numeric(mut v, "min_year", t(m, "settings.minimumYear"), s.min_year, 1900, 2030)
-                numeric(mut v, "max_year", t(m, "settings.maximumYear"), s.max_year, 1900, 2030)
+                numeric(mut v, "target", m.t("settings.targetTimelineSize"), s.target, 5, 15)
+                numeric(mut v, "coins", m.t("settings.startingCoins"), s.coins, 1, 10)
+                numeric(mut v, "turn_seconds", m.t("settings.turnDuration"), s.turn_seconds, 15, 120)
+                numeric(mut v, "bet_seconds", m.t("settings.bettingWindow"), s.bet_seconds, 5, 60)
+                numeric(mut v, "min_year", m.t("settings.minimumYear"), s.min_year, 1900, 2030)
+                numeric(mut v, "max_year", m.t("settings.maximumYear"), s.max_year, 1900, 2030)
             }
-            flag(mut v, "guessing", t(m, "settings.allowGuessTitleArtist"), s.guessing)
-            flag(mut v, "live_bets", t(m, "settings.showLiveBets"), s.live_bets)
-            flag(mut v, "retraction", t(m, "settings.allowBetRetraction"), s.retraction)
+            flag(mut v, "guessing", m.t("settings.allowGuessTitleArtist"), s.guessing)
+            flag(mut v, "live_bets", m.t("settings.showLiveBets"), s.live_bets)
+            flag(mut v, "retraction", m.t("settings.allowBetRetraction"), s.retraction)
         }
-        if host { v.button { v => v.class("outline"); v.text(t(m, "common.saveChanges")) } }
+        if host { v.button { v => v.class("outline"); v.text(m.t("common.saveChanges")) } }
     }
 }
 
-priv fn lobby(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, catalogs: Vec<str>) {
+priv fn lobby(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>) {
     v.div { v =>
         v.class("start")
-        v.h1 { v => v.text(t(m, "lobby.heading")) }
+        v.h1 { v => v.text(m.t("lobby.heading")) }
         if b.host == b.me {
             v.form { v =>
                 bind_form(mut v, b, .Start)
                 v.button { v =>
                     v.class("primary")
                     v.disabled(b.players.len() < 2)
-                    icon(mut v, .Play)
-                    v.text(t(m, "startGame.startGame"))
+                    welcome.icon(mut v, .Play)
+                    v.text(m.t("startGame.startGame"))
                 }
             }
-            if b.players.len() < 2 { v.p { v => v.text(t(m, "startGame.needMorePlayers")) } }
-        } else { v.p { v => v.text(t(m, "startGame.waitingForHost")) } }
+            if b.players.len() < 2 { v.p { v => v.text(m.t("startGame.needMorePlayers")) } }
+        } else { v.p { v => v.text(m.t("startGame.waitingForHost")) } }
     }
     settings(mut v, b, m, catalogs)
 }

@@ -1,0 +1,148 @@
+namespace welcome
+
+@derive(std.Json)
+pub struct Page {
+    pub messages: Messages,
+    pub entry: Option<Entry> = .None,
+    pub code: str = "",
+    pub tab: str = "",
+}
+
+@derive(Copy, Eq)
+pub enum Action { Language, Theme }
+
+@derive(Copy, Eq)
+priv enum Change { Ready, Queued, Sending, Saved, Failed }
+
+pub struct State {
+    pub page: Page,
+    priv change: Change = .Ready,
+    priv saved_theme: bool = false,
+    priv offline: bool = false,
+    priv visible: bool = true,
+}
+
+pub fn state(page: Page) -> State { State { page: page.clone() } }
+
+priv fn other(lang: str) -> str { if lang == "en" { "es" } else { "en" } }
+
+pub fn draw(s: State, mut v: web.View<Action>) {
+    let m = s.page.messages
+    let next = other(m.lang)
+    v.header { v =>
+        v.class("top")
+        v.a("/") { v =>
+            v.class("brand")
+            v.span { v => v.class("mark"); v.aria_hidden() }
+            v.text("ChronoTunes")
+        }
+        v.nav { v =>
+            v.form { v =>
+                v.attr("method", "post")
+                v.attr("action", "/language")
+                v.on_submit(.Language)
+                v.input { v => v.type_attr("hidden"); v.name_attr("code"); v.attr("value", s.page.code) }
+                v.input { v => v.type_attr("hidden"); v.name_attr("lang"); v.attr("value", next) }
+                v.button { v =>
+                    v.class("quiet")
+                    v.attr("lang", next)
+                    v.disabled(s.change == .Sending || s.change == .Queued)
+                    v.text(if next == "en" { "English" } else { "Español" })
+                }
+            }
+            v.button { v =>
+                v.class("quiet")
+                v.client_theme_toggle()
+                v.on_click(.Theme)
+                v.aria_label(m.t("theme.toggle"))
+                icon(mut v, .Sun)
+            }
+        }
+    }
+    v.div { v =>
+        v.class("feedback")
+        if s.offline {
+            v.p { v => v.class("notice"); v.role("status"); v.text(m.t(if s.change == .Queued { "network.queued" } else { "network.offline" })) }
+        } else if s.change == .Failed {
+            v.p { v => v.role("alert"); v.text(m.t("locale.failed")) }
+        } else if s.change == .Saved {
+            v.p { v => v.class("visually-hidden"); v.role("status"); v.text(m.t("locale.saved")) }
+        }
+    }
+    if s.page.entry is .Some(entry) { landing(mut v, m, entry) }
+}
+
+const LANGUAGE: u32 = 1
+const HEALTH: u32 = 2
+const THEME: u32 = 3
+
+pub fn init(mut _s: State, mut cmds: web.Cmds<Action>) {
+    cmds.storage_get(THEME, "bw-theme")
+    cmds.match_media(THEME, "(prefers-color-scheme: dark)")
+    cmds.subscribe(HEALTH, "visibility")
+    cmds.timeout(HEALTH, 3500)
+}
+
+priv fn save_language(mut s: State, mut cmds: web.Cmds<Action>) {
+    if s.offline { s.change = .Queued; return }
+    s.change = .Sending
+    let lang = other(s.page.messages.lang)
+    let body = "lang=$lang&code=${s.page.code}&tab=${s.page.tab}&labels=1"
+    cmds.fetch_req(LANGUAGE, "POST", "/language", body)
+}
+
+pub fn handle(mut s: State, move action: Action, _event: web.Event, mut cmds: web.Cmds<Action>) -> bool {
+    if action == .Theme { s.saved_theme = true; return false }
+    cmds.prevent_default()
+    if s.change == .Sending || s.change == .Queued { return false }
+    save_language(mut s, mut cmds)
+    true
+}
+
+priv fn connected(mut s: State, online: bool, mut cmds: web.Cmds<Action>) -> bool {
+    cmds.timeout(HEALTH, if online { 3500 } else { 1000 })
+    if online && s.change == .Queued {
+        s.offline = false
+        save_language(mut s, mut cmds)
+    } else if s.offline != online { return false }
+    s.offline = !online
+    if !s.page.tab.is_empty() {
+        if online { cmds.remove_attr_sel("#table", "inert") }
+        else { cmds.set_attr_sel("#table", "inert", "") }
+    }
+    true
+}
+
+pub fn notify(mut s: State, event: web.HostEvent, mut cmds: web.Cmds<Action>) -> bool {
+    match event {
+        .Storage(THEME, value) => { s.saved_theme = value == "dark" || value == "light" },
+        .Media(THEME, dark) => {
+            if !s.saved_theme { cmds.set_doc_attr("data-theme", if dark { "dark" } else { "light" }) }
+        },
+        .Visibility(visible) => s.visible = visible,
+        .Timeout(HEALTH) => {
+            if s.visible || s.change == .Queued { cmds.fetch_get(HEALTH, "/health") }
+            else { cmds.timeout(HEALTH, 3500) }
+        },
+        .FetchOk(HEALTH, reply) => return connected(mut s, reply.status == 204, mut cmds),
+        .FetchErr(HEALTH, _) => return connected(mut s, false, mut cmds),
+        .FetchErr(LANGUAGE, _) => {
+            s.change = .Queued
+            s.offline = true
+            return true
+        },
+        .FetchOk(LANGUAGE, reply) => {
+            s.change = .Failed
+            if reply.status == 200 {
+                let labels = std.json.decode<Messages>(reply.body) catch { std.json.Bad { .. } => return true }
+                if labels.lang != other(s.page.messages.lang) { return true }
+                s.page.messages = move labels
+                s.change = .Saved
+                cmds.set_doc_attr("lang", s.page.messages.lang)
+            }
+            return true
+        },
+        _ => {},
+    }
+    false
+}

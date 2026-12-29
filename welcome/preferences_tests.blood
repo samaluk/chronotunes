@@ -1,0 +1,36 @@
+namespace welcome
+
+priv fn labels(lang: str) -> Messages {
+    Messages { lang: lang.clone(), copy: Map.new<str, Map<str, str>>() }
+}
+
+test "preferences hold exactly one language change across an interrupted request" {
+    let s = state(Page { messages: labels("es"), entry: .Some(Entry { name: "Ana" }) })
+    let cmds = web.Cmds.new<Action>()
+    assert handle(mut s, .Language, web.Event.empty(), mut cmds)
+    assert !handle(mut s, .Language, web.Event.empty(), mut cmds)
+    assert cmds.host.len() == 1 && cmds.host[0].kind == web.CMD_FETCH
+    assert notify(mut s, .FetchErr(LANGUAGE, "offline"), mut cmds)
+    assert !handle(mut s, .Language, web.Event.empty(), mut cmds)
+    assert s.page.messages.lang == "es"
+    cmds.clear()
+    assert notify(mut s, .FetchOk(HEALTH, web.FetchReply { status: 204, body: "" }), mut cmds)
+    assert cmds.host.len() == 2 && cmds.host[1].kind == web.CMD_FETCH
+    assert notify(mut s, .FetchOk(LANGUAGE, web.FetchReply { status: 200, body: std.json.encode(labels("en")) }), mut cmds)
+    assert s.page.messages.lang == "en"
+    assert s.page.entry is .Some(entry) && entry.name == "Ana"
+}
+
+test "failed language saves remain retryable and do not change the page" {
+    let s = state(Page { messages: labels("en") })
+    let cmds = web.Cmds.new<Action>()
+    for response in [
+        web.FetchReply { status: 403, body: "" },
+        web.FetchReply { status: 200, body: "invalid" },
+        web.FetchReply { status: 200, body: std.json.encode(labels("en")) },
+    ] {
+        assert handle(mut s, .Language, web.Event.empty(), mut cmds)
+        assert notify(mut s, .FetchOk(LANGUAGE, response.clone()), mut cmds)
+        assert s.page.messages.lang == "en"
+    }
+}

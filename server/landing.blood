@@ -1,0 +1,18 @@
+namespace party
+
+priv fn remembered(req: http.Request, identity: str) -> welcome.Entry needs { sql.Db }
+    fails { sql.Error, std.json.Bad, chronotunes.Denied } {
+    let code = chronotunes.lookup_code(cookie(req, "room")) ?? ""
+    if code.is_empty() { return welcome.Entry {} }
+    let room = load_room(code) catch { chronotunes.Denied.Code => return welcome.Entry {}, _ => ? }
+    let .Some(id) = room.owner(identity) else { return welcome.Entry {} }
+    let .Some(i) = room.at.player_index(id) else { return welcome.Entry {} }
+    welcome.Entry { recent: code, name: room.at.players[i].name.clone() }
+}
+
+
+priv fn landing(m: welcome.Messages, entry: welcome.Entry) -> http.Response {
+    let code = if entry.error.is_empty() { entry.code.clone() } else { "" }
+    let page = welcome.Page { messages: m.for_page(false), entry: .Some(entry.clone()), code }
+    document(m, web.View.new<Control>(), page)
+}

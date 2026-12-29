@@ -117,7 +117,7 @@ class Client:
         data = res.read().decode()
         connection.close()
         assert res.status == expected, (path, res.status, expected, data[:240])
-        if "set-cookie" in res.headers:
+        if res.headers.get("set-cookie", "").startswith("session="):
             jar = http.cookies.SimpleCookie(res.headers["set-cookie"])
             session = jar["session"]
             assert session["httponly"] and session["samesite"] in ("Lax", "Strict")

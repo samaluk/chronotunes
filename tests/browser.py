@@ -1,9 +1,13 @@
+import contextlib
 import json
+import tempfile
+from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from catalog_cli import seed
 from loopback import ROOT, server
 
 
@@ -202,13 +206,242 @@ def play_to_standings(browser, base, errors):
     print("PASS  3 players, settings, keyboard, private guesses, cancel, pass, conflict, scoring, exhaustion, rematch, transfer and leave")
 
 
+def fits(page):
+    bounds = page.evaluate("() => [document.documentElement.scrollWidth, innerWidth]")
+    assert bounds[0] <= bounds[1], (bounds, page.url)
+
+
+def language_and_seat(browser, base, errors):
+    phone = context(browser, base, errors, 320)
+    phone.clear_cookies()
+    page = phone.new_page()
+    page.goto("/")
+    expect(page.locator("html")).to_have_attribute("lang", "es")
+    expect(page.locator("h1")).to_contain_text("¿De qué año")
+    fits(page)
+    page.locator('[name="name"]').fill("María")
+    page.locator('.entry-form [name="code"]').fill("AB2")
+    page.locator("nav [data-bw-theme]").click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    button(page, "English").click()
+    expect(page.locator("html")).to_have_attribute("lang", "en")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(page.locator('[name="name"]')).to_have_value("María")
+    expect(page.locator('.entry-form [name="code"]')).to_have_value("AB2")
+    page.get_by_role("textbox", name="Lobby Code").fill("000000")
+    button(page, "Join Game").click()
+    expect(page.get_by_role("alert")).to_be_visible()
+    expect(page.locator('[name="name"]')).to_have_value("María")
+    page.get_by_role("textbox", name="Lobby Code").fill("")
+    button(page, "Create Game").click()
+    expect(page.locator("code")).to_be_visible()
+    code = page.locator("code").inner_text()
+    fits(page)
+    page.get_by_role("link", name="ChronoTunes").click()
+    page.get_by_role("link", name="Open existing seat", exact=False).click()
+    expect(page.locator("code")).to_have_text(code)
+    assert len(snapshot(page)["players"]) == 1
+    button(page, "Leave").click()
+    button(page, "Cancel").click()
+    expect(page.get_by_role("dialog")).not_to_be_visible()
+    button(page, "Leave").click()
+    page.get_by_role("dialog").get_by_role("button", name="Leave", exact=True).click()
+    expect(page.locator("h1")).to_have_text("Left lobby")
+    page.get_by_role("link", name="Return Home").click()
+    expect(page.locator(".return-seat")).to_have_count(0)
+    assert page.request.get(f"/rooms/{code}").status == 404
+    phone.close()
+    print("PASS  Spanish default, persistent language and theme, validation, saved seat and last departure")
+
+
+def disconnected_preferences(browser, base, errors):
+    mobile = context(browser, base, errors, 320)
+    page = mobile.new_page()
+    page.emulate_media(color_scheme="dark")
+    page.goto("/")
+    html = page.locator("html")
+    expect(html).to_have_attribute("data-theme", "dark")
+    button(page, "Toggle theme").press("Enter")
+    expect(html).to_have_attribute("data-theme", "light")
+    page.reload()
+    expect(html).to_have_attribute("data-theme", "light")
+    name = page.locator('[name="name"]')
+    name.fill("María & 李")
+    page.locator('.entry-form [name="code"]').fill("AB2")
+    submissions = []
+
+    def unavailable(route):
+        submissions.append(route.request.post_data)
+        route.fulfill(status=503, body="Unavailable")
+
+    page.route("**/language", unavailable)
+    switch = button(page, "Español")
+    switch.evaluate("node => {node.click(); node.click()}")
+    expect(page.get_by_role("alert")).to_contain_text("Could not change the language")
+    expect(switch).to_be_enabled()
+    assert len(submissions) == 1, submissions
+    expect(name).to_have_value("María & 李")
+    page.unroute("**/language")
+    mobile.set_offline(True)
+    expect(page.get_by_role("status")).to_contain_text("Offline", timeout=7000)
+    switch.press("Enter")
+    expect(switch).to_be_disabled()
+    expect(html).to_have_attribute("lang", "en")
+    mobile.set_offline(False)
+    expect(html).to_have_attribute("lang", "es", timeout=8000)
+    expect(page.get_by_role("status")).to_contain_text("Idioma actualizado")
+    expect(name).to_have_value("María & 李")
+    expect(page.locator('.entry-form [name="code"]')).to_have_value("AB2")
+    fits(page)
+    page.reload()
+    expect(html).to_have_attribute("lang", "es")
+    expect(html).to_have_attribute("data-theme", "light")
+    mobile.close()
+    print("PASS  system theme, saved override, language failure and one offline retry without losing the draft")
+
+
+def restart(browser, errors):
+    with tempfile.TemporaryDirectory(prefix="chronotunes-restart-") as folder:
+        db = Path(folder) / "restart.db"
+        with server(db) as base:
+            profiles = [context(browser, base, errors, w) for w in (1050, 320)]
+            host = enter(profiles[0], "Ana")
+            guest = enter(profiles[1], "Ben", host.locator("code").inner_text())
+            button(host, "Start Game").click()
+            expect(guest.locator("h1")).to_have_text("Round 1")
+            players = {snapshot(page)["me"]: page for page in [host, guest]}
+            before = snapshot(host)
+            turn = players[before["round"]["turn"]]
+            turn.locator(".slot").last.click()
+            expect(button(turn, "Confirm Placement")).to_be_enabled()
+            expect(host.locator(".slot").last).to_have_class(re.compile("selected"))
+            endpoint = host.locator("#table").get_attribute("data-live")
+        with server(db, urlsplit(base).port), contextlib.ExitStack() as stack:
+            for page in [host, guest]:
+                stack.enter_context(page.expect_response(lambda res: res.request.resource_type == "eventsource" and res.ok, timeout=12000))
+            stack.close()
+            for page in [host, guest]:
+                expect(page.locator("[data-seat][data-online=yes]")).to_have_count(2, timeout=12000)
+                expect(page.locator(".slot").last).to_have_class(re.compile("selected"))
+            expect(host.locator("#table")).to_have_attribute("data-live", endpoint)
+            assert snapshot(host)["phase_start"] == before["phase_start"]
+            assert snapshot(host)["round"]["video"] == before["round"]["video"]
+            assert snapshot(host)["host"] == before["host"]
+            button(turn, "Confirm Placement").click()
+            for page in [host, guest]:
+                expect(page.locator(".phase")).to_have_text("Betting", timeout=9000)
+                expect(page.locator("#deck [data-playing=yes]")).to_have_count(1)
+            for profile in profiles:
+                profile.close()
+    print("PASS  two live tabs reattach to SQLite after process restart and continue the same turn")
+
+
+def playback_and_recovery(browser, base, errors):
+    desktop = context(browser, base, errors, 1024)
+    phone = context(browser, base, errors, 360)
+    desktop.add_init_script('window.playbackMode="blocked"')
+    phone.add_init_script('window.playbackMode="unavailable"')
+    host = enter(desktop, "Ana")
+    code = host.locator("code").inner_text()
+    guest = phone.new_page()
+    guest.goto(host.url)
+    expect(guest.get_by_role("textbox", name="Lobby Code")).to_have_value(code)
+    guest.locator('[name="name"]').fill("Ben")
+    button(guest, "Join Game").click()
+    expect(guest.locator("code")).to_be_visible()
+    host.locator('[name="catalog"]').select_option("Side B")
+    host.locator('[name="bet_seconds"]').fill("5")
+    button(host, "Save Changes").click()
+    expect(guest.locator('[name="catalog"]')).to_have_value("Side B")
+    expect(guest.locator('[name="bet_seconds"]')).to_have_value("5")
+    button(host, "Start Game").click()
+    expect(guest.get_by_text("Video unavailable")).to_be_visible()
+    expect(guest.locator("#deck > *")).to_have_count(0)
+    expect(host.locator(".play")).to_be_visible()
+    button(host, "Tap to enable audio").click()
+    playing = host.locator("#deck [data-playing=yes]")
+    expect(playing).to_have_count(1)
+    button(host, "Mute").click()
+    expect(playing).to_have_attribute("data-volume", "0")
+    button(host, "Unmute").click()
+    expect(playing).to_have_attribute("data-volume", "80")
+    slider = host.get_by_role("slider", name="Volume")
+    slider.press("Home")
+    slider.press("ArrowRight")
+    expect(playing).to_have_attribute("data-volume", "1")
+    button(host, "Skip this song").click()
+    expect(host.locator("h1")).to_have_text("Round 2")
+    button(host, "Tap to enable audio").click()
+    expect(playing).to_have_attribute("data-volume", "1")
+    status = host.evaluate("""() => {
+      const [old, live] = YT.players
+      old.events.onReady({ target: old })
+      old.events.onStateChange({ data: 0, target: old })
+      old.events.onError({ target: old })
+      live.events.onStateChange({ data: 0, target: live })
+      return [old.destroyed, old.attempts, live.attempts, YT.players.length]
+    }""")
+    assert status == [True, 2, 3, 2], status
+    assert snapshot(host)["settings"]["catalog"] == "Side B"
+    expect(guest.get_by_text("Video unavailable")).to_be_visible()
+    fits(guest)
+    first = snapshot(host)
+    host.reload()
+    expect(host.locator("h1")).to_have_text("Round 2")
+    assert snapshot(host)["round"]["video"] == first["round"]["video"]
+    assert snapshot(host)["phase_start"] == first["phase_start"]
+    guest.close()
+    button(host, "Continue without disconnected players").click()
+    expect(button(host, "Confirm Placement")).to_be_visible()
+    button(host, "Confirm Placement").click()
+    expect(button(host, "Resolve Round")).to_be_enabled()
+    bet_started = snapshot(host)["phase_start"]
+    button(host, "Español").click()
+    expect(host.locator(".phase")).to_have_text("Apostando")
+    assert snapshot(host)["phase_start"] == bet_started
+    expect(host.locator(".timer")).to_have_text("Se acabó el tiempo", timeout=8500)
+    assert snapshot(host)["round"]["phase"] == "Betting"
+    fits(host)
+    host.locator(".host-actions .primary").click()
+    expect(host.locator(".reveal")).to_be_visible()
+    matches = snapshot(host)
+    assert matches["round"]["phase"] == "Resolved"
+    guest = phone.new_page()
+    guest.goto(host.url)
+    expect(guest.locator(".reveal")).to_be_visible()
+    fits(guest)
+    host.close()
+    expect(guest.locator('[data-seat="2"] .host')).to_be_visible(timeout=8000)
+    assert snapshot(guest)["round"]["resolution"] == matches["round"]["resolution"]
+    button(guest, "Start Next Round").click()
+    expect(guest.locator("h1")).to_have_text("Round 3")
+    assert snapshot(guest)["round"]["turn"] == "2"
+    desktop.close()
+    phone.close()
+    print("PASS  invite, named playlist, blocked and failed audio, late callbacks, volume, recovery, timer and resolved handoff")
+
+
+
+@contextlib.contextmanager
+def prepared():
+    with tempfile.TemporaryDirectory(prefix="chronotunes-browser-") as folder:
+        path = Path(folder) / "sample.db"
+        seed(path, "Side B", ROOT / "tests/songs.json")
+        with server(path) as base:
+            yield base
+
+
 def main():
-    with server() as base, sync_playwright() as p:
+    with prepared() as base, sync_playwright() as p:
         browser = p.chromium.launch(args=["--renderer-process-limit=3"])
         errors = []
         try:
+            language_and_seat(browser, base, errors)
+            disconnected_preferences(browser, base, errors)
             handoff(browser, base, errors)
             play_to_standings(browser, base, errors)
+            playback_and_recovery(browser, base, errors)
+            restart(browser, errors)
             assert not errors, errors
         except Exception:
             print(errors)

@@ -1,11 +1,11 @@
 namespace party
 
-priv fn slot_name(m: Messages, songs: Vec<chronotunes.Song>, index: u64) -> str {
-    if songs.is_empty() { return t(m, "placing.emptyTimeline") }
-    if index == 0 { return t(m, "placing.beforeYear").replace("{year}", "${songs[0].year}") }
+priv fn slot_name(m: welcome.Messages, songs: Vec<chronotunes.Song>, index: u64) -> str {
+    if songs.is_empty() { return m.t("placing.emptyTimeline") }
+    if index == 0 { return m.t("placing.beforeYear").replace("{year}", "${songs[0].year}") }
     let left = "${songs[index-1].year}"
-    if index == songs.len() { return t(m, "placing.afterYear").replace("{year}", left) }
-    t(m, "placing.betweenYears").replace("{year1}", left).replace("{year2}", "${songs[index].year}")
+    if index == songs.len() { return m.t("placing.afterYear").replace("{year}", left) }
+    m.t("placing.betweenYears").replace("{year1}", left).replace("{year2}", "${songs[index].year}")
 }
 
 priv fn song_card(mut v: web.View<Control>, song: chronotunes.Song) {
@@ -19,21 +19,36 @@ priv fn song_card(mut v: web.View<Control>, song: chronotunes.Song) {
     }
 }
 
-priv fn playback(mut v: web.View<Control>, r: chronotunes.RoundView, m: Messages) {
+priv fn playback(mut v: web.View<Control>, r: chronotunes.RoundView, m: welcome.Messages) {
     v.custom("youtube-audio") { v =>
         v.key("${r.number}")
-        v.data("video",r.video)
-        v.data("playing", t(m, "player.playingAudio"))
-        v.data("failed", t(m, "player.videoUnavailable"))
+        v.data("video", r.video)
+        v.data("playing", m.t("player.playingAudio"))
+        v.data("failed", m.t("player.videoUnavailable"))
+        v.data("mute", m.t("player.mute"))
+        v.data("unmute", m.t("player.unmute"))
         v.ignore_children()
-        v.button { v => v.type_attr("button"); v.text(t(m, "player.tapToEnableAudio")) }
-        v.input { v => v.type_attr("range"); v.aria_label(t(m, "player.volume")); v.attr("value","80") }
-        v.el("output") { v => v.text(t(m, "player.loadingAudio")) }
+        v.span { v => v.class("record"); v.aria_hidden() }
+        v.el("output") { v => v.text(m.t("player.loadingAudio")) }
+        v.button { v => v.type_attr("button"); v.class("play"); v.text(m.t("player.tapToEnableAudio")) }
+        v.button { v =>
+            v.type_attr("button")
+            v.class("mute")
+            v.aria_label(m.t("player.mute"))
+            welcome.icon(mut v, .Volume)
+        }
+        v.input { v =>
+            v.type_attr("range")
+            v.aria_label(m.t("player.volume"))
+            v.attr("min", "0")
+            v.attr("max", "100")
+            v.attr("value", "80")
+        }
     }
 }
 
 priv fn slot(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.RoundView,
-    m: Messages, choices: chronotunes.Choices, i: u64) {
+    m: welcome.Messages, choices: chronotunes.Choices, i: u64) {
     let index = i.to_i64()
     let active = choices.selected == .Some(index)
     let placed = r.placement == .Some(index)
@@ -54,31 +69,31 @@ priv fn slot(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.Roun
         v.span { v => v.text(slot_name(m, r.timeline, i)) }
         if placed {
             v.strong { v =>
-                if choices.placing { v.text(t(m, "common.newSong")) }
-                else { v.text(t(m, "betting.turnPlayerPickWithName").replace("{name}", r.turn_name)) }
+                if choices.placing { v.text(m.t("common.newSong")) }
+                else { v.text(m.t("betting.turnPlayerPickWithName").replace("{name}", r.turn_name)) }
             }
         }
         for bet in r.bets {
             if bet.declined_to_bet || bet.proposed_index != index { continue }
             v.span { v =>
                 v.class(if bet.locked_in { "stake paid" } else { "stake" })
-                if bet.locked_in { icon(mut v, .Coin) }
-                v.text(b.name(bet.player_id, t(m, "results.departedPlayer")))
+                if bet.locked_in { welcome.icon(mut v, .Coin) }
+                v.text(b.name(bet.player_id, m.t("results.departedPlayer")))
             }
         }
     }
 }
 
-priv fn timeline(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.RoundView, m: Messages, options: chronotunes.Choices) {
+priv fn timeline(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.RoundView, m: welcome.Messages, options: chronotunes.Choices) {
     v.form { v =>
         v.class("timeline")
         v.key(guard(b))
         if options.editable { bind_form(mut v, b, .Confirm) }
         v.fieldset { v =>
             v.legend { v =>
-                if options.placing && options.turn { v.text(t(m, "game.yourTurn")) }
-                else if !options.placing && !options.turn { v.text(t(m, "betting.placeYourBet")) }
-                else { v.text(t(m, "game.playersTurn").replace("{name}", r.turn_name)) }
+                if options.placing && options.turn { v.text(m.t("game.yourTurn")) }
+                else if !options.placing && !options.turn { v.text(m.t("betting.placeYourBet")) }
+                else { v.text(m.t("game.playersTurn").replace("{name}", r.turn_name)) }
             }
             for i in 0..=r.timeline.len() {
                 slot(mut v, b, r, m, options, i)
@@ -90,29 +105,29 @@ priv fn timeline(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.
             v.button { v =>
                 v.class("primary")
                 v.disabled(!available)
-                if options.placing { v.text(t(m, "placing.confirmPlacement")) }
-                else { icon(mut v, .Coin); v.text(t(m, "betting.confirmBet")) }
+                if options.placing { v.text(m.t("placing.confirmPlacement")) }
+                else { welcome.icon(mut v, .Coin); v.text(m.t("betting.confirmBet")) }
             }
             if options.selected.is_some() && !available {
-                v.p { v => v.role("alert"); v.text(t(m, "betting.slotTaken")) }
+                v.p { v => v.role("alert"); v.text(m.t("betting.slotTaken")) }
             }
-            v.small { v => v.class("shortcuts"); v.text(t(m, "placing.keys")) }
+            v.small { v => v.class("shortcuts"); v.text(m.t("placing.keys")) }
         }
     }
 }
 
-priv fn wager(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, options: chronotunes.Choices) {
+priv fn wager(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, options: chronotunes.Choices) {
     if options.placing { return }
-    if options.turn { v.p { v => v.text(t(m, "betting.otherPlayersBetting")) }; return }
+    if options.turn { v.p { v => v.text(m.t("betting.otherPlayersBetting")) }; return }
     if !options.editable {
         v.p { v =>
             v.class("notice")
-            v.text(t(m, if options.locked { "betting.yourBetLocked" } else { "betting.notEnoughCoins" }))
+            v.text(m.t(if options.locked { "betting.yourBetLocked" } else { "betting.notEnoughCoins" }))
         }
         return
     }
     if options.passed {
-        v.p { v => v.class("notice"); v.text(t(m, "betting.passHint")) }
+        v.p { v => v.class("notice"); v.text(m.t("betting.passHint")) }
         return
     }
     v.div { v =>
@@ -120,36 +135,36 @@ priv fn wager(mut v: web.View<Control>, b: chronotunes.Board, m: Messages, optio
         v.form { v =>
             bind_form(mut v, b, .Pass)
             if options.selected is .Some(i) { hidden(mut v, "index", "${guard(b)}:$i") }
-            v.button { v => v.class("outline"); v.text(t(m, "betting.declineBet")) }
+            v.button { v => v.class("outline"); v.text(m.t("betting.declineBet")) }
         }
         if b.settings.retraction && options.selected is .Some(i) {
             v.form { v =>
                 bind_form(mut v, b, .Cancel)
                 hidden(mut v, "index", "${guard(b)}:$i")
-                v.button { v => v.class("quiet"); v.text(t(m, "betting.cancel")) }
+                v.button { v => v.class("quiet"); v.text(m.t("betting.cancel")) }
             }
         }
     }
 }
 
-priv fn guess_form(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.RoundView, m: Messages) {
+priv fn guess_form(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.RoundView, m: welcome.Messages) {
     if !b.settings.guessing { return }
     if r.guessed {
-        v.p { v => v.class("notice"); v.role("status"); v.text(t(m, "guess.submitted")) }
+        v.p { v => v.class("notice"); v.role("status"); v.text(m.t("guess.submitted")) }
         return
     }
     v.details { v =>
         v.key("guess-${r.number}")
         v.class("guess")
-        v.summary { v => icon(mut v, .Music); v.text(t(m, "guess.heading")) }
-        v.p { v => v.text(t(m, "guess.rules")) }
+        v.summary { v => welcome.icon(mut v, .Music); v.text(m.t("guess.heading")) }
+        v.p { v => v.text(m.t("guess.rules")) }
         v.form { v =>
             bind_form(mut v, b, .Guess)
             v.div { v =>
                 v.class("fields")
                 for name in ["title", "artist"] {
                     v.label { v =>
-                        v.text(t(m, "results.$name"))
+                        v.text(m.t("results.$name"))
                         v.input { v =>
                             v.name_attr(name)
                             v.attr("maxlength","200")
@@ -159,12 +174,12 @@ priv fn guess_form(mut v: web.View<Control>, b: chronotunes.Board, r: chronotune
                     }
                 }
             }
-            v.button { v => v.class("outline"); v.text(t(m, "guess.send")) }
+            v.button { v => v.class("outline"); v.text(m.t("guess.send")) }
         }
     }
 }
 
-priv fn host_actions(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.RoundView, m: Messages, online: Vec<str>) {
+priv fn host_actions(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.RoundView, m: welcome.Messages, online: Vec<str>) {
     if b.me != b.host { return }
     v.div { v =>
         v.class("host-actions")
@@ -174,37 +189,37 @@ priv fn host_actions(mut v: web.View<Control>, b: chronotunes.Board, r: chronotu
                 v.button { v =>
                     v.class("primary")
                     v.disabled(!r.ready)
-                    v.text(t(m, "timer.resolveRound"))
+                    v.text(m.t("timer.resolveRound"))
                 }
             }
-            v.small { v => v.text(t(m, if r.ready { "timer.allBetsIn" } else { "timer.waitingForBets" })) }
+            v.small { v => v.text(m.t(if r.ready { "timer.allBetsIn" } else { "timer.waitingForBets" })) }
         }
         if b.players.any({ p => !online.contains(p.id) }) {
-            submit(mut v, b, .Recover, t(m, "game.resumeRound"), "outline")
+            submit(mut v, b, .Recover, m.t("game.resumeRound"), "outline")
         }
-        if r.skippable { submit(mut v, b, .Skip, t(m, "game.skip"), "quiet") }
+        if r.skippable { submit(mut v, b, .Skip, m.t("game.skip"), "quiet") }
     }
 }
 
 priv fn round_view(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.RoundView,
-    m: Messages, online: Vec<str>, clock: i64) {
+    m: welcome.Messages, online: Vec<str>, clock: i64) {
     let phase = match r.phase { .Placing => "phase.placing", .Betting => "phase.betting", .Resolved => "phase.resolved" }
     v.div { v =>
         v.class("stage-head")
-        v.h1 { v => v.text(t(m, "game.round").replace("{number}", "${r.number}")) }
-        v.span { v => v.class("phase"); v.text(t(m, phase)) }
+        v.h1 { v => v.text(m.t("game.round").replace("{number}", "${r.number}")) }
+        v.span { v => v.class("phase"); v.text(m.t(phase)) }
         if b.deadline.is_none() && r.phase != .Resolved {
             v.time_el { v =>
                 v.class("timer")
-                v.aria_label(t(m, "timer.timeRemaining"))
-                icon(mut v, .Clock)
-                v.text(if clock == 0 { t(m, "timer.timeUp") } else { "${clock}s" })
+                v.aria_label(m.t("timer.timeRemaining"))
+                welcome.icon(mut v, .Clock)
+                v.text(if clock == 0 { m.t("timer.timeUp") } else { "${clock}s" })
             }
         }
     }
     if r.phase == .Resolved { results(mut v, b, r, m); return }
     playback(mut v, r, m)
-    if !b.players.any({ p => p.id == r.turn }) { v.p { v => v.text(t(m, "game.departedTurn")) } }
+    if !b.players.any({ p => p.id == r.turn }) { v.p { v => v.text(m.t("game.departedTurn")) } }
     let options = b.choices(r)
     timeline(mut v, b, r, m, options)
     wager(mut v, b, m, options)

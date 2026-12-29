@@ -23,7 +23,7 @@
   "landing": {
     "title": "ChronoTunes",
     "tagline": "A music timeline game",
-    "description": "Listen together. Decide which song came first. Build the longest timeline with friends.",
+    "description": "Listen together, put the songs in order and be the first to complete your timeline.",
     "displayNameLabel": "Display Name",
     "displayNamePlaceholder": "Enter your name",
     "createGame": "Create Game",
@@ -48,7 +48,7 @@
     "joinedGame": "Joined game!",
     "failedToCreate": "Failed to create game",
     "failedToJoin": "Failed to join game",
-    "heading": "Find your place in music.",
+    "heading": "What year was",
     "joinPrompt": "Already have a code?",
     "panelTitle": "Let’s play",
     "invited": "Join a lobby",
@@ -56,7 +56,8 @@
     "guideTitle": "How to play",
     "guideListen": "Listen to a mystery song",
     "guidePlace": "Place it between the years",
-    "guideBet": "Bet a coin to win the card"
+    "guideBet": "Bet a coin to win the card",
+    "accent": "that song?"
   },
   "lobby": {
     "lockUnavailable": "This browser cannot coordinate game tabs. Use a secure connection and a browser with Web Locks.",
@@ -91,7 +92,8 @@
     "online": "Online",
     "away": "Offline",
     "transfer": "Transfer host",
-    "makeHost": "Make {name} host"
+    "makeHost": "Make {name} host",
+    "goal": "First to {target} cards"
   },
   "startGame": {
     "waitingForHost": "Waiting for host to start the game...",
@@ -296,10 +298,11 @@
     "finish": "Show standings"
   },
   "network": {
-    "offline": "Offline. Pending requests will retry when you are back online.",
+    "offline": "Offline. Waiting for a connection…",
     "connecting": "Connecting...",
     "reconnecting": "Reconnecting",
-    "hostLost": "The host disconnected. A new host will take over in {seconds}s."
+    "hostLost": "The host disconnected. A new host will take over in {seconds}s.",
+    "queued": "Offline. Your language will change when you reconnect."
   },
   "error": {
     "somethingWrong": "Something went wrong",

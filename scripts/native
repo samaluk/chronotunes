@@ -21,6 +21,8 @@ fi
 export BLOOD_JOBS=1 RAYON_NUM_THREADS=1
 
 compile() {
+  blood build preferences.root --frozen --dev --opt z --lto off --emit cdylib \
+    --target wasm32-unknown-unknown -o build/preferences.wasm
   blood build party.main --frozen --dev --opt 0 --lto off -o build/chronotunes
 }
 case ${1:-check} in

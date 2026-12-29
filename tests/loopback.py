@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import http.client
 import pathlib
 import socket
@@ -13,10 +14,18 @@ BINARY = ROOT / "build" / "chronotunes"
 @contextlib.contextmanager
 def server(database=None, port=None):
     with tempfile.TemporaryDirectory(prefix="chronotunes-") as folder:
-        if not port:
-            with socket.socket() as sock:
-                sock.bind(("127.0.0.1", 0))
-                port = sock.getsockname()[1]
+        with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            until = time.monotonic() + 2
+            while True:
+                try:
+                    sock.bind(("127.0.0.1", port or 0))
+                    port = sock.getsockname()[1]
+                    break
+                except OSError as error:
+                    if error.errno != errno.EADDRINUSE or time.monotonic() >= until:
+                        raise
+                    time.sleep(0.01)
         path = database or pathlib.Path(folder) / "game.db"
         proc = subprocess.Popen([BINARY, "serve", "--db", path, "--port", str(port), "--sample"], cwd=ROOT)
         try:

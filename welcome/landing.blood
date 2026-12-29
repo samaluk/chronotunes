@@ -1,0 +1,107 @@
+namespace welcome
+
+@derive(std.Json)
+pub struct Entry {
+    pub name: str = "",
+    pub code: str = "",
+    pub error: str = "",
+    pub recent: str = "",
+}
+
+priv fn cover(mut v: web.View<Action>) {
+    v.div { v =>
+        v.class("cover")
+        v.aria_hidden()
+        v.div { v => v.class("record") }
+        v.div { v =>
+            v.class("sleeve")
+            v.div { v => v.class("sunburst") }
+            v.span { v => v.text("CT–001") }
+            v.strong { v => v.text("33⅓") }
+        }
+        v.div { v =>
+            v.class("decades")
+            for year in ["1978", "?", "2004"] { v.span { v => v.text(year) } }
+        }
+    }
+}
+
+priv fn entry_form(mut v: web.View<Action>, m: Messages, entry: Entry) {
+    v.form { v =>
+        v.class("panel entry-form")
+        v.attr("action", "/join")
+        v.attr("method", "post")
+        let invited = !entry.code.is_empty() && entry.error.is_empty()
+        v.h2 { v => v.text(m.t(if invited { "landing.invited" } else { "landing.panelTitle" })) }
+        if !entry.recent.is_empty() {
+            v.a("/lobby/${entry.recent}") { v =>
+                v.class("return-seat")
+                v.text(m.t("landing.openSeat"))
+                v.strong { v => v.text(entry.recent) }
+                icon(mut v, .Arrow)
+            }
+        }
+        if !entry.error.is_empty() { v.p { v => v.role("alert"); v.text(m.t(entry.error)) } }
+        v.label { v =>
+            v.text(m.t("landing.displayNameLabel"))
+            v.input { v =>
+                v.name_attr("name")
+                v.attr("autocomplete", "nickname")
+                v.attr("maxlength", "20")
+                v.attr("value", entry.name)
+                v.placeholder(m.t("landing.displayNamePlaceholder"))
+                v.required(true)
+            }
+        }
+        if !invited {
+            v.button { v =>
+                v.class("primary")
+                v.attr("formaction", "/create")
+                icon(mut v, .Play)
+                v.text(m.t("landing.createGame"))
+            }
+            v.div { v => v.class("divider"); v.text(m.t("landing.joinPrompt")) }
+        }
+        v.label { v =>
+            v.text(m.t("landing.lobbyCodeLabel"))
+            v.input { v =>
+                v.name_attr("code")
+                v.attr("autocomplete", "off")
+                v.attr("autocapitalize", "characters")
+                v.attr("maxlength", "6")
+                v.attr("value", entry.code)
+                v.placeholder("ABC123")
+                v.required(invited)
+            }
+        }
+        v.button { v =>
+            v.class(if invited { "primary" } else { "outline" })
+            v.text(m.t("landing.joinGame"))
+            icon(mut v, .Arrow)
+        }
+    }
+}
+
+priv fn landing(mut v: web.View<Action>, m: Messages, entry: Entry) {
+    v.main_el { v =>
+        v.class("entry")
+        v.section { v =>
+            v.class("intro")
+            v.small { v => v.class("eyebrow"); icon(mut v, .Disc); v.text(m.t("landing.tagline")) }
+            v.h1 { v =>
+                v.text(m.t("landing.heading"))
+                v.em { v => v.text(m.t("landing.accent")) }
+            }
+            v.p { v => v.text(m.t("landing.description")) }
+            cover(mut v)
+        }
+        entry_form(mut v, m, entry)
+        v.ol { v =>
+            v.aria_label(m.t("landing.guideTitle"))
+            v.class("guide")
+            for (symbol, key) in [(Icon.Music, "guideListen"), (Icon.Cards, "guidePlace"), (Icon.Coin, "guideBet")] {
+                v.li { v => icon(mut v, symbol); v.text(m.t("landing.$key")) }
+            }
+        }
+    }
+}
