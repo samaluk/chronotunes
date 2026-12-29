@@ -68,8 +68,6 @@ class Recovery(BrowserCase):
         mirrored = mirror.open(code)
         self.addCleanup(mirror.close)
         assert mirrored["control"] is None
-        mirror.control = host.locator("#table").get_attribute("data-live").rsplit("/", 1)[-1]
-        mirror.act("Start", 409)
         guest, away = Client(self.port), Client(self.port)
         guest.enter("Ben", code)
         self.addCleanup(guest.close)
@@ -79,7 +77,11 @@ class Recovery(BrowserCase):
         away.close()
         expect(host.locator("[data-online=yes]")).to_have_count(2)
 
-        button(host, "Start Game").click()
+        start = button(host, "Start Game")
+        expect(start).to_be_enabled()
+        mirror.control = host.locator("#table").get_attribute("data-live").rsplit("/", 1)[-1]
+        mirror.act("Start", 409)
+        start.click()
         expect(host.locator("h1")).to_have_text("Round 1")
         board = guest.read(lambda state: state["board"]["round"])["board"]
         assert board["round"]["turn"] != away.seat
