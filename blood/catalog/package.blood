@@ -1,0 +1,9 @@
+Package {
+    name: "catalog"
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "chronotunes", source: .Path { path: "../game" } }
+        Dep { name: "csv", source: .Blood }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

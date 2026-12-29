@@ -1,0 +1,82 @@
+namespace party
+
+@derive(std.Json)
+priv enum Action {
+    Start, Settings { settings: chronotunes.Settings }, Transfer { to: str }, Recover, Leave,
+    Preview { index: i64 }, Confirm { index: i64 }, Pass { index: Option<i64> }, Cancel { index: i64 },
+    Guess { title: str, artist: str }, Resolve, Next, Skip, Rematch,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Input { control: str, guard: str, action: Action }
+
+priv fn guard(b: chronotunes.Board) -> str {
+    let game = "${b.generation}-${b.host}-${b.me}"
+    if b.finished { return "$game-finished" }
+    if b.round is .Some(r) { return "$game-${r.number}-${r.turn}-${r.phase}" }
+    "$game-lobby-${b.settings_version}"
+}
+
+priv fn change(mut r: chronotunes.Room, id: str, action: Action, connected: Vec<str>, now: i64)
+    needs { sql.Db, std.sys.Random }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    match action {
+        .Start => r.start(id, connected, load_catalog(r.settings.catalog)?, seed()?, now)?,
+        .Settings { settings } => {
+            if !playlists()?.contains(settings.catalog) { fail .InvalidSettings }
+            r.configure(id, settings)?
+        },
+        .Transfer { to } => r.transfer(id, to, connected)?,
+        .Recover => r.recover(id, connected, now)?,
+        .Leave => r.leave(id, connected, now)?,
+        .Preview { index } => r.preview(id, index)?,
+        .Confirm { index } => r.confirm(id, index, now)?,
+        .Cancel { index } => r.cancel(id, index)?,
+        .Pass { index } => r.pass(id, index)?,
+        .Guess { title, artist } => r.guess(id, title, artist)?,
+        .Resolve => r.resolve(id, now)?,
+        .Next | .Skip => {
+            let step: chronotunes.Advance = if action is .Skip { .Skip } else { .Next }
+            r.advance(id, step, load_catalog(r.settings.catalog)?, seed()?, now)?
+        },
+        .Rematch => r.rematch(id)?,
+    }
+}
+
+priv fn update(code: str, grace: i64, request: Option<(str, Input)>)
+    needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    let room = sql.tx_write() { mut tx =>
+        provide { sql.InTx(tx.id()) } {
+            let r = load_room(code)?
+            let tabs = Tabs.watching(code)
+            let now = millis()
+            if request is .Some((identity, input)) {
+                let .Some(id) = r.owner(identity) else { fail chronotunes.Denied.NotSeated }
+                let .Some(i) = tabs.find_index({ t => t.seat == id }) else { fail chronotunes.Denied.Stale }
+                if tabs[i].token != input.control || input.guard != guard(r.board(id)?) { fail chronotunes.Denied.Stale }
+                change(mut r, id, input.action, online(tabs), now)?
+            } else { r.attendance(online(tabs), now, grace, seed()?) }
+            save(r)?
+            r
+        }
+    }?
+    announce(room)
+}
+
+priv fn refresh(code: str, grace: i64)
+    needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub } {
+    update(code, grace, .None) catch {
+        chronotunes.Denied.Code => return,
+        _ => { Tabs.schedule(code, 0); std.sys.Stdio.eprintln("Could not refresh room $code") },
+    }
+}
+
+priv layer Pulse(grace: i64): http.Ticker
+    needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub } {
+    fn on_tick(_now_ms: u64) -> http.TickAction {
+        for code in Tabs.due(millis()) { refresh(code, grace) }
+        .Continue
+    }
+}

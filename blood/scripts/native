@@ -23,3 +23,6 @@ fi
 "$compiler" check --frozen --all-errors
 "$compiler" lint --frozen
 "$compiler" test --frozen --engine native --timeout 300 "$@"
+mkdir -p build
+"$compiler" build party.main --frozen --dev --opt 0 --lto off -o build/chronotunes
+python3 -B tests/protocol.py

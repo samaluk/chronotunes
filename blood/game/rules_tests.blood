@@ -15,7 +15,7 @@ priv fn opening(years: Vec<i64>, target: i64) -> Position fails { Rejection } {
     let turn_order: Vec<str> = [player.player_id.clone() for player in players]
     let tracks: Vec<Track> = [track(i.to_i64() - years.len().to_i64(), years[i]) for i in 0..years.len()]
     let lobby = Position { target_timeline_size: target, game: .None, players, round: .None }
-    start_game(mut lobby, turn_order, tracks, STARTING_COINS)?
+    start_game(mut lobby, turn_order, turn_order, tracks, STARTING_COINS)?
     lobby
 }
 
@@ -199,9 +199,10 @@ test "only the host deals, using distinct songs in range until the catalog runs 
     let songs: Vec<Song> = [Song { title: "Intro", artist: "Blue", video: "v0", year: 1959 }]
     for i in 0..3i64 { songs.push(Song { title: "Part $i", artist: "Blue", video: "v$i", year: 1960+i }) }
     songs.push(songs[1].clone())
-    let denied = try { r.start("2", songs, 117, 20)?; false } catch { Denied.NotHost => true, _ => ? }
+    let online: Vec<str> = ["1", "2"]
+    let denied = try { r.start("2", online, songs, 117, 20)?; false } catch { Denied.NotHost => true, _ => ? }
     assert denied && r.at.game.is_none()
-    r.start("1", songs, 117, 20)?
+    r.start("1", online, songs, 117, 20)?
     assert r.dealt.all({ s => s.year >= 1960 }) && r.history[0].year >= 1960
     assert (try r.configure("1", settings)) is .Err(.Closed)
     r.advance("1", .Skip, songs, 118, 21)?

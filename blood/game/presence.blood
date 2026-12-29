@@ -1,0 +1,65 @@
+namespace chronotunes
+
+priv fn handle_absences(mut r: Room, online: Vec<str>, former: str, now: i64) {
+    for player in mut r.at.players {
+        player.away = !online.contains(player.player_id)
+    }
+    if r.finished() { return }
+    let .Some(game) = r.at.game.clone() else { return }
+    let .Some(round) = r.at.round.clone() else { return }
+    if round.phase == .Betting {
+        for player in r.at.players {
+            if !player.away || player.player_id == round.turn_player_id { continue }
+            let pass = no_bet(player.player_id)
+            if find_bet(round, player.player_id) is .Some(i) {
+                if !round.bets[i].locked_in { round.bets[i] = move pass }
+            } else { round.bets.push(move pass) }
+        }
+    } else if round.phase == .Placing && !online.contains(round.turn_player_id) {
+        let turn = r.host.clone()
+        if former != round.turn_player_id && game.turn_order.find_index({ p => p == round.turn_player_id }) is .Some(i) {
+            turn = next_seated_player(online, game.turn_order, i).unwrap_or(turn)
+        }
+        round.turn_player_id = turn.clone()
+        round.placement_preview = .Some(0)
+        r.phase_start = now
+    }
+    r.at.round = .Some(move round)
+}
+
+pub fn Room.attendance(mut r: Room, online: Vec<str>, now: i64, grace: i64, seed: u64) {
+    if online.is_empty() {
+        if r.offline_since.is_none() { r.offline_since = .Some(now) }
+    } else { r.offline_since = .None }
+    for player in mut r.at.players {
+        if online.contains(player.player_id) {
+            player.away = false
+            if !r.observed.contains(player.player_id) { r.observed.push(player.player_id.clone()) }
+        }
+    }
+    if online.contains(r.host) { r.deadline = .None; return }
+    if r.deadline.is_none() {
+        r.deadline = .Some(now + grace)
+        return
+    }
+    let .Some(due) = r.deadline else { return }
+    if now < due || online.is_empty() { return }
+    let old = r.host.clone()
+    let random = seed
+    r.host = online[pick(mut random, online.len())].clone()
+    r.deadline = .None
+    handle_absences(mut r, online, old, now)
+}
+
+pub fn Room.transfer(mut r: Room, id: str, to: str, online: Vec<str>) fails { Denied } {
+    r.require_host(id)?
+    if id == to || r.at.player_index(to).is_none() || !online.contains(to) { fail .NotSeated }
+    r.host = to.clone()
+    r.deadline = .None
+}
+
+pub fn Room.recover(mut r: Room, id: str, online: Vec<str>, now: i64) fails { Denied } {
+    r.require_host(id)?
+    if r.at.game.is_none() || r.finished() || !online.contains(id) { fail .Closed }
+    handle_absences(mut r, online, "", now)
+}

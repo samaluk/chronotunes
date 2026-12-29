@@ -1,0 +1,124 @@
+namespace catalog
+
+test "catalog JSON validates every local song before permitting replacement" {
+    provide { http.Client.Stub(.empty()) } {
+        let text = r#"[{"title":" Glow ","artist":" Bird ","year":1998,"youtubeVideoId":"testvideo01"}]"#
+        let batch = local(text, .Json, "")?
+        assert batch.songs.len() == 1 && batch.songs[0].title == "Glow"
+        assert http.ClientStubCtrl.request_count() == 0
+        for bad in ["[]", "{}", text.replace("1998", "1998.1"), text.replace("1998", "1899"),
+            text.replace(" Bird ", "  "), text.replace("testvideo01", "<bad>")] {
+            assert (try local(bad, .Json, "")) is .Err(_)
+        }
+    }
+}
+
+test "catalog CSV handles quoted pipes, escaped quotes, embedded newlines and old export columns" {
+    provide { http.Client.Stub(.empty()) } {
+        let raw = "title|artist|year|youtubeVideoId\r\n\"Sun|Moon\"|\"Echo \"\"Blue\"\"\"|1979|testvideo00\r\n\"Two\nLines\"|South|2002|testvideo01"
+        let batch = local(raw, .Csv, "")?
+        assert batch.songs.len() == 2 && batch.songs[0].title == "Sun|Moon"
+        assert batch.songs[0].artist == "Echo \"Blue\"" && batch.songs[1].title == "Two\nLines"
+        for bad in [raw.replace("Moon\"", "Moon"), raw.replace("1979", "unknown"), raw.replace("South", ""), raw.replace("2002", "2002.5")] {
+            assert (try local(bad, .Csv, "")) is .Err(_)
+        }
+        let export = "index|track|credit|3|4|5|6|7|8|9|10|release|youtubeVideoId\n1|Track|Ada|||||||||1997-03-01|testvideo02"
+        let songs = local(export, .Csv, "")?.songs
+        assert songs.len() == 1 && songs[0].year == 1997
+    }
+}
+
+test "catalog rejects incomplete or foreign cursors before any playback lookup" {
+    let id = "FictionPlaylist0000001"
+    let path = "/v1/playlists/$id"
+    let prefix = "https://api.spotify.com$path/items?offset="
+    for tail in ["", ",\"total\":2", ",\"total\":-1", ",\"total\":1.5", ",\"next\":7",
+        ",\"next\":\"${prefix}1&offset=1\"", ",\"next\":\"${prefix}2\"",
+        ",\"next\":\"https://elsewhere.invalid$path/tracks?offset=1\"",
+        ",\"next\":\"https://api.spotify.com/v1/playlists/Other/items?offset=1\"",
+        ",\"next\":\"${prefix}1#part\"", ",\"total\":501,\"next\":\"${prefix}1\""] {
+        provide { http.Client.Stub(.empty()) } {
+            http.ClientStubCtrl.on_get(path, 200, "{\"items\":[null]$tail}")
+            let request = Request { source: id.clone(), token: "fixture", key: "fixture", replace: true }
+            assert (try spotify(request)) is .Err(.Incomplete)
+            assert http.ClientStubCtrl.request_count() == 1
+        }
+    }
+}
+
+test "catalog walks complete pages in order and resolves only unique playable metadata" {
+    provide { http.Client.Stub(.empty()) } {
+        let id = "FictionPlaylist0000001"
+        let path = "/v1/playlists/$id"
+        let row = r#"{"item":{"id":"a","name":"Blue Sky","album":{"release_date":"1999-01-01"},"artists":[{"name":"Maple"}]}}"#
+        let first = "{\"items\":{\"items\":[$row,null],\"next\":\"https://api.spotify.com$path/items?offset=2\",\"total\":4}}"
+        http.ClientStubCtrl.on_get(path, 200, first)
+        http.ClientStubCtrl.on_get("$path/items", 200, "{\"items\":[$row,{}],\"offset\":2}")
+        http.ClientStubCtrl.on_get("/youtube/v3/search", 200, r#"{"items":[{"id":{"videoId":"testvideo00"}}]}"#)
+        let request = Request { source: "https://open.spotify.com/intl-es/playlist/$id?si=mock", token: "fixture", key: "fiction", replace: true }
+        let batch = spotify(request)?
+        assert batch.songs.len() == 1 && batch.songs[0].year == 1999
+        assert batch.examined == 4 && batch.duplicates == 1 && batch.unavailable == 2
+        let requests = http.ClientStubCtrl.requests()
+        assert requests.len() == 3 && requests[0].headers.get("Authorization") == .Some("Bearer fixture")
+        assert requests[2].headers.get("Authorization").is_none()
+    }
+}
+
+test "catalog authentication never falls back with partial or rejected credentials" {
+    provide { http.Client.Stub(.empty()) } {
+        let url = "spotify:playlist:FictionPlaylist0000001"
+        assert (try spotify(Request { source: url.clone(), secret: "partial" })) is .Err(.Credentials)
+        assert (try spotify(Request { source: url.clone(), replace: true })) is .Err(.Credentials)
+        assert (try spotify(Request { source: "https://wrong.example/playlist/FictionPlaylist0000001" })) is .Err(.InvalidPlaylist)
+        assert http.ClientStubCtrl.request_count() == 0
+        http.ClientStubCtrl.on_post("/api/token", 401, "DO-NOT-LOG")
+        let req = Request { source: url.clone(), client: "operator", secret: "secret" }
+        assert (try spotify(req)) is .Err(.AuthFailed)
+        let calls = http.ClientStubCtrl.requests()
+        assert calls.len() == 1 && calls[0].headers.get("Authorization").is_some()
+    }
+}
+
+test "catalog API previews count rejected rows and a cap cannot authorize a partial replacement" {
+    provide { http.Client.Stub(.empty()) } {
+        let id = "FictionPlaylist0000001"
+        let path = "/v1/playlists/$id"
+        http.ClientStubCtrl.on_post("/api/token", 200, r#"{"access_token":"only-for-metadata"}"#)
+        http.ClientStubCtrl.on_get(path, 200, "{\"tracks\":{\"items\":[null,{}]},\"next\":\"https://api.spotify.com$path/tracks?offset=2\",\"total\":3}")
+        let req = Request { source: id.clone(), client: "operator", secret: "secret", limit: 1 }
+        let preview = spotify(req)?
+        assert preview.examined == 1 && preview.unavailable == 1
+        assert http.ClientStubCtrl.request_count() == 2
+        req.replace = true
+        assert (try spotify(req)) is .Err(.Incomplete)
+    }
+}
+
+test "catalog embed previews never invent a release year" {
+    provide { http.Client.Stub(.empty()) } {
+        let id = "FictionPlaylist0000001"
+        let data = r#"{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[null,{"title":"North","subtitle":"Sea","entityType":"track"}]}}}}}}"#
+        http.ClientStubCtrl.on_get("/embed/playlist/$id", 200, "<script id=\"__NEXT_DATA__\" type=\"application/json\">\n$data\n</script>")
+        let report = spotify(Request { source: id.clone() })?
+        assert report.examined == 2 && report.songs.is_empty()
+        assert report.unavailable == 1 && report.malformed == 1
+        assert http.ClientStubCtrl.request_count() == 1
+    }
+}
+
+test "catalog metadata lookups classify missed matches, unavailable providers and quotas" {
+    let raw = r#"[{"title":"Day","artist":"Sky","year":1979}]"#
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/youtube/v3/search", 200, r#"{"items":[]}"#)
+        let missing = local(raw, .Json, "fixture")?
+        assert missing.unresolved == 1 && missing.lookup_failures == 0
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/youtube/v3/search", 503, "untrusted")
+        let failed = local(raw, .Json, "fixture")?
+        assert failed.unresolved == 1 && failed.lookup_failures == 1
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/youtube/v3/search", 429, "untrusted")
+        assert (try local(raw, .Json, "fixture")) is .Err(.PlaybackFailed { status: 429 })
+    }
+}

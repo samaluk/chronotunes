@@ -1,0 +1,79 @@
+namespace catalog
+
+priv fn supplied(data: std.json.Value, key: str) -> Option<std.json.Value> {
+    try { .Some(data.get(key)?) } catch { std.NotFound { .. } => .None }
+}
+
+priv fn paging(data: std.json.Value, outer: std.json.Value, key: str) -> Option<std.json.Value> fails { Problem } {
+    let nested = supplied(data, key)
+    if nested.is_some() {
+        if supplied(outer, key).is_some() { fail .Incomplete }
+        return nested
+    }
+    supplied(outer, key)
+}
+
+/// Credentials only accompany the expected playlist and the exact next offset.
+/// Check every cursor, including the one at the preview cap.
+priv fn continuation(raw: str, id: str, offset: u64) fails { Problem } {
+    if !raw.starts_with("https://api.spotify.com/") || raw.contains("#") { fail .Incomplete }
+    let url = http.parse_url(raw) catch { _ => fail .Incomplete }
+    let target = url.target.split_once("?") catch { _ => fail .Incomplete }
+    if target.before != "/v1/playlists/$id/items" && target.before != "/v1/playlists/$id/tracks" { fail .Incomplete }
+    let seen = false
+    for field in target.after.split("&") {
+        let pair = field.split_once("=") catch { _ => fail .Incomplete }
+        if pair.before.contains("%") { fail .Incomplete }
+        if pair.before != "offset" { continue }
+        if seen || pair.after != "$offset" { fail .Incomplete }
+        seen = true
+    }
+    if !seen { fail .Incomplete }
+}
+
+priv fn page(raw: std.json.Value, id: str, embed: bool, request: Request,
+    mut total: Option<u64>, mut batch: Batch, mut tracks: Vec<Metadata>) -> Option<str> fails { Problem } {
+    let data = raw.clone()
+    let outer = std.json.Value.Null
+    if embed {
+        let props = json_field(json_field(raw, "props"), "pageProps")
+        data = json_field(json_field(json_field(props, "state"), "data"), "entity")
+    } else if supplied(raw, "tracks") is .Some(nested) {
+        if supplied(raw, "items").is_some() { fail .Incomplete }
+        data = nested.clone()
+        outer = raw.clone()
+    } else if json_field(raw, "items") is .Object { .. } {
+        data = json_field(raw, "items")
+        outer = raw.clone()
+    }
+    let .List { items } = json_field(data, if embed { "trackList" } else { "items" }) else { fail .Incomplete }
+    let start = batch.examined
+    let end = start + items.len()
+    if paging(data, outer, "offset")? is .Some(n) && n.as_u64() != .Some(start) { fail .Incomplete }
+    if paging(data, outer, "total")? is .Some(value) {
+        let .Some(n) = value.as_u64() else { fail .Incomplete }
+        if total.is_some() && total != .Some(n) { fail .Incomplete }
+        total = .Some(n)
+    }
+    let cursor = paging(data, outer, "next")?
+    if request.replace && total.is_none() && cursor.is_none() { fail .Incomplete }
+    let next = cursor.unwrap_or(.Null)
+    let more = !(next is .Null)
+    if items.len() == 0 && (more || start > 0) { fail .Incomplete }
+    if total is .Some(n) {
+        if end > n || (more && end == n) { fail .Incomplete }
+        if !more && end < std.num.min(n, request.limit) { fail .Incomplete }
+        if request.replace && n > request.limit { fail .Incomplete }
+    }
+    if request.replace && (end > request.limit || (more && end == request.limit)) { fail .Incomplete }
+    if more {
+        let .Some(url) = next.as_str() else { fail .Incomplete }
+        if embed { fail .Incomplete }
+        continuation(url, id, end)?
+    }
+    for i in 0..std.num.min(items.len(), request.limit - start) {
+        read_item(items.get(i), embed, mut batch, mut tracks)
+    }
+    if end >= request.limit { return .None }
+    next.as_str()
+}

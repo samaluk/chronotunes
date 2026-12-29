@@ -1,0 +1,42 @@
+namespace chronotunes
+
+test "a disconnected seat keeps its initial card but cannot win the opening tie" {
+    let room = Room.new("ABCDEF", "Ana", "a")?
+    room.join("Ben", "b")?
+    room.join("Cal", "c")?
+    room.transfer("1", "2", ["1", "2", "3"])?
+    let songs = [Song { title: "Day $i", artist: "Sky", video: "v$i", year: 1980 } for i in 0..4i64]
+    room.start("2", ["2", "3"], songs, 92, 10)?
+    assert room.at.players[0].away && room.at.players[0].timeline.len() == 1
+    assert room.at.round is .Some(round) && round.turn_player_id == "2"
+}
+
+test "host return cancels the deadline and a later handoff keeps the submitted timeline and paid bet" {
+    let room = Room.new("ABCDEF", "Ana", "a")?
+    room.join("Ben", "b")?
+    room.join("Cal", "c")?
+    let songs = [Song { title: "Day $i", artist: "Sky", video: "v$i", year: 1980 + i } for i in 0..4i64]
+    room.start("1", ["1", "2", "3"], songs, 92, 10)?
+    let .Some(round) = room.at.round else { assert false; return }
+    let turn = round.turn_player_id.clone()
+    let others = [p.player_id.clone() for p in room.at.players if p.player_id != turn]
+    let live: Vec<str> = [others[0].clone()]
+    if turn != room.host { room.transfer("1", turn, [turn.clone()])? }
+    room.confirm(turn, 0, 20)?
+    room.preview(others[0], 1)?
+    room.preview(others[1], 1)?
+    room.confirm(others[1], 1, 25)?
+    room.attendance(live, 30, 100, 1)
+    assert room.deadline == .Some(130)
+    room.attendance([turn.clone()], 129, 100, 1)
+    assert room.host == turn && room.deadline.is_none()
+    room.attendance(live, 131, 100, 1)
+    room.attendance(live, 231, 100, 1)
+    assert room.host == others[0] && room.phase_start == 20
+    room.leave(turn, live, 232)?
+    let .Some(view) = room.board(others[0])?.round else { assert false; return }
+    assert view.timeline.len() == 1 && view.turn == turn && view.song.is_none()
+    assert view.bets.any({ b => b.player_id == others[1] && b.locked_in })
+    room.pass(others[0], .Some(1))?
+    room.resolve(others[0], 240)?
+}

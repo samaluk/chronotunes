@@ -1,8 +1,5 @@
 namespace party
 
-@derive(Copy, Eq, Show)
-priv enum Admin { Mode }
-
 priv fn initialize(sample: bool) needs { sql.Db } fails { sql.Error, Admin } {
     let marked = sql"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='chronotunes'".scalar<i64>()?
     if marked == 0 {
@@ -17,6 +14,7 @@ priv fn initialize(sample: bool) needs { sql.Db } fails { sql.Error, Admin } {
         CREATE TABLE IF NOT EXISTS rooms(
             code TEXT PRIMARY KEY, state TEXT NOT NULL, touched INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS catalogs(name TEXT PRIMARY KEY, songs TEXT NOT NULL);
         """)?
 }
 
@@ -32,6 +30,10 @@ priv fn load_room(code: str) -> chronotunes.Room needs { sql.Db } fails { sql.Er
 }
 
 priv fn save(room: chronotunes.Room) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    if room.at.players.is_empty() {
+        let _ = sql"DELETE FROM rooms WHERE code = ${room.code}".exec()?
+        return
+    }
     let state = std.json.encode(room)
     let now = millis()
     let updated = sql"UPDATE rooms SET state = $state, touched = $now WHERE code = ${room.code}".exec()?
@@ -51,13 +53,27 @@ priv fn create(name: str, identity: str) -> str needs { sql.Db, std.sys.Random, 
     fail .Unavailable
 }
 
-priv fn join(code: str, name: str, identity: str) needs { sql.Db, std.sys.Clock }
+priv fn join(code: str, name: str, identity: str) -> chronotunes.Room needs { sql.Db, std.sys.Clock }
     fails { sql.Error, std.json.Bad, chronotunes.Denied } {
     sql.tx_write() { mut tx =>
         provide { sql.InTx(tx.id()) } {
             let room = load_room(code)?
             room.join(name, identity)?
             save(room)?
+            room
         }
     }?
+}
+
+priv fn load_catalog(name: str) -> Vec<chronotunes.Song> needs { sql.Db } fails { sql.Error, std.json.Bad } {
+    let data = sql"SELECT songs FROM catalogs WHERE name = $name".scalar_opt<str>()?.unwrap_or("[]")
+    std.json.decode<Vec<chronotunes.Song>>(data)?
+}
+
+@derive(sql.Row)
+priv struct Playlist { name: str }
+
+priv fn playlists() -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let rows = sql"SELECT name FROM catalogs ORDER BY name COLLATE NOCASE".query_as<Playlist>()?
+    [p.name.clone() for p in rows]
 }

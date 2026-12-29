@@ -1,0 +1,98 @@
+namespace party
+
+@derive(std.Json)
+priv struct Snapshot {
+    board: chronotunes.Board,
+    online: Vec<str>,
+    catalogs: Vec<str>,
+    guard: str,
+    control: Option<str>,
+}
+
+priv struct Tab { conn: http.ConnId, code: str, seat: str, token: str, wake: i64 = std.i64.MAX }
+
+priv service Tabs {
+    fn attach(move tab: Tab);
+    fn detach(conn: http.ConnId) -> Option<str>;
+    fn watching(code: str) -> Vec<Tab>;
+    fn schedule(code: str, when: i64);
+    fn due(now: i64) -> Vec<str>;
+}
+
+priv layer Live: Tabs {
+    let state: std.sync.Mutex<Vec<Tab>> = std.sync.Mutex.new<Vec<Tab>>([])
+
+    fn attach(move tab: Tab) {
+        std.sync.Mutex.with<Vec<Tab>, ()>(state, |mut tabs: Vec<Tab>| { tabs.push(move tab) })
+    }
+    fn detach(conn: http.ConnId) -> Option<str> {
+        std.sync.Mutex.with<Vec<Tab>, Option<str>>(state, |mut tabs: Vec<Tab>| -> Option<str> {
+            let .Some(i) = tabs.find_index({ t => t.conn.raw() == conn.raw() }) else { return .None }
+            let .Some(t) = tabs.try_remove(i) else { return .None }
+            .Some(t.code.clone())
+        })
+    }
+    fn watching(code: str) -> Vec<Tab> {
+        std.sync.Mutex.with<Vec<Tab>, Vec<Tab>>(state, |mut tabs: Vec<Tab>| -> Vec<Tab> {
+            [t.clone() for t in tabs if t.code == code]
+        })
+    }
+    fn schedule(code: str, when: i64) {
+        std.sync.Mutex.with<Vec<Tab>, ()>(state, |mut tabs: Vec<Tab>| {
+            for t in mut tabs { if t.code == code { t.wake = when } }
+        })
+    }
+    fn due(now: i64) -> Vec<str> {
+        std.sync.Mutex.with<Vec<Tab>, Vec<str>>(state, |mut tabs: Vec<Tab>| -> Vec<str> {
+            let codes: Vec<str> = []
+            for t in tabs { if t.wake <= now && !codes.contains(t.code) { codes.push(t.code.clone()) } }
+            codes
+        })
+    }
+}
+
+priv fn online(tabs: Vec<Tab>) -> Vec<str> {
+    let ids: Vec<str> = []
+    for t in tabs { if !ids.contains(t.seat) { ids.push(t.seat.clone()) } }
+    ids
+}
+
+priv fn catalogs(r: chronotunes.Room) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    if r.at.game.is_some() { return [] }
+    playlists()?
+}
+
+priv fn snapshot(r: chronotunes.Room, id: str, present: Vec<str>, names: Vec<str>, control: Option<str>) -> Snapshot
+    fails { chronotunes.Denied, chronotunes.Rejection } {
+    let board = r.board(id)?
+    Snapshot { guard: guard(board), board, online: present.clone(), catalogs: names.clone(), control: control.clone() }
+}
+
+/// Writes have committed. A delivery failure retries the snapshot, never the action.
+priv fn announce(r: chronotunes.Room) needs { Tabs, http.SseHub, sql.Db, std.sys.Stdio } {
+    publish(r) catch {
+        _ => { Tabs.schedule(r.code, 0); std.sys.Stdio.eprintln("Could not publish room ${r.code}") },
+    }
+}
+
+/// The first live connection per seat can write. Each connection gets a new token.
+priv fn publish(r: chronotunes.Room) needs { Tabs, http.SseHub, sql.Db }
+    fails { sql.Error, chronotunes.Denied, chronotunes.Rejection } {
+    for t in Tabs.watching(r.code) {
+        if r.at.player_index(t.seat).is_some() { continue }
+        let _ = Tabs.detach(t.conn)
+        let _ = http.SseHub.push_to(t.conn, http.SseFrame { event: "left", data: "null" })
+    }
+    let tabs = Tabs.watching(r.code)
+    if tabs.is_empty() { return }
+    let present = online(tabs)
+    let names = catalogs(r)?
+    let seen = Set.new<str>()
+    let wake = r.deadline ?? std.i64.MAX
+    for t in tabs {
+        let control: Option<str> = if seen.insert(t.seat.clone()) { .Some(t.token.clone()) } else { .None }
+        let data = std.json.encode(snapshot(r, t.seat, present, names, control)?)
+        if !http.SseHub.push_to(t.conn, http.SseFrame { event: "room", data }) { wake = 0 }
+    }
+    Tabs.schedule(r.code, wake)
+}
