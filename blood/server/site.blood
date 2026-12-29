@@ -1,13 +1,14 @@
 namespace party
 
 priv struct Site {
+    origin: Origin,
     en: welcome.Messages, es: welcome.Messages, style: str, runtime: str, player: str, sdk: str, preferences: Vec<u8>,
 }
 
-priv fn site(sample: bool) -> Site needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+priv fn site(sample: bool, move origin: Origin) -> Site needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let root = if std.sys.Fs.exists("blood/workspace.blood")? { "blood/" } else { "" }
     Site {
-        en: messages(root, "en")?, es: messages(root, "es")?,
+        origin, en: messages(root, "en")?, es: messages(root, "es")?,
         preferences: std.sys.Fs.read("${root}build/preferences.wasm")?,
         style: std.sys.Fs.read_text("${root}web/style.css")?,
         runtime: std.sys.Fs.read_text("${root}web/blood-dom.min.js")?,
@@ -24,8 +25,10 @@ priv fn cookie(req: http.Request, key: str) -> str {
     http.Cookie.get(req.header("cookie").unwrap_or(""), key).unwrap_or("")
 }
 
-priv fn set_cookie(move res: http.Response, key: str, value: str) -> http.Response {
-    let cookie = http.Cookie.format(key, value, http.CookieOptions { secure: false, same_site: .Lax, max_age: .Some(31_536_000) })
+priv fn set_cookie(site: Site, move res: http.Response, key: str, value: str) -> http.Response {
+    let cookie = http.Cookie.format(key, value, http.CookieOptions {
+        secure: site.origin.scheme == "https", same_site: .Lax, max_age: .Some(31_536_000),
+    })
     let .Some(header) = cookie else { return http.Response.empty(500) }
     res.with_header("Set-Cookie", header)
 }
@@ -61,7 +64,7 @@ priv fn enter(req: http.Request, identity: str, site: Site) -> http.Response
         let lang = form.get("lang").unwrap_or("")
         if lang != "en" && lang != "es" { return http.Response.empty(400) }
         let code = chronotunes.lookup_code(raw) ?? ""
-        if !form.has("labels") { return set_cookie(redirect(code), "lang", lang) }
+        if !form.has("labels") { return set_cookie(site, redirect(code), "lang", lang) }
         let tab = field(form, "tab")
         if !tab.is_empty() {
             if !valid_key(tab) { return http.Response.empty(400) }
@@ -71,7 +74,7 @@ priv fn enter(req: http.Request, identity: str, site: Site) -> http.Response
             announce(room)
         }
         let labels = if lang == "en" { site.en } else { site.es }
-        return set_cookie(http.Response.json(200, labels.for_page(!tab.is_empty())), "lang", lang)
+        return set_cookie(site, http.Response.json(200, labels.for_page(!tab.is_empty())), "lang", lang)
     }
     let intent = field(form, "intent")
     if intent == "create" || (intent == "auto" && raw.trim().is_empty()) { return redirect(create(name, identity)?) }

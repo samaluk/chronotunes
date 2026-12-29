@@ -1,20 +1,25 @@
 namespace party
 
-priv fn serve(db: str, sample: bool, port: u16)
+priv fn serve(opts: ServeOptions)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Random }
     fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict, Admin } {
-    if port == 0 { fail Admin.Usage }
-    let site = site(sample)?
+    if opts.port == 0 { fail Admin.Usage }
+    let addr = std.sys.Ipv4Addr.parse(opts.bind) catch { _ => fail Admin.Bind }
+    let sample = opts.sample
+    let db = database(opts.db, sample)?
+    let site = site(sample, serving_origin(opts.port, opts.public_origin)?)?
     let grace: i64 = if sample { 1200 } else { 30_000 }
     provide {
-        sql.sqlite.Open(db.clone(), .{}), http.SseHub.Memory(.{}), http.WorkerLane.None, http.PipeLane.None,
-        Live(site.en, site.es), Routes(port, grace, site), Pulse(grace)
+        sql.sqlite.Open(db, .{}), http.SseHub.Memory(.{}), http.WorkerLane.None, http.PipeLane.None,
+        Live(site.en, site.es, site.origin.manual_invite), Routes(grace, site), Pulse(grace)
     } {
         initialize(sample)?
         let demo = std.json.encode(demo_songs(sample))
         let _ = sql"INSERT OR IGNORE INTO catalogs(name, songs) VALUES ('Demo', $demo)".exec()?
-        std.sys.Stdio.eprintln("ChronoTunes on http://127.0.0.1:$port/")
-        http.serve_exchange(port, http.ServeOptions { tick_ms: .Some(500), max_conns: 128, config: .{ max_body: 16384 } })?
+        std.sys.Stdio.eprintln("ChronoTunes on ${site.origin.scheme}://${site.origin.host}/")
+        http.serve_exchange(opts.port, http.ServeOptions {
+            addr: addr.bits(), tick_ms: .Some(500), max_conns: 128, config: .{ max_body: 16384 },
+        })?
     }
 }
 
@@ -67,7 +72,7 @@ priv fn command(opts: Options)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Dns, std.sys.TlsRoots }
     fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict, Admin, catalog.Problem, chronotunes.Denied } {
     match opts {
-        .Serve { db, sample, port } => serve(database(db, sample)?, sample, port)?,
+        .Serve(args) => serve(args)?,
         .Import(args) => {
             if args.sample {
                 provide { http.Client.Stub(.empty()) } { load_playlist(args)? }
@@ -96,6 +101,8 @@ pub fn main() -> u8 {
             return 0
         } catch {
             Admin.Usage => "Invalid arguments. Check the command with --help.",
+            Admin.Bind => "Use an IPv4 address for --bind.",
+            Admin.Origin => "Use http://host[:port] or https://host[:port] for --public-origin, without a trailing slash.",
             Admin.Name => "Provide a playlist name of at most 100 bytes.",
             Admin.Mode => "Database type mismatch. Use separate files for standard and sample games.",
             Admin.InUse => "Playlist in use. Close or rematch linked games before replacement.",
@@ -112,7 +119,7 @@ pub fn main() -> u8 {
             catalog.Problem.SpotifyFailed { status } => "Spotify metadata request failed (status $status).",
             catalog.Problem.PlaybackFailed { status } => "Playback lookup failed (status $status). Check the API quota.",
             chronotunes.Denied.Code => "Unknown room code.",
-            std.sys.IoError { .. } => "Could not read or write a file or open the loopback listener.",
+            std.sys.IoError { .. } => "Could not read or write a file or open the HTTP listener.",
             std.json.Bad { .. } | std.Malformed { .. } => "Invalid UTF-8 or JSON data.",
             _ => { std.sys.Stdio.eprintln("Database or application error. Check the local configuration."); return 1 },
         }

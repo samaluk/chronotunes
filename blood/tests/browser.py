@@ -180,6 +180,48 @@ class Lobby(BrowserCase):
         button(page, "Create Game").click()
         expect(page.locator("code")).to_be_visible()
 
+    def test_lan_invitation(self):
+        self.use_lan_origin()
+        host = self.profile(320).new_page()
+        host.goto("/")
+        assert host.evaluate("!isSecureContext && !navigator.clipboard && !navigator.share")
+        host.get_by_role("textbox", name="Display Name").fill("Ana")
+        button(host, "Create Game").click()
+        expect(button(host, "Leave")).to_be_visible()
+        code = host.url.rsplit("/", 1)[1]
+        link = f"{self.base}/lobby/{code}"
+
+        def check_fields(code_label, link_label):
+            code_field = host.get_by_role("textbox", name=code_label, exact=True)
+            link_field = host.get_by_role("textbox", name=link_label, exact=True)
+            expect(code_field).to_be_visible()
+            expect(host.locator("[data-bw-copy], [data-bw-share], [data-copied]")).to_have_count(0)
+            expect(host.locator(".invite").get_by_role("button")).to_have_count(1)
+            host.get_by_role("main").focus()
+            for field, value in ((code_field, code), (link_field, link)):
+                host.keyboard.press("Tab")
+                expect(field).to_be_focused()
+                expect(field).to_have_value(value)
+                expect(field).to_have_js_property("readOnly", True)
+                field.press("ControlOrMeta+a")
+                assert field.evaluate(
+                    "el => el.selectionStart === 0 && el.selectionEnd === el.value.length"
+                )
+            fits(host)
+            return link_field.input_value()
+
+        check_fields("Lobby Code", "Invite link")
+        button(host, "Español").click()
+        invitation = check_fields("Código de sala", "Enlace de invitación")
+        guest = self.profile(1050).new_page()
+        guest.goto(invitation)
+        expect(guest.get_by_role("textbox", name="Lobby Code")).to_have_value(code)
+        guest.get_by_role("textbox", name="Display Name").fill("Ben")
+        button(guest, "Join Game").click()
+        expect(host.locator("[data-online=yes]")).to_have_count(2)
+        expect(guest.get_by_role("textbox", name="Invite link")).to_have_value(link)
+        fits(guest)
+
     def test_create_and_keyboard_join(self):
         user = Client(self.port)
         code = user.enter("Anna")
@@ -195,6 +237,8 @@ class Lobby(BrowserCase):
         page.get_by_role("textbox", name="Lobby Code").fill(code)
         page.get_by_role("textbox", name="Lobby Code").press("Enter")
         expect(page.locator("code")).to_have_text(code)
+        expect(button(page, "Copy Code")).to_be_visible()
+        expect(button(page, "Share")).to_be_visible()
 
     def test_cancel_settings(self):
         page = enter(self.profile(1024), "Ana")

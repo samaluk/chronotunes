@@ -3,7 +3,7 @@ namespace party
 const DAY: i64 = 86_400_000
 
 @derive(Copy, Eq, Show)
-priv enum Admin { Mode, InUse, Occupied, Name, Usage, Unresolved }
+priv enum Admin { Mode, InUse, Occupied, Name, Usage, Bind, Origin, Unresolved }
 
 @derive(sql.Row)
 priv struct SavedRoom { state: str }

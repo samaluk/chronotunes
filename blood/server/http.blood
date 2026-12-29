@@ -31,14 +31,18 @@ priv fn token() -> str needs { std.sys.Random } fails { std.os.Errno } {
     std.enc.hex_str(bytes.view_of())
 }
 
-priv fn route(meta: http.RequestMeta, req: http.Request, port: u16, grace: i64, site: Site) -> http.Outcome
+priv fn accepts_origin(o: Origin, req: http.Request) -> bool {
+    let .Some(host) = req.header("host") else { return false }
+    if host != o.host && !(o.alias is .Some(alias) && host == alias) { return false }
+    let .Some(origin) = req.header("origin") else { return req.method() != .Post }
+    origin == "${o.scheme}://$host"
+}
+
+priv fn route(meta: http.RequestMeta, req: http.Request, grace: i64, site: Site) -> http.Outcome
     needs { Tabs, sql.Db, http.SseHub, std.sys.Clock, std.sys.Random, std.sys.Stdio }
     fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    if !accepts_origin(site.origin, req) { return .Reply(http.Response.empty(403)) }
     if req.route_id == HEALTH { return .Reply(http.Response.no_content()) }
-    let host = req.header("host").unwrap_or("")
-    let origin = req.header("origin").unwrap_or("")
-    if host != "127.0.0.1:$port" && host != "localhost:$port" { return .Reply(http.Response.empty(403)) }
-    if (req.method() == .Post || !origin.is_empty()) && origin != "http://$host" { return .Reply(http.Response.empty(403)) }
     let route = req.route_id
     if route == STYLE || route == RUNTIME || route == PLAYER || route == AUDIO || route == PREFERENCES {
         return .Reply(asset(route, site))
@@ -47,15 +51,14 @@ priv fn route(meta: http.RequestMeta, req: http.Request, port: u16, grace: i64, 
     let fresh = !valid_key(saved)
     if route == SESSION {
         let res = http.Response.no_content()
-        return .Reply(if fresh { set_cookie(res, "session", token()?) } else { res })
+        return .Reply(if fresh { set_cookie(site, res, "session", token()?) } else { res })
     }
     if route == LANDING || route == LOBBY {
         let secret = if fresh { token()? } else { saved.clone() }
         let identity = std.enc.hex_str(std.hash.blake3(secret))
-        let m = language(req, site)
-        let page = if route == LANDING { landing(m, remembered(req, identity)?) }
-            else { visit(m, req.param(0).unwrap_or(""), identity)? }
-        return .Reply(if fresh { set_cookie(page, "session", secret) } else { page })
+        let page = if route == LANDING { landing(language(req, site), remembered(req, identity)?) }
+            else { visit(req, identity, site)? }
+        return .Reply(if fresh { set_cookie(site, page, "session", secret) } else { page })
     }
     if fresh { fail .NotSeated }
     let identity = std.enc.hex_str(std.hash.blake3(saved))
@@ -117,7 +120,7 @@ priv fn issue(req: http.Request, site: Site, key: str, status: u16) -> http.Outc
     .Reply(http.Response.empty(status))
 }
 
-priv layer Routes(port: u16, grace: i64, site: Site): http.Exchange needs { Tabs, sql.Db, http.SseHub, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+priv layer Routes(grace: i64, site: Site): http.Exchange needs { Tabs, sql.Db, http.SseHub, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", LANDING)?
         b.add(.Post, "/enter", ENTER)?
@@ -139,7 +142,7 @@ priv layer Routes(port: u16, grace: i64, site: Site): http.Exchange needs { Tabs
         b.add(.Post, "/live/{code}", EVENT)?
     }
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        route(meta, req, port, grace, site) catch {
+        route(meta, req, grace, site) catch {
             chronotunes.Denied.Name => issue(req, site, "landing.displayNameLength", 422),
             chronotunes.Denied.Code => issue(req, site, "landing.missingRoom", 404),
             chronotunes.Denied.Closed => issue(req, site, "landing.closedRoom", 409),

@@ -10,9 +10,10 @@ priv fn remembered(req: http.Request, identity: str) -> welcome.Entry needs { sq
     welcome.Entry { recent: code, name: room.at.players[i].name.clone() }
 }
 
-priv fn visit(m: welcome.Messages, raw: str, identity: str) -> http.Response
+priv fn visit(req: http.Request, identity: str, site: Site) -> http.Response
     needs { sql.Db, std.sys.Random } fails { sql.Error, std.json.Bad, chronotunes.Denied, std.os.Errno } {
-    let code = chronotunes.lookup_code(raw) ?? ""
+    let m = language(req, site)
+    let code = chronotunes.lookup_code(req.param(0).unwrap_or("")) ?? ""
     let room = load_room(code) catch {
         chronotunes.Denied.Code => {
             let page = landing(m, welcome.Entry { error: "landing.missingRoom" })
@@ -21,7 +22,7 @@ priv fn visit(m: welcome.Messages, raw: str, identity: str) -> http.Response
         },
         _ => ?,
     }
-    if room.owner(identity).is_some() { return set_cookie(loading(m, code, token()?), "room", code) }
+    if room.owner(identity).is_some() { return set_cookie(site, loading(m, code, token()?), "room", code) }
     landing(m, welcome.Entry { code, error: if room.at.game.is_some() { "landing.closedRoom" } else { "" } })
 }
 

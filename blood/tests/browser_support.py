@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 from protocol import ENV, SONGS, import_songs, server
 
+LAN_HOST = "chronotunes.test"
+
 
 def chromium(full_browser: str) -> str | None:
     if override := os.getenv("CHROMIUM"):
@@ -64,7 +66,8 @@ class BrowserCase(unittest.TestCase):
                 env=ENV,
                 args=[
                     "--renderer-process-limit=3",
-                    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                    "--no-proxy-server",
+                    f"--host-resolver-rules=MAP {LAN_HOST} 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
                 ],
             )
         )
@@ -85,6 +88,11 @@ class BrowserCase(unittest.TestCase):
         self.base = f"http://127.0.0.1:{self.port}"
         self.errors = []
         self.addCleanup(self.assertEqual, self.errors, [])
+
+    def use_lan_origin(self):
+        self.running.close()
+        self.base = f"http://{LAN_HOST}:{self.port}"
+        self.running.enter_context(server(self.db, self.port, public_origin=self.base))
 
     def profile(self, width, *, english=True):
         context = self.enterContext(
