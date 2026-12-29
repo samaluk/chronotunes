@@ -1,0 +1,58 @@
+namespace party
+
+test "SQLite stores one seat per session and keeps host credentials private" {
+    provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
+        initialize()?
+        let code = create("Ana", "session-a")?
+        assert code.len() == 6
+        join(code, "Ben", "session-b")?
+        join(code, "Other", "session-b")?
+        let room = load_room(code)?
+        assert room.at.players.len() == 2
+        assert room.owner("session-b") == .Some("2")
+        assert room.host == "1"
+        assert room.owner("visitor").is_none()
+    }
+}
+
+test "the live form belongs to one host, game, round and phase" {
+    provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
+        initialize()?
+        let r = chronotunes.Room.new("ABCDEF", "Ana", "a")?
+        r.join("Ben", "b")?
+        let catalog = [chronotunes.Song { title: "Cloud $i", artist: "Mirror", video: "testvideo0$i", year: 1970 + i } for i in 0..4i64]
+        let data = std.json.encode(catalog)
+        let _ = sql"INSERT INTO catalogs(name,songs) VALUES ('Demo', $data)".exec()?
+        let before = guard(r.board("1")?)
+        let start = Input { slot: 0, kind: web.EVENT_SUBMIT, value: "action=${Control.Start}&guard=$before" }
+        change(mut r, "1", .Start, start, ["1", "2"])?
+        let .Some(round) = r.at.round.clone() else { assert false; return }
+        let id = round.turn_player_id.clone()
+        let placing = guard(r.board(id)?)
+        let choice = Input { slot: 1, kind: web.EVENT_CHANGE, value: "$placing:1" }
+        change(mut r, id, .Preview, choice, ["1", "2"])?
+        assert r.board(id)?.round is .Some(v) && v.placement == .Some(1)
+        let stale = Input { slot: 2, kind: web.EVENT_SUBMIT, value: "action=${Control.Confirm}&guard=$placing&index=$placing:0" }
+        let rejected = try { change(mut r, id, .Confirm, stale, ["1", "2"])?; false } catch {
+            chronotunes.Rejection.StalePreview => true, _ => ?
+        }
+        assert rejected
+        r.confirm(id, 1, 20)?
+        let preview_rejected = try { change(mut r, id, .Preview, choice, ["1", "2"])?; false } catch {
+            chronotunes.Denied.Stale => true, _ => ?
+        }
+        assert preview_rejected
+        assert r.board(id)?.round is .Some(v) && v.phase == .Betting && v.bets.is_empty()
+    }
+}
+
+test "last departure removes that room only" {
+    provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
+        initialize()?
+        let code = create("Ana", "a")?
+        let r = load_room(code)?
+        r.leave("1", [], 30)?
+        save(r)?
+        assert sql"SELECT COUNT(*) FROM rooms".scalar<i64>()? == 0
+    }
+}

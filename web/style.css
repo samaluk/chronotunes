@@ -1,0 +1,29 @@
+:root {color-scheme: light; --bg:#faf8f0;--ink:#231937;--paper:white;--line:#dfd8df;--accent:#782cbb;--tint:#f5ebff;--muted:#675b77;--sun:#f5c446;font:16px/1.5 system-ui,sans-serif}
+:root[data-theme=dark]{color-scheme:dark;--bg:#161221;--ink:#fffaf4;--paper:#251f33;--line:#4b435c;--accent:#b393ff;--tint:#372b53;--muted:#cec6df}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+body{background:var(--bg);color:var(--ink)}
+main,.top{max-width:68rem;margin:auto;padding:1.4rem}
+.top,nav,.invite,.roster article,.song,youtube-audio{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem}
+.top{justify-content:space-between}
+.brand{font-size:1.6rem;font-weight:900;letter-spacing:-.07em;color:var(--ink);text-decoration:none}
+.entry,.columns{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:3rem}
+.entry{min-height:68vh}
+.entry h1{font-size:clamp(3rem,6vw,5rem);letter-spacing:-.06em;line-height:1;margin-bottom:1rem}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:1.5rem;padding:1.75rem}
+.panel,.panel form,.room,label{display:grid;gap:1rem}
+input,button{color:inherit;font:inherit;padding:.7rem 1rem;border:1px solid var(--line);border-radius:.75rem;background:var(--paper)}
+button{font-weight:700;cursor:pointer;color:white;background:#69239d;border-color:transparent}
+button:disabled{cursor:default;opacity:.5}
+.quiet,.outline{background:transparent;color:var(--ink)}
+.outline{border-color:var(--line)}
+.columns{grid-template-columns:minmax(14rem,1fr) minmax(0,2fr);align-items:start;gap:1rem}
+code{font-size:1.5rem;font-weight:bold;letter-spacing:.12em;user-select:all}
+.host{background:var(--sun);color:#281835;border-radius:2rem;padding:.12rem .6rem}
+small{color:var(--muted);display:block}
+.slot,.song{display:flex;align-items:center;border:1px dashed var(--line);padding:1rem;border-radius:.75rem}
+.selected{background:var(--tint);border-color:var(--accent)}
+.song{border-style:solid}
+.song>strong{font-size:1.4rem}
+#deck{position:fixed;left:-10000px;top:0;pointer-events:none}
+@media(max-width:720px){.columns,.entry{grid-template-columns:minmax(0,1fr);gap:1rem}.top,main,.panel{padding:1rem}.entry{min-height:0}}

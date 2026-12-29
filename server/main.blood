@@ -1,0 +1,16 @@
+namespace party
+
+pub fn main() fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict } {
+    provide { std.sys.Host } {
+        let port = std.num.parse_u64(std.sys.Env.arg(1).unwrap_or("38990")) ?? 0
+        if port < 1 || port > 65535 { fail std.Malformed { at: 0 } }
+        let path = std.sys.Env.arg(0).unwrap_or("chronotunes.db")
+        let sample = std.sys.Env.arg(2) == .Some("--sample")
+        let site = site(sample)?
+        provide { sql.sqlite.Open(path, .{}), http.SseHub.Memory(.{}), http.WorkerLane.None, http.PipeLane.None, Live(site.en, site.es), Routes(site), Pulse(site.grace) } {
+            initialize()?
+            install_demo(if sample { "tests/songs.json" } else { "demo.json" })?
+            http.serve_exchange(port.to_u16(), http.ServeOptions { tick_ms: .Some(500), max_conns: 128 })?
+        }
+    }
+}

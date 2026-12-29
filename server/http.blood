@@ -1,0 +1,187 @@
+namespace party
+
+const LANDING: u32 = 1
+const CREATE: u32 = 2
+const JOIN: u32 = 3
+const LANGUAGE: u32 = 4
+const LOBBY: u32 = 5
+const STREAM: u32 = 6
+const EVENT: u32 = 7
+const BOARD: u32 = 8
+const STYLE: u32 = 9
+const RUNTIME: u32 = 10
+const PLAYER: u32 = 11
+const AUDIO: u32 = 12
+
+priv struct Site {
+    en: Messages, es: Messages, style: str, runtime: str, player: str, sdk: str, grace: i64,
+}
+
+priv fn site(sample: bool) -> Site needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    Site {
+        en: messages("en")?, es: messages("es")?,
+        style: std.sys.Fs.read_text("web/style.css")?,
+        runtime: std.sys.Fs.read_text("web/blood-dom.min.js")?,
+        player: std.sys.Fs.read_text("web/youtube.js")?,
+        sdk: if sample { std.sys.Fs.read_text("tests/youtube.stub.js")? } else { "" },
+        grace: if sample { 1200 } else { 30_000 },
+    }
+}
+
+priv fn redirect(code: str) -> http.Response {
+    http.Response.empty(303).with_header("Location", if code.is_empty() { "/" } else { "/lobby/$code" })
+}
+
+priv fn random_id() -> str needs { std.sys.Random } fails { std.os.Errno } {
+    web.hex_prefix(std.sys.Random.bytes(24)?, 24)
+}
+
+priv fn cookie(req: http.Request, key: str) -> str {
+    http.Cookie.get(req.header("cookie").unwrap_or(""), key).unwrap_or("")
+}
+
+priv fn set_cookie(move res: http.Response, key: str, value: str) -> http.Response {
+    let cookie = http.Cookie.format(key, value, http.CookieOptions { secure: false, same_site: .Lax, max_age: .Some(31_536_000) })
+    res.with_header("Set-Cookie", cookie.unwrap_or(""))
+}
+
+priv fn hex_id(raw: str) -> bool {
+    if raw.len() != 48 { return false }
+    for c in raw.chars() { if !(c >= 'a' && c <= 'f') && !(c >= '0' && c <= '9') { return false } }
+    true
+}
+
+priv fn enter(req: http.Request, identity: str) -> http.Response
+    needs { sql.Db, Tabs, http.SseHub, std.sys.Clock, std.sys.Random }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    let form = web.form_parse(std.text.from_utf8_slice(req.body_bytes()) ?? "")
+    let raw = form.get("code").unwrap_or("")
+    let name = form.get("name").unwrap_or("")
+    if req.route_id == LANGUAGE {
+        let lang = form.get("lang").unwrap_or("")
+        if lang != "en" && lang != "es" { return http.Response.empty(400) }
+        return set_cookie(redirect(chronotunes.lookup_code(raw) ?? ""), "lang", lang)
+    }
+    if req.route_id == CREATE { return redirect(create(name, identity)?) }
+    let code = chronotunes.lookup_code(raw)?
+    join(code, name, identity)?
+    publish(load_room(code)?)?
+    redirect(code)
+}
+
+priv fn room_request(meta: http.RequestMeta, req: http.Request, identity: str, m: Messages, grace: i64) -> http.Outcome
+    needs { Tabs, sql.Db, http.SseHub, std.sys.Clock, std.sys.Random }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    let code = chronotunes.lookup_code(req.param(0).unwrap_or(""))?
+    let room = load_room(code)?
+    let .Some(id) = room.owner(identity) else {
+        if req.route_id == LOBBY {
+            return .Reply(landing(m, code, if room.at.game.is_some() { "landing.closedRoom" } else { "" }))
+        }
+        fail .NotSeated
+    }
+    if req.route_id == LOBBY { return .Reply(loading(m, code, random_id()?)) }
+    if req.route_id == BOARD { return .Reply(http.Response.json(200, room.board(id)?)) }
+    let token = req.param(1).unwrap_or("")
+    if !hex_id(token) { return .Reply(http.Response.empty(400)) }
+    if req.route_id == STREAM {
+        let tab = Tab { conn: meta.conn_id, code: code.clone(), seat: id, token, lang: m.lang.clone(), rec: web.Reconciler.new<Control>() }
+        if !Tabs.attach(move tab) { return .Reply(http.Response.empty(409)) }
+        presence(code, grace, false)?
+        return .Sse { head: http.ResponseHead.sse(), config: http.SseConfig { heartbeat_ms: 3000, write_timeout_ms: 15000 } }
+    }
+    let input = std.json.decode_bytes<Input>(req.body_bytes())?
+    .Reply(event(code, token, identity, input)?)
+}
+
+priv fn issue_page(req: http.Request, m: Messages, key: str, status: u16) -> http.Outcome {
+    if req.route_id == EVENT || req.route_id == STREAM || req.route_id == BOARD { return .Reply(http.Response.text(status, t(m, key))) }
+    let page = landing(m, "", key)
+    page.status = status
+    .Reply(move page)
+}
+
+priv fn route(meta: http.RequestMeta, req: http.Request, site: Site, m: Messages, identity: str) -> http.Outcome
+    needs { Tabs, sql.Db, http.SseHub, std.sys.Clock, std.sys.Random }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    match req.route_id {
+        LANDING => .Reply(landing(m, "", "")),
+        CREATE | JOIN | LANGUAGE => .Reply(enter(req, identity)?),
+        LOBBY | STREAM | EVENT | BOARD => room_request(meta, req, identity, m, site.grace)?,
+        _ => issue_page(req, m, "notFound.description", 404),
+    }
+}
+
+priv fn respond(meta: http.RequestMeta, req: http.Request, site: Site) -> http.Outcome
+    needs { Tabs, sql.Db, http.SseHub, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let script = "text/javascript; charset=utf-8"
+    if req.route_id == STYLE { return .Reply(http.Response.ok(site.style.clone()).with_content_type("text/css")) }
+    if req.route_id == RUNTIME { return .Reply(http.Response.ok(site.runtime.clone()).with_content_type(script)) }
+    if req.route_id == PLAYER { return .Reply(http.Response.ok(site.player.clone()).with_content_type(script)) }
+    if req.route_id == AUDIO {
+        if site.sdk.is_empty() { return .Reply(http.Response.empty(302).with_header("Location","https://www.youtube.com/iframe_api")) }
+        return .Reply(http.Response.ok(site.sdk.clone()).with_content_type(script))
+    }
+    let host = req.header("host").unwrap_or("")
+    if req.method() == .Post && req.body_bytes().len() > 16384 { return .Reply(http.Response.empty(413)) }
+    if req.method() == .Post && !web.check_csrf(req.header("origin").unwrap_or(""), req.header("sec-fetch-site").unwrap_or(""), "http://$host") {
+        return .Reply(http.Response.empty(403))
+    }
+    let saved = cookie(req, "session")
+    let fresh = !hex_id(saved)
+    if fresh && (req.method() == .Post || req.route_id == STREAM || req.route_id == BOARD) { return .Reply(http.Response.empty(403)) }
+    let secret = if fresh { random_id() catch { _ => { std.sys.Stdio.eprintln("Session entropy unavailable"); return .Reply(http.Response.empty(503)) } } } else { saved }
+    let identity = web.hex_prefix(std.hash.blake3(secret), 32)
+    let m = if cookie(req, "lang") == "en" { site.en } else { site.es }
+    let out = try { route(meta, req, site, m, identity)? } catch {
+        chronotunes.Denied.Name => issue_page(req, m, "landing.displayNameLength", 422),
+        chronotunes.Denied.Code => issue_page(req, m, "landing.missingRoom", 404),
+        chronotunes.Denied.Full => issue_page(req, m, "landing.full", 409),
+        chronotunes.Denied.Closed => issue_page(req, m, "landing.closedRoom", 409),
+        chronotunes.Denied.NotSeated | chronotunes.Denied.NotHost => .Reply(http.Response.empty(403)),
+        chronotunes.Denied.Stale => .Reply(http.Response.empty(409)),
+        std.json.Bad { .. } => .Reply(http.Response.empty(400)),
+        _ => {
+            std.sys.Stdio.eprintln("Room request failed")
+            issue_page(req, m, "error.unexpectedError", 500)
+        }
+    }
+    if fresh && out is .Reply(res) { return .Reply(set_cookie(res.clone(), "session", secret)) }
+    out
+}
+
+priv fn response_headers(mut head: http.ResponseHead) fails { http.InvalidHeader } {
+    head.headers.set("Cache-Control", "no-store")?
+    head.headers.set("X-Content-Type-Options", "nosniff")?
+    head.headers.set("Referrer-Policy", "strict-origin-when-cross-origin")?
+    head.headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com")?
+}
+
+priv layer Routes(site: Site): http.Exchange needs { Tabs, sql.Db, http.SseHub, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", LANDING)?
+        b.add(.Post, "/create", CREATE)?
+        b.add(.Post, "/join", JOIN)?
+        b.add(.Post, "/language", LANGUAGE)?
+        b.add(.Get, "/lobby/{code}", LOBBY)?
+        b.add_stream(.Get, "/live/{code}/{tab}", STREAM)?
+        b.add(.Post, "/live/{code}/{tab}", EVENT)?
+        b.add(.Get, "/rooms/{code}", BOARD)?
+        b.add(.Get, "/style.css", STYLE)?
+        b.add(.Get, "/blood-dom.min.js", RUNTIME)?
+        b.add(.Get, "/youtube.js", PLAYER)?
+        b.add(.Get, "/sdk.js", AUDIO)?
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        respond(meta, req, site)
+    }
+
+    fn on_send(_meta: http.RequestMeta, mut head: http.ResponseHead) {
+        response_headers(mut head) catch { _ => std.sys.Stdio.eprintln("Invalid security header") }
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        if meta.route_id == STREAM && Tabs.detach(meta.conn_id) is .Some(code) { refresh(code, site.grace, false) }
+    }
+}

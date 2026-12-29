@@ -1,0 +1,88 @@
+namespace chronotunes
+
+test "recovery keeps a departed player's submitted timeline and committed wagers" {
+    let r = four_seats()?
+    let .Some(round) = r.at.round.clone() else { assert false; return }
+    let turn = round.turn_player_id.clone()
+    let ids = others(r)?
+    let .Some(before) = r.board(turn)?.round else { assert false; return }
+    r.confirm(turn, 0, 20)?
+    r.preview(ids[0], 1)?
+    r.confirm(ids[0], 1, 21)?
+    r.leave(turn, ids, 25)?
+    let .Some(view) = r.board(ids[0])?.round else { assert false; return }
+    assert view.timeline == before.timeline && view.turn == turn && view.song.is_none()
+    assert view.phase == .Betting && r.phase_start == 20
+    assert r.at.player_index(turn).is_none()
+    assert (try r.leave(turn, ids, 26)) is .Err(.NotSeated)
+    r.pass(ids[1], .None)?
+    r.pass(ids[2], .None)?
+    let host = r.host.clone()
+    r.resolve(host, 30)?
+    let .Some(result) = r.board(host)?.round else { assert false; return }
+    assert result.timeline == before.timeline && result.song.is_some()
+    assert balance(r, ids[0])? == 2
+    r.next(host, samples(), 3, 35)?
+    assert r.finished()
+}
+
+test "recovery passes the turn to a connected player and revokes all access on leave" {
+    let r = two_seats()?
+    r.start("1", samples(), 43, 10)?
+    let .Some(round) = r.at.round.clone() else { assert false; return }
+    let id = others(r)?[0].clone()
+    let turn = round.turn_player_id.clone()
+    r.preview(turn, 1)?
+    r.leave(turn, [id.clone()], 30)?
+    let .Some(after) = r.board(id)?.round else { assert false; return }
+    assert r.host == id && after.turn == id && after.video == round.track.track_id && r.phase_start == 30
+    assert after.placement != .Some(1)
+    let rejected_notseated = try { let _ = r.board(turn)?; false } catch { Denied.NotSeated => true, _ => ? }
+    assert rejected_notseated
+    assert r.owner(if turn == "1" { "secret-a" } else { "secret-b" }).is_none()
+    r.leave(id, [], 40)?
+    assert r.at.players.is_empty()
+}
+
+test "recovery honors host grace, preserves a paid lock and clears abandoned previews" {
+    let r = four_seats()?
+    let .Some(round) = r.at.round.clone() else { assert false; return }
+    let ids = others(r)?
+    let turn = round.turn_player_id.clone()
+    if r.host != turn { r.transfer("1", turn, [turn.clone()])? }
+    r.confirm(turn, 0, 20)?
+    r.preview(ids[0], 1)?
+    r.preview(ids[1], 1)?
+    r.confirm(ids[0], 1, 25)?
+    r.attendance([ids[2].clone()], 30, 100, 1)
+    assert r.deadline == .Some(130)
+    r.attendance([ids[2].clone()], 130, 100, 1)
+    assert r.host == ids[2] && r.phase_start == 20
+    assert r.board(ids[1])?.round is .Some(v) && v.bets.any({ b => b.player_id == ids[1] && b.declined_to_bet })
+    assert balance(r, ids[0])? == 2
+    r.attendance(ids, 135, 100, 1)
+    assert (try r.confirm(ids[1], 1, 137)) is .Err(.BetMissing)
+    r.pass(ids[2], .None)?
+    r.resolve(ids[2], 150)?
+    r.next(ids[2], samples(), 2, 170)?
+    assert r.finished()
+    r.attendance([ids[0].clone()], 180, 100, 1)
+    r.attendance([ids[0].clone()], 280, 100, 1)
+    assert r.host == ids[0] && r.finished()
+    r.rematch(ids[0])?
+    assert !r.finished()
+}
+
+test "recovery allows the host to continue without an offline guest" {
+    let r = four_seats()?
+    let .Some(round) = r.at.round.clone() else { assert false; return }
+    let ids = others(r)?
+    let host = ids[0].clone()
+    if r.host != host { r.transfer("1", host, ids)? }
+    r.recover(host, [host.clone()], 30)?
+    let .Some(after) = r.board(host)?.round else { assert false; return }
+    assert after.turn == host && after.video == round.track.track_id
+    r.confirm(host, 0, 45)?
+    assert r.board(host)?.round is .Some(v) && v.ready
+    r.resolve(host, 60)?
+}

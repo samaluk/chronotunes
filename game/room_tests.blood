@@ -1,0 +1,122 @@
+namespace chronotunes
+
+priv fn samples() -> Vec<Song> {
+    [
+        Song { title: "Fiction Zero", artist: "Blue", year: 1963, video: "testvideo00" },
+        Song { title: "Fiction One", artist: "Green", year: 1981, video: "testvideo01" },
+        Song { title: "Fiction Two", artist: "Pink", year: 1999, video: "testvideo02" },
+        Song { title: "Fiction Three", artist: "Orange", year: 2018, video: "testvideo03" },
+    ]
+}
+
+priv fn two_seats() -> Room fails { Denied } {
+    let r = Room.new("ABCDEF", "Ana", "secret-a")?
+    r.join("Ben", "secret-b")?
+    r
+}
+
+test "the host, player and observer receive no answer or credential before the reveal" {
+    let room = two_seats()?
+    room.start("1", samples(), 43, 10)?
+    let .Some(round) = room.at.round else { assert false; return }
+    let hidden = room.song(round.track.track_id)?
+    for id in ["1", "2"] {
+        let body = std.json.encode(room.board(id)?)
+        assert !body.contains(hidden.title)
+        assert !body.contains(hidden.artist)
+        assert !body.contains("${hidden.year}")
+        assert !body.contains("secret-")
+        assert body.contains(hidden.video)
+    }
+    let id = round.turn_player_id.clone()
+    room.preview(id, 1)?
+    room.confirm(id, 1, 300)?
+    assert room.phase_start == 300
+    assert room.board("2")?.round is .Some(info) && info.phase == .Betting
+    assert !std.json.encode(room.board("1")?).contains(hidden.title)
+}
+
+test "a host return cancels the deadline and a missed deadline preserves the mystery song" {
+    let room = two_seats()?
+    room.start("1", samples(), 43, 10)?
+    let .Some(round) = room.at.round.clone() else { assert false; return }
+    room.attendance(["2"], 100, 30_000, 0)
+    assert room.deadline == .Some(30_100)
+    room.attendance(["1","2"], 200, 30_000, 0)
+    assert room.deadline.is_none() && room.host == "1"
+    room.attendance(["2"], 300, 30_000, 0)
+    room.attendance(["2"], 30_299, 30_000, 0)
+    assert room.host == "1"
+    room.attendance(["2"], 30_300, 30_000, 0)
+    assert room.host == "2"
+    let .Some(after) = room.at.round else { assert false; return }
+    assert after.track == round.track
+    assert after.turn_player_id == "2"
+    assert room.owner("secret-a") == .Some("1")
+}
+
+test "settings validate all limits, preserve false switches and freeze once play starts" {
+    let r = two_seats()?
+    let saved = Settings {
+        min_year: 1900, max_year: 2030, target: 15, coins: 10, turn_seconds: 120, bet_seconds: 60,
+        guessing: false, live_bets: false, retraction: false,
+    }
+    assert (try r.configure("2", saved)) is .Err(.NotHost)
+    for bad in [
+        Settings { target: 4 }, Settings { target: 16 }, Settings { coins: 0 }, Settings { coins: 11 },
+        Settings { min_year: 1899 }, Settings { max_year: 2031 }, Settings { min_year: 2002, max_year: 2001 },
+        Settings { turn_seconds: 14 }, Settings { turn_seconds: 121 }, Settings { bet_seconds: 4 },
+        Settings { bet_seconds: 61 }, Settings { catalog: " " },
+    ] {
+        assert (try r.configure("1", bad)) is .Err(.InvalidSettings)
+    }
+    r.configure("1", saved)?
+    assert r.settings == saved
+    r.start("1", samples(), 57, 100)?
+    assert (try r.configure("1", Settings {})) is .Err(.Closed)
+    assert (try r.guess("1", "name", "artist")) is .Err(.GuessDisabled)
+    assert r.at.players.all({ p => p.coins == 10 })
+    assert (try r.join("C", "another")) is .Err(.Closed)
+}
+
+test "drawing filters by inclusive years, skips repeats and breaks exhausted ties by seat order" {
+    let r = two_seats()?
+    r.configure("1", Settings { min_year: 1963, max_year: 1999 })?
+    let songs = samples()
+    songs.push(songs[0].clone())
+    r.start("1", songs, 117, 20)?
+    let .Some(round) = r.at.round else { assert false; return }
+    assert r.history.len() == 1 && r.dealt.len() == 2
+    assert !r.dealt.any({ s => s.video == round.track.track_id || s.year > 1999 })
+    assert r.history[0].year <= 1999
+    r.skip("1", songs, 118, 21)?
+    assert r.finished() && r.board("1")?.winner == .Some("1")
+    r.leave("1", ["2"], 22)?
+    assert r.board("2")?.winner_name == .Some("Ana")
+    r.rematch("2")?
+    assert r.at.players.len() == 1 && r.at.players[0].coins == 0
+}
+
+test "the target is announced on the reveal and only the next action ends the game" {
+    let r = two_seats()?
+    r.configure("1", Settings { target: 5, min_year: 2000, max_year: 2000 })?
+    let catalog: Vec<Song> = []
+    for i in 0..12 {
+        catalog.push(Song { title: "Echo $i", artist: "Wave", video: "v$i", year: 2000 })
+    }
+    r.start("1", catalog, 101, 20)?
+    let seen = Set.new<str>()
+    for i in 1..=7 {
+        let .Some(round) = r.at.round.clone() else { assert false; return }
+        assert seen.insert(round.track.track_id.clone())
+        r.confirm(round.turn_player_id, 0, 30)?
+        for id in others(r)? { r.pass(id, .None)? }
+        r.resolve("1", 40)?
+        assert !r.finished()
+        assert r.board("1")?.round is .Some(v) && v.earned_target == (i == 7)
+        r.next("1", catalog, i, 50)?
+    }
+    assert r.finished()
+    assert r.board("2")?.winner == .Some("1")
+    assert r.board("2")?.history.len() == 7
+}

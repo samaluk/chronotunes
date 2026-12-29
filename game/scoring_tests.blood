@@ -1,0 +1,118 @@
+namespace chronotunes
+
+priv fn four_seats() -> Room fails { Denied, Rejection } {
+    let r = two_seats()?
+    r.join("Carla", "secret-c")?
+    r.join("Dani", "secret-d")?
+    let songs = samples()
+    songs.push(Song { title: "Snow", artist: "Aster", year: 2007, video: "testvideo04" })
+    r.start("1", songs, 71, 10)?
+    r
+}
+
+priv fn others(r: Room) -> Vec<str> fails { Rejection } {
+    let .Some(round) = r.at.round else { fail .RoundMissing }
+    [player.player_id.clone() for player in r.at.players if player.player_id != round.turn_player_id]
+}
+
+priv fn balance(r: Room, id: str) -> i64 fails { Rejection } {
+    let .Some(i) = r.at.player_index(id) else { fail .PlayerMissing }
+    r.at.players[i].coins
+}
+
+test "settling a contested private slot spends one coin once and reveals after every decision" {
+    let room = four_seats()?
+    room.settings.live_bets = false
+    let .Some(round) = room.at.round.clone() else { assert false; return }
+    let ids = others(room)?
+    let song = room.song(round.track.track_id)?
+    let turn = round.turn_player_id.clone()
+    let .Some(i) = room.at.player_index(turn) else { assert false; return }
+    let correct: i64 = if song.year < room.at.players[i].timeline[0].year { 0 } else { 1 }
+    room.preview(turn, 1 - correct)?
+    room.confirm(turn, 1 - correct, 22)?
+    room.preview(ids[0], correct)?
+    room.preview(ids[1], correct)?
+    assert balance(room, ids[0])? == 3
+    room.confirm(ids[0], correct, 23)?
+    assert (try room.confirm(ids[1], correct, 23)) is .Err(.SlotTaken)
+    assert (try room.confirm(ids[0], correct, 23)) is .Err(.BetLocked)
+    assert balance(room, ids[0])? == 2 && balance(room, ids[1])? == 3
+    let view = room.board(turn)?
+    assert view.round is .Some(v) && v.bets.is_empty() && !v.ready
+    assert view.players.all({ p => p.coins == 3 })
+    let rejected_betsmissing = try { room.resolve("1", 25)?; false } catch { Rejection.BetsMissing => true, _ => ? }
+    assert rejected_betsmissing
+    room.pass(ids[1], .Some(correct))?
+    room.pass(ids[2], .None)?
+    assert room.board("1")?.round is .Some(v) && v.ready
+    room.resolve("1", 28)?
+    let .Some(reveal) = room.board(turn)?.round else { assert false; return }
+    assert reveal.song == .Some(song)
+    assert reveal.resolution is .Some(res) && res.awarded_player_ids == [ids[0].clone()]
+    assert balance(room, ids[0])? == 2
+    let rejected_wrongphase = try { room.resolve("1", 29)?; false } catch { Rejection.WrongPhase => true, _ => ? }
+    assert rejected_wrongphase
+    room.next("1", samples(), 0, 35)?
+    assert room.finished()
+    assert room.board(turn)?.winner == .Some(ids[0].clone())
+    room.rematch("1")?
+    assert room.generation == 2 && room.at.game.is_none() && room.at.round.is_none()
+    assert room.at.players.all({ p => p.coins == 0 && p.timeline.is_empty() })
+    assert !room.settings.live_bets && room.owner("secret-b") == .Some("2")
+}
+
+test "settling guesses prioritizes the turn player and conceals answers until resolution" {
+    let r = four_seats()?
+    let .Some(round) = r.at.round.clone() else { assert false; return }
+    let song = r.song(round.track.track_id)?
+    let turn = round.turn_player_id.clone()
+    let ids = others(r)?
+    r.guess(ids[0], "no", "no")?
+    r.guess(ids[1], song.title, song.artist)?
+    r.guess(turn, std.text.upper(song.title), " ${song.artist}! ")?
+    assert (try r.guess(turn, "x", "x")) is .Err(.GuessSubmitted)
+    assert !std.json.encode(r.board(ids[0])?).contains(song.title)
+    assert r.board(ids[1])?.round is .Some(v) && v.guessed && v.guesses.is_empty()
+    r.confirm(turn, 0, 15)?
+    for id in ids { r.pass(id, .None)? }
+    r.resolve("1", 20)?
+    assert balance(r, turn)? == 4
+    for id in ids { assert balance(r, id)? == 3 }
+    assert r.board(turn)?.round is .Some(v) && v.guesses.len() == 3
+}
+
+test "settling guesses charges only wrong challengers up to the first correct answer" {
+    let r = four_seats()?
+    let .Some(round) = r.at.round.clone() else { assert false; return }
+    let song = r.song(round.track.track_id)?
+    let ids = others(r)?
+    r.guess(ids[0], "no", song.artist)?
+    r.guess(round.turn_player_id, song.title, "no")?
+    r.confirm(round.turn_player_id, 0, 15)?
+    r.guess(ids[1], song.title, song.artist)?
+    r.guess(ids[2], "late", "wrong")?
+    for id in ids { r.pass(id, .None)? }
+    r.resolve("1", 18)?
+    assert balance(r, round.turn_player_id)? == 3
+    assert balance(r, ids[0])? == 2
+    assert balance(r, ids[1])? == 4
+    assert balance(r, ids[2])? == 3
+}
+
+test "settling never incurs debt and a paid decision prevents skipping" {
+    let r = two_seats()?
+    r.configure("1", Settings { coins: 1, retraction: false })?
+    r.start("1", samples(), 35, 10)?
+    let .Some(round) = r.at.round.clone() else { assert false; return }
+    let id = others(r)?[0].clone()
+    r.confirm(round.turn_player_id, 0, 12)?
+    r.guess(id, "wrong", "wrong")?
+    r.preview(id, 1)?
+    assert (try r.cancel(id, 1)) is .Err(.RetractionDisabled)
+    r.confirm(id, 1, 14)?
+    let rejected_betlocked = try { r.skip("1", samples(), 40, 16)?; false } catch { Rejection.BetLocked => true, _ => ? }
+    assert rejected_betlocked
+    r.resolve("1", 18)?
+    assert balance(r, id)? == 0
+}

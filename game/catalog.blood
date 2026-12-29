@@ -1,0 +1,58 @@
+namespace chronotunes
+
+priv struct Draw {
+    catalog: Vec<Track>,
+    min_year: i64,
+    max_year: i64,
+    seed: u64,
+    used: Vec<str>,
+}
+
+/// SplitMix64, seeded by the host for each draw or handoff.
+@overflow(wrap)
+priv fn pick(mut state: u64, count: u64) -> u64 {
+    state += 0x9e3779b97f4a7c15
+    let z: u64 = state
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+    (((z ^ (z >> 31)) >> 32) * count) >> 32
+}
+
+priv fn eligible(draw: Draw) -> Vec<u64> {
+    let used = Map.new<str, bool>()
+    for id in draw.used { used.insert(id.clone(), true) }
+    let available: Vec<u64> = []
+    for i in 0..draw.catalog.len() {
+        let track = draw.catalog[i]
+        let year = track.year
+        if year < draw.min_year || year > draw.max_year || (used.get(track.track_id) ?? false) { continue }
+        available.push(i)
+        used.insert(track.track_id.clone(), true)
+    }
+    available
+}
+
+priv fn draw_one(draw: Draw) -> Option<Track> {
+    let pool = eligible(draw)
+    if pool.is_empty() { return .None }
+    let seed = draw.seed
+    .Some(draw.catalog[pool[pick(mut seed, pool.len())]].clone())
+}
+
+priv fn deal(mut at: Position, draw: Draw, starting_coins: i64) fails { Rejection } {
+    let random = draw.seed
+    let order: Vec<str> = [p.player_id.clone() for p in at.players]
+    let n = order.len()
+    while n > 1 {
+        order.swap(n - 1, pick(mut random, n))
+        n -= 1
+    }
+    let pool = eligible(draw)
+    let tracks: Vec<Track> = []
+    while !pool.is_empty() && tracks.len() <= at.players.len() {
+        let index = pick(mut random, pool.len())
+        tracks.push(draw.catalog[pool[index]].clone())
+        let _ = pool.try_remove(index)
+    }
+    start_game(mut at, order, tracks, starting_coins)?
+}

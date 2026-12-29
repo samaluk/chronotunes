@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build
+
+# The distro compiler works as-is. A mise-provided conda clang needs the
+# machine's headers and linker instead of conda's default sysroot.
+if ! blood -V 2>/dev/null | grep -q '^blood 0\.0\.25 '; then
+  blood_home=$(mise where github:anomalyco/blood@v0.0.25)
+  export PATH="$blood_home:$PATH"
+fi
+if [[ -z ${BLOOD_CC:-} && $(uname) == Linux ]] && ! clang --version >/dev/null 2>&1; then
+  clang_home=$(mise where conda:clang@23.1.7)
+  lld_home=$(mise where conda:lld@23.1.7)
+  export PATH="$lld_home/bin:$PATH"
+  export CHRONOTUNES_CLANG="$clang_home/bin/clang"
+  export BLOOD_CC="$PWD/build/host-clang"
+  printf '%s\n' '#!/bin/sh' 'exec "$CHRONOTUNES_CLANG" --no-default-config --sysroot=/ "$@"' >"$BLOOD_CC"
+  chmod +x "$BLOOD_CC"
+fi
+export BLOOD_JOBS=1 RAYON_NUM_THREADS=1
+
+compile() {
+  blood build party.main --frozen --dev --opt 0 --lto off -o build/chronotunes
+}
+case ${1:-check} in
+  build) compile ;;
+  test) shift; blood test --frozen --engine native --timeout 300 "$@" ;;
+  browser) uv run --no-project --with playwright==1.66.1 python tests/browser.py ;;
+  check)
+    blood check --frozen --all-errors
+    blood lint --frozen
+    blood test --frozen --engine native --timeout 300
+    compile
+    uv run --no-project --with playwright==1.66.1 python tests/browser.py
+    ;;
+  *) echo "Usage: scripts/native {build|check|test|browser}" >&2; exit 2 ;;
+esac

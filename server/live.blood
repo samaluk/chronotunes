@@ -1,0 +1,163 @@
+namespace party
+
+priv struct Tab {
+    conn: http.ConnId,
+    code: str,
+    seat: str,
+    token: str,
+    lang: str,
+    rec: web.Reconciler<Control>,
+    sequence: u64 = 0,
+    error: str = "",
+    retired: bool = false,
+    wake: i64 = 0,
+}
+
+@derive(std.Json)
+priv struct Input { slot: u32, kind: u8, value: str }
+
+priv struct Delivery { conn: http.ConnId, frame: http.SseFrame }
+
+priv struct Audience { tabs: Vec<Tab> = [] }
+
+priv fn Audience.online(a: Audience, code: str) -> Vec<str> {
+    let online: Vec<str> = []
+    for t in a.tabs {
+        if t.code == code && !t.retired && !online.contains(t.seat) { online.push(t.seat.clone()) }
+    }
+    online
+}
+
+priv fn Audience.owner(a: Audience, code: str, id: str) -> Option<u64> {
+    a.tabs.find_index({ t => t.code == code && t.seat == id && !t.retired })
+}
+
+priv fn Audience.render(mut a: Audience, r: chronotunes.Room, en: Messages, es: Messages, catalogs: Vec<str>, now: i64) -> Vec<Delivery>
+    fails { chronotunes.Denied, chronotunes.Rejection } {
+    let online = a.online(r.code)
+    let seen = Set.new<str>()
+    let frames: Vec<Delivery> = []
+    for t in mut a.tabs {
+        if t.code != r.code || t.retired { continue }
+        let control = seen.insert(t.seat.clone())
+        let m = if t.lang == "en" { en } else { es }
+        t.retired = r.at.player_index(t.seat).is_none()
+        t.wake = std.i64.MAX
+        let page = if t.retired { departed(m) } else {
+            let board = r.board(t.seat)?
+            let clock = countdown(board, now)
+            if clock > 0 { t.wake = now + 800 }
+            if board.deadline is .Some(due) && due < t.wake { t.wake = due }
+            live_page(board, m, online, control, t.error, catalogs, clock)
+        }
+        let ops = web.OpBuf.new()
+        if t.sequence == 0 { t.rec.mount(move page, mut ops) }
+        else { t.rec.update(move page, mut ops) }
+        if ops.is_empty() { continue }
+        t.sequence += 1
+        let frame = http.SseFrame { event: "bw-op", id: "${t.sequence}", data: web.base64_encode(ops.to_vec()) }
+        frames.push(Delivery { conn: t.conn, frame })
+    }
+    frames
+}
+
+priv service Tabs {
+    fn attach(move tab: Tab) -> bool;
+    fn detach(conn: http.ConnId) -> Option<str>;
+    fn online(code: str) -> Vec<str>;
+    fn due(now: i64) -> Vec<str>;
+    fn control(code: str, id: str, token: str, input: Input) -> Option<Control>;
+    fn notice(code: str, token: str, message: str);
+    fn resync(conn: http.ConnId);
+    fn render(r: chronotunes.Room, catalogs: Vec<str>, now: i64) -> Vec<Delivery> fails { chronotunes.Denied, chronotunes.Rejection };
+}
+
+priv fn audience() -> std.sync.Mutex<Audience> { std.sync.Mutex.new(Audience {}) }
+
+priv layer Live(en: Messages, es: Messages): Tabs {
+    let state: std.sync.Mutex<Audience> = audience()
+
+    fn attach(move tab: Tab) -> bool {
+        std.sync.Mutex.with<Audience, bool>(state, |mut a: Audience| -> bool {
+            if a.tabs.find_index({ t => t.token == tab.token }) is .Some(i) {
+                if a.tabs[i].seat != tab.seat || a.tabs[i].code != tab.code { return false }
+                // EventSource may reconnect before the old TCP socket reports its close.
+                a.tabs[i] = move tab
+                return true
+            }
+            a.tabs.push(move tab)
+            true
+        })
+    }
+
+    fn detach(conn: http.ConnId) -> Option<str> {
+        std.sync.Mutex.with<Audience, Option<str>>(state, |mut a: Audience| -> Option<str> {
+            let .Some(i) = a.tabs.find_index({ t => t.conn.raw() == conn.raw() }) else { return .None }
+            let code = a.tabs[i].code.clone()
+            let _ = a.tabs.try_remove(i)
+            .Some(code)
+        })
+    }
+
+    fn online(code: str) -> Vec<str> {
+        std.sync.Mutex.with<Audience, Vec<str>>(state, |mut a: Audience| -> Vec<str> { a.online(code) })
+    }
+
+    fn due(now: i64) -> Vec<str> {
+        std.sync.Mutex.with<Audience, Vec<str>>(state, |mut a: Audience| -> Vec<str> {
+            let codes: Vec<str> = []
+            for t in a.tabs { if !t.retired && t.wake <= now && !codes.contains(t.code) { codes.push(t.code.clone()) } }
+            codes
+        })
+    }
+
+    fn control(code: str, id: str, token: str, input: Input) -> Option<Control> {
+        std.sync.Mutex.with<Audience, Option<Control>>(state, |mut a: Audience| -> Option<Control> {
+            let .Some(i) = a.owner(code, id) else { return .None }
+            if a.tabs[i].token != token { return .None }
+            let .Some((action, kind)) = a.tabs[i].rec.binding_at(input.slot) else { return .None }
+            if kind != input.kind { return .None }
+            .Some(action)
+        })
+    }
+
+    fn resync(conn: http.ConnId) {
+        std.sync.Mutex.with<Audience, ()>(state, |mut a: Audience| {
+            for t in mut a.tabs {
+                if t.conn.raw() == conn.raw() {
+                    t.sequence = 0
+                    t.wake = 0
+                }
+            }
+        })
+    }
+
+    fn notice(code: str, token: str, message: str) {
+        std.sync.Mutex.with<Audience, ()>(state, |mut a: Audience| {
+            for t in mut a.tabs {
+                if t.code == code && t.token == token { t.error = message.clone() }
+            }
+        })
+    }
+
+    fn render(r: chronotunes.Room, catalogs: Vec<str>, now: i64) -> Vec<Delivery> fails { chronotunes.Denied, chronotunes.Rejection } {
+        std.sync.Mutex.with<Audience, Vec<Delivery>>(state) { mut a => a.render(r, en, es, catalogs, now)? }
+    }
+}
+
+priv fn publish(r: chronotunes.Room) needs { Tabs, http.SseHub, sql.Db, std.sys.Clock }
+    fails { chronotunes.Denied, chronotunes.Rejection, sql.Error } {
+    let catalogs = if r.at.game.is_none() { playlists()? } else { [] }
+    for delivery in move Tabs.render(r, catalogs, millis())? {
+        if !http.SseHub.push_to(delivery.conn, delivery.frame) { Tabs.resync(delivery.conn) }
+    }
+}
+
+priv fn countdown(b: chronotunes.Board, now: i64) -> i64 {
+    if b.deadline is .Some(due) { return (due - now + 999) / 1000 }
+    let .Some(r) = b.round else { return 0 }
+    if r.phase == .Resolved { return 0 }
+    let window = if r.phase == .Placing { b.settings.turn_seconds } else { b.settings.bet_seconds }
+    let remaining = window - (now - b.phase_start) / 1000
+    if remaining > 0 { remaining } else { 0 }
+}

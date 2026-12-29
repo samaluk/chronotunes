@@ -22,8 +22,8 @@
   },
   "landing": {
     "title": "ChronoTunes",
-    "tagline": "Music Timeline Game",
-    "description": "Test your music knowledge by placing songs in chronological order. Compete with friends and bet on outcomes!",
+    "tagline": "A music timeline game",
+    "description": "Listen together. Decide which song came first. Build the longest timeline with friends.",
     "displayNameLabel": "Display Name",
     "displayNamePlaceholder": "Enter your name",
     "createGame": "Create Game",
@@ -47,7 +47,16 @@
     "shareCode": "Share code: {code}",
     "joinedGame": "Joined game!",
     "failedToCreate": "Failed to create game",
-    "failedToJoin": "Failed to join game"
+    "failedToJoin": "Failed to join game",
+    "heading": "Find your place in music.",
+    "joinPrompt": "Already have a code?",
+    "panelTitle": "Let’s play",
+    "invited": "Join a lobby",
+    "full": "This lobby is full.",
+    "guideTitle": "How to play",
+    "guideListen": "Listen to a mystery song",
+    "guidePlace": "Place it between the years",
+    "guideBet": "Bet a coin to win the card"
   },
   "lobby": {
     "lockUnavailable": "This browser cannot coordinate game tabs. Use a secure connection and a browser with Web Locks.",
@@ -67,15 +76,22 @@
     "invalidLobbyCode": "Invalid lobby code",
     "lobbyNotFound": "Lobby not found",
     "playersInLobby": "{count} {count, plural, =1 {player} other {players}} in lobby",
-    "noPlayers": "No players in lobby yet"
+    "noPlayers": "No players in lobby yet",
+    "heading": "Game Lobby",
+    "confirmLeave": "Leave this game?",
+    "exitDetail": "Leaving gives up your seat. Close the tab instead to keep it for later."
   },
   "players": {
     "title": "Players",
     "host": "Host",
     "coins": "{count} coins",
-    "cards": "{count} {count, plural, =1 {card} other {cards}}",
+    "cards": "{count} cards",
     "you": "You",
-    "turn": "TURN"
+    "turn": "TURN",
+    "online": "Online",
+    "away": "Offline",
+    "transfer": "Transfer host",
+    "makeHost": "Make {name} host"
   },
   "startGame": {
     "waitingForHost": "Waiting for host to start the game...",
@@ -89,9 +105,9 @@
     "title": "Game Settings",
     "targetTimelineSize": "Target Timeline Size",
     "startingCoins": "Starting Coins",
-    "turnDuration": "Turn Duration",
+    "turnDuration": "Turn (seconds)",
     "turnSeconds": "{count} seconds",
-    "bettingWindow": "Betting Window",
+    "bettingWindow": "Bets (seconds)",
     "bettingWindowSeconds": "{count} seconds",
     "yearRange": "Year Range",
     "minimumYear": "Minimum year",
@@ -104,10 +120,13 @@
     "allowGuessTitleArtistDesc": "Award bonus coins for guessing song details",
     "showLiveBets": "Show Live Bets",
     "showLiveBetsDesc": "Display other players bets during betting phase",
-    "allowBetRetraction": "Allow Bet Retraction",
+    "allowBetRetraction": "Allow canceling bet previews",
     "allowBetRetractionDesc": "Allow canceling unlocked bets before confirmation",
     "enabled": "Enabled",
-    "disabled": "Disabled"
+    "disabled": "Disabled",
+    "catalog": "Playlist",
+    "invalid": "Check the year range and game settings.",
+    "tooFewSongs": "Choose a wider year range or another playlist. Each player needs one card, plus a mystery song."
   },
   "game": {
     "round": "Round {number}",
@@ -120,7 +139,8 @@
     "stillWaiting": "Still waiting for the current decision. If someone just left, check again in a moment.",
     "failedResume": "Could not check connections. Try again.",
     "failedReplay": "Could not replay the round",
-    "noActiveGame": "No active game found"
+    "noActiveGame": "No active game found",
+    "skip": "Skip this song"
   },
   "roundPhase": {
     "placing": "Placing",
@@ -151,7 +171,8 @@
     "moveDown": "Move down",
     "submitting": "Submitting...",
     "dropHere": "Drop here",
-    "loadingTrack": "Loading track..."
+    "loadingTrack": "Loading track...",
+    "keys": "Use ↑ and ↓ to choose a slot, then press Enter."
   },
   "betting": {
     "placeYourBet": "Place Your Bet",
@@ -183,7 +204,7 @@
     "turnPlayerPlacement": "Turn player's pick",
     "turnPlayerPickWithName": "{name}'s pick",
     "turnPlayerSlotBlocked": "You can't bet on the turn player's pick",
-    "slotTaken": "Slot taken",
+    "slotTaken": "Another player locked this slot. Choose another or pass.",
     "declineBet": "Don't bet",
     "noBet": "No Bet",
     "betDeclined": "You declined to bet",
@@ -197,7 +218,9 @@
     "turnPlayerCannotBet": "It's your turn, you cannot bet",
     "declinedToBet": "You declined to bet",
     "previewDiscarded": "Preview discarded",
-    "yourPreview": "Your preview"
+    "yourPreview": "Your preview",
+    "passHint": "You passed. Choose a slot to change your mind.",
+    "cancel": "Clear preview"
   },
   "phase": {
     "placing": "Placing",
@@ -246,7 +269,9 @@
     "outside": "outside the valid range",
     "placement": "placement",
     "betting": "betting",
-    "failedToAdvance": "Failed to advance to next round"
+    "failedToAdvance": "Failed to advance to next round",
+    "correctSlot": "Correct position · {slot}",
+    "cardWon": "+1 card"
   },
   "gameOver": {
     "title": "Game Over!",
@@ -267,22 +292,28 @@
     "notFound": "No game results found",
     "songsOnTimeline": "{count, plural, one {# song on timeline} other {# songs on timeline}}",
     "songs": "{count, plural, one {song} other {songs}}",
-    "unknownDuration": "N/A"
+    "unknownDuration": "N/A",
+    "finish": "Show standings"
   },
   "network": {
     "offline": "Offline. Pending requests will retry when you are back online.",
     "connecting": "Connecting...",
-    "reconnecting": "Reconnecting"
+    "reconnecting": "Reconnecting",
+    "hostLost": "The host disconnected. A new host will take over in {seconds}s."
   },
   "error": {
     "somethingWrong": "Something went wrong",
-    "unexpectedError": "An unexpected error occurred. Please try again or refresh the page."
+    "unexpectedError": "An unexpected error occurred. Please try again or refresh the page.",
+    "stale": "The game changed before that move arrived. Check your selection and try again.",
+    "failed": "That move could not be applied. Check the current turn and try again."
   },
   "notFound": {
     "title": "Page not found",
     "description": "The page you're looking for doesn't exist or has been moved."
   },
-  "theme": { "toggle": "Toggle theme" },
+  "theme": {
+    "toggle": "Toggle theme"
+  },
   "locale": {
     "failed": "Could not change the language. Please try again.",
     "saved": "Language updated.",
@@ -313,5 +344,12 @@
     "mute": "Mute",
     "unmute": "Unmute",
     "volume": "Volume"
+  },
+  "guess": {
+    "heading": "Guess the title and artist",
+    "send": "Submit guess",
+    "rules": "One guess each. A correct answer from the turn player earns a coin. Otherwise the first correct answer wins one, and earlier wrong answers cost one.",
+    "invalid": "Enter both the title and artist.",
+    "submitted": "Guess saved. Check the results after the reveal."
   }
 }

@@ -1,0 +1,149 @@
+namespace party
+
+priv fn presence(code: str, grace: i64, tick: bool)
+    needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, http.SseHub }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    let r = load_room(code)?
+    let now = millis()
+    if !tick || now >= (r.deadline ?? std.i64.MAX) {
+        let online = Tabs.online(code)
+        r.attendance(online, now, grace, seed()?)
+        save(r)?
+        record_presence(code, online.is_empty(), now)?
+    }
+    publish(r)?
+}
+
+priv fn refresh(code: str, grace: i64, tick: bool)
+    needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub } {
+    presence(code, grace, tick) catch {
+        chronotunes.Denied.Code => return,
+        _ => std.sys.Stdio.eprintln("Failed to refresh room $code"),
+    }
+}
+
+priv layer Pulse(grace: i64): http.Ticker
+    needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub } {
+    fn on_tick(_now_ms: u64) -> http.TickAction {
+        for code in Tabs.due(millis()) { refresh(code, grace, true) }
+        .Continue
+    }
+}
+
+priv fn field(form: web.FormData, name: str) -> str {
+    form.get(name).unwrap_or("")
+}
+
+priv fn integer(form: web.FormData, name: str) -> i64 fails { chronotunes.Denied } {
+    std.num.parse_i64(field(form, name)) catch { _ => fail .InvalidSettings }
+}
+
+priv fn options(form: web.FormData) -> chronotunes.Settings fails { chronotunes.Denied } {
+    chronotunes.Settings {
+        target: integer(form, "target")?,
+        coins: integer(form, "coins")?,
+        turn_seconds: integer(form, "turn_seconds")?,
+        bet_seconds: integer(form, "bet_seconds")?,
+        min_year: integer(form, "min_year")?,
+        max_year: integer(form, "max_year")?,
+        guessing: form.has("guessing"),
+        live_bets: form.has("live_bets"),
+        retraction: form.has("retraction"),
+        catalog: field(form, "catalog"),
+    }
+}
+
+priv fn selected(value: str, current: str) -> i64 fails { chronotunes.Denied } {
+    let raw = value.strip_prefix("$current:") catch { _ => fail .Stale }
+    std.num.parse_i64(raw) catch { _ => fail .Stale }
+}
+
+priv fn change(mut r: chronotunes.Room, id: str, action: Control, input: Input, online: Vec<str>)
+    needs { sql.Db, std.sys.Clock, std.sys.Random }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    let current = guard(r.board(id)?)
+    if action == .Preview {
+        if input.kind != web.EVENT_CHANGE { fail .Stale }
+        r.preview(id, selected(input.value, current)?)?
+        return
+    }
+    let form = web.form_parse(input.value)
+    if input.kind != web.EVENT_SUBMIT || field(form, "action") != "$action" || field(form, "guard") != current { fail .Stale }
+    let now = millis()
+    match action {
+        .Start => r.start(id, catalog(r.settings.catalog)?, seed()?, now)?,
+        .Settings => {
+            let next = options(form)?
+            if !playlists()?.contains(next.catalog) { fail .InvalidSettings }
+            r.configure(id, next)?
+        },
+        .Transfer => r.transfer(id, field(form, "to"), online)?,
+        .Recover => r.recover(id, online, now)?,
+        .Leave => r.leave(id, online, now)?,
+        .Confirm => r.confirm(id, selected(field(form, "index"), current)?, now)?,
+        .Cancel => r.cancel(id, selected(field(form, "index"), current)?)?,
+        .Pass => {
+            let expected: Option<i64> = if form.has("index") { .Some(selected(field(form, "index"), current)?) } else { .None }
+            r.pass(id, expected)?
+        },
+        .Guess => r.guess(id, field(form, "title"), field(form, "artist"))?,
+        .Resolve => r.resolve(id, now)?,
+        .Next => r.next(id, catalog(r.settings.catalog)?, seed()?, now)?,
+        .Skip => r.skip(id, catalog(r.settings.catalog)?, seed()?, now)?,
+        .Rematch => r.rematch(id)?,
+        .Preview => fail .Stale,
+    }
+}
+
+priv fn commit_event(code: str, token: str, identity: str, input: Input) -> chronotunes.Room
+    needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    sql.tx_write() { mut tx =>
+        provide { sql.InTx(tx.id()) } {
+            let r = load_room(code)?
+            let .Some(id) = r.owner(identity) else { fail chronotunes.Denied.NotSeated }
+            let .Some(action) = Tabs.control(code, id, token, input) else { fail chronotunes.Denied.Stale }
+            change(mut r, id, action, input, Tabs.online(code))?
+            save(r)?
+            r
+        }
+    }?
+}
+
+priv fn rejected(code: str, token: str, key: str, status: u16) -> http.Response
+    needs { Tabs, sql.Db, http.SseHub, std.sys.Clock }
+    fails { sql.Error, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    Tabs.notice(code, token, key)
+    publish(load_room(code)?)?
+    http.Response.text(status, key.clone())
+}
+
+priv fn event(code: str, token: str, identity: str, input: Input) -> http.Response
+    needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, http.SseHub }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
+    let room = try { commit_event(code, token, identity, input)? } catch {
+        chronotunes.Denied.InvalidSettings => return rejected(code, token, "settings.invalid", 422)?,
+        chronotunes.Denied.NotSeated | chronotunes.Denied.NotHost => return http.Response.empty(403),
+        chronotunes.Denied.Stale | chronotunes.Rejection.StalePreview | chronotunes.Rejection.WrongPhase =>
+            return rejected(code, token, "error.stale", 409)?,
+        chronotunes.Rejection.NotEnoughTracks => return rejected(code, token, "settings.tooFewSongs", 409)?,
+        chronotunes.Rejection.NotEnoughPlayers => return rejected(code, token, "startGame.needMorePlayers", 409)?,
+        chronotunes.Rejection.SlotTaken => return rejected(code, token, "betting.slotTaken", 409)?,
+        chronotunes.Rejection.BetsMissing => return rejected(code, token, "timer.waitingForBets", 409)?,
+        chronotunes.Rejection.NotEnoughCoins => return rejected(code, token, "betting.notEnoughCoins", 409)?,
+        chronotunes.Rejection.GuessInvalid => return rejected(code, token, "guess.invalid", 422)?,
+        chronotunes.Rejection.BetLocked | chronotunes.Rejection.BetMissing |
+        chronotunes.Rejection.SlotIsPlacement | chronotunes.Rejection.IndexOutOfRange |
+        chronotunes.Rejection.IndexNegative | chronotunes.Rejection.GuessSubmitted |
+        chronotunes.Rejection.IsTurnPlayer | chronotunes.Rejection.NotTurnPlayer |
+        chronotunes.Rejection.RetractionDisabled | chronotunes.Rejection.GuessDisabled |
+        chronotunes.Rejection.AlreadyPlaced | chronotunes.Rejection.GameNotActive |
+        chronotunes.Rejection.GameAlreadyStarted | chronotunes.Rejection.PreviewMissing |
+        chronotunes.Rejection.PlayerMissing | chronotunes.Denied.Closed =>
+            return rejected(code, token, "error.failed", 409)?,
+        _ => ?
+    }
+    Tabs.notice(code, token, "")
+    publish(room)?
+    http.Response.no_content()
+}

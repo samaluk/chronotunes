@@ -1,0 +1,86 @@
+namespace party
+
+priv fn initialize() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS rooms(
+            code TEXT PRIMARY KEY, state TEXT NOT NULL, touched INTEGER NOT NULL, offline_since INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS catalogs(
+            name TEXT PRIMARY KEY, songs TEXT NOT NULL
+        );
+        """)?
+}
+
+priv fn millis() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+priv fn seed() -> u64 needs { std.sys.Random } fails { std.os.Errno } {
+    std.bytes.load_u64_le(std.sys.Random.bytes(8)?, 0)
+}
+
+priv fn load_room(code: str) -> chronotunes.Room needs { sql.Db } fails { sql.Error, std.json.Bad, chronotunes.Denied } {
+    let .Some(data) = sql"SELECT state FROM rooms WHERE code = $code".scalar_opt<str>()? else { fail .Code }
+    std.json.decode<chronotunes.Room>(data)?
+}
+
+priv fn save(room: chronotunes.Room) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    if room.at.players.is_empty() {
+        let _ = sql"DELETE FROM rooms WHERE code = ${room.code}".exec()?
+        return
+    }
+    let state = std.json.encode(room)
+    let now = millis()
+    let _ = sql"UPDATE rooms SET state = $state, touched = $now WHERE code = ${room.code}".exec()?
+}
+
+priv fn create(name: str, identity: str) -> str needs { sql.Db, std.sys.Random, std.sys.Clock }
+    fails { sql.Error, std.os.Errno, chronotunes.Denied } {
+    for _ in 0..10 {
+        let code = chronotunes.lobby_code(seed()?)
+        let state = std.json.encode(chronotunes.Room.new(code, name, identity)?)
+        let now = millis()
+        if sql"INSERT OR IGNORE INTO rooms(code, state, touched) VALUES ($code, $state, $now)".exec()? == 1 {
+            return code
+        }
+    }
+    fail .Unavailable
+}
+
+priv fn join(code: str, name: str, identity: str) needs { sql.Db, std.sys.Clock }
+    fails { sql.Error, std.json.Bad, chronotunes.Denied } {
+    sql.tx_write() { mut tx =>
+        provide { sql.InTx(tx.id()) } {
+            let room = load_room(code)?
+            room.join(name, identity)?
+            save(room)?
+        }
+    }?
+}
+
+priv fn catalog(name: str) -> Vec<chronotunes.Song> needs { sql.Db } fails { sql.Error, std.json.Bad } {
+    let data = sql"SELECT songs FROM catalogs WHERE name = $name".scalar_opt<str>()?.unwrap_or("[]")
+    std.json.decode<Vec<chronotunes.Song>>(data)?
+}
+
+priv fn install_demo(file: str) needs { std.sys.Fs, sql.Db }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, sql.Error } {
+    let data = std.sys.Fs.read_text(file)?
+    let _ = std.json.decode<Vec<chronotunes.Song>>(data)?
+    let _ = sql"INSERT OR IGNORE INTO catalogs(name, songs) VALUES ('Demo', $data)".exec()?
+}
+
+
+@derive(sql.Row)
+priv struct Playlist { name: str }
+
+priv fn playlists() -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let rows = sql"SELECT name FROM catalogs ORDER BY name COLLATE NOCASE".query_as<Playlist>()?
+    [p.name.clone() for p in rows]
+}
+
+priv fn record_presence(code: str, empty: bool, now: i64) needs { sql.Db } fails { sql.Error } {
+    if empty {
+        let _ = sql"UPDATE rooms SET offline_since = COALESCE(offline_since, $now) WHERE code = $code".exec()?
+    } else {
+        let _ = sql"UPDATE rooms SET offline_since = NULL WHERE code = $code AND offline_since IS NOT NULL".exec()?
+    }
+}

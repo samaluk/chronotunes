@@ -1,0 +1,138 @@
+namespace chronotunes
+
+@derive(std.Json)
+pub struct Profile {
+    pub id: str,
+    pub name: str,
+    pub coins: i64,
+    pub timeline: Vec<Song>,
+}
+
+@derive(std.Json)
+pub struct RoundView {
+    pub number: i64,
+    pub phase: Phase,
+    pub turn: str,
+    pub video: str,
+    pub song: Option<Song>,
+    pub placement: Option<i64>,
+    pub timeline: Vec<Song>,
+    pub bets: Vec<Bet>,
+    pub resolution: Option<Resolution>,
+    pub turn_name: str,
+    pub guessed: bool,
+    pub guesses: Vec<Guess>,
+    pub ready: bool,
+    pub skippable: bool,
+    pub earned_target: bool,
+}
+
+@derive(std.Json)
+pub struct Board {
+    pub code: str,
+    pub generation: u64,
+    pub host: str,
+    pub me: str,
+    pub players: Vec<Profile>,
+    pub settings: Settings,
+    pub round: Option<RoundView>,
+    pub deadline: Option<i64>,
+    pub phase_start: i64,
+    pub finished: bool,
+    pub winner: Option<str>,
+    pub winner_name: Option<str>,
+    pub history: Vec<Song>,
+}
+
+priv fn Room.timeline(r: Room, cards: Vec<Card>) -> Vec<Song> fails { Rejection } {
+    let songs: Vec<Song> = []
+    for card in cards { songs.push(r.song(card.track_id)?) }
+    songs
+}
+
+priv fn Room.public_round(r: Room, round: Round, id: str) -> RoundView fails { Rejection } {
+    let revealed = round.phase == .Resolved
+    let timeline = placement_timeline(r.at, round)?
+    RoundView {
+        number: round.round_number, phase: round.phase, turn: round.turn_player_id.clone(),
+        video: round.track.track_id.clone(),
+        song: if revealed { .Some(r.song(round.track.track_id)?) } else { .None },
+        placement: if round.phase == .Placing { round.placement_preview } else { round.placement },
+        timeline: r.timeline(timeline)?,
+        bets: [b.clone() for b in round.bets if revealed || r.settings.live_bets || b.player_id == id],
+        resolution: round.resolution.clone(),
+        turn_name: r.names.lookup(round.turn_player_id).unwrap_or(""),
+        guessed: r.guesses.any({ g => g.player_id == id }),
+        guesses: if revealed { r.guesses.clone() } else { [] },
+        ready: r.host == id && round.phase == .Betting && all_decided(r.at, round),
+        skippable: r.host == id && !revealed && !round.bets.any({ b => b.locked_in }),
+        earned_target: revealed && r.at.game is .Some(g) && g.winner_player_id.is_some(),
+    }
+}
+
+pub fn Room.board(r: Room, id: str) -> Board fails { Denied, Rejection } {
+    if r.at.player_index(id).is_none() { fail .NotSeated }
+    let players: Vec<Profile> = []
+    for p in r.at.players {
+        let coins = p.coins
+        if !r.settings.live_bets && p.player_id != id && r.at.round is .Some(round) && round.phase == .Betting &&
+            round.bets.any({ bet => bet.player_id == p.player_id && bet.locked_in }) { coins += BET_COST }
+        players.push(Profile { id: p.player_id.clone(), name: p.name.clone(), coins, timeline: r.timeline(p.timeline)? })
+    }
+    let finished = r.finished()
+    let winning_id: Option<str> = if finished && r.at.game is .Some(game) { game.winner_player_id.clone() } else { .None }
+    Board {
+        code: r.code.clone(), generation: r.generation, host: r.host.clone(), me: id.clone(), players,
+        settings: r.settings.clone(),
+        round: if !finished && r.at.round is .Some(round) { .Some(r.public_round(round, id)?) } else { .None },
+        deadline: r.deadline, phase_start: r.phase_start, finished,
+        winner_name: if winning_id is .Some(winner) { r.names.lookup(winner) } else { .None },
+        winner: winning_id,
+        history: if finished { r.history.clone() } else { [] },
+    }
+}
+
+/// Permissions derived only from the viewer's projection. Hidden wagers are
+/// arbitrated on the server when two players try to reserve the same slot.
+pub struct Choices {
+    pub placing: bool,
+    pub turn: bool,
+    pub editable: bool,
+    pub selected: Option<i64>,
+    pub passed: bool,
+    pub locked: bool,
+    pub reserved: Vec<i64>,
+}
+
+pub fn Choices.open(c: Choices, index: i64) -> bool {
+    c.editable && !c.reserved.contains(index)
+}
+
+pub fn Board.choices(b: Board, r: RoundView) -> Choices {
+    let turn = r.turn == b.me
+    let placing = r.phase == .Placing
+    let wallet = b.players.any({ p => p.id == b.me && p.coins >= BET_COST })
+    let options = Choices {
+        placing, turn, editable: placing && turn,
+        selected: if turn { r.placement } else { .None },
+        passed: false, locked: false, reserved: [],
+    }
+    if r.phase != .Betting || turn { return options }
+    if r.placement is .Some(i) { options.reserved.push(i) }
+    for bet in r.bets {
+        if bet.player_id == b.me {
+            options.locked = bet.locked_in
+            options.passed = bet.declined_to_bet
+            if !options.passed { options.selected = .Some(bet.proposed_index) }
+        } else if bet.locked_in {
+            options.reserved.push(bet.proposed_index)
+        }
+    }
+    options.editable = !options.locked && wallet
+    options
+}
+
+pub fn Board.name(b: Board, id: str, fallback: str) -> str {
+    if b.players.find_index({ p => p.id == id }) is .Some(i) { return b.players[i].name.clone() }
+    fallback.clone()
+}

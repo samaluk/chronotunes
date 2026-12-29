@@ -1,0 +1,50 @@
+[
+  {
+    "title": "Fiction 0",
+    "artist": "Cloud Count 0",
+    "year": 1963,
+    "youtubeVideoId": "testvideo00"
+  },
+  {
+    "title": "Fiction 1",
+    "artist": "Cloud Count 1",
+    "year": 1981,
+    "youtubeVideoId": "testvideo01"
+  },
+  {
+    "title": "Fiction 2",
+    "artist": "Cloud Count 2",
+    "year": 1999,
+    "youtubeVideoId": "testvideo02"
+  },
+  {
+    "title": "Fiction 3",
+    "artist": "Cloud Count 3",
+    "year": 2018,
+    "youtubeVideoId": "testvideo03"
+  },
+  {
+    "title": "Fiction 4",
+    "artist": "Cloud Count 4",
+    "year": 2008,
+    "youtubeVideoId": "testvideo04"
+  },
+  {
+    "title": "Fiction 5",
+    "artist": "Cloud Count 5",
+    "year": 1977,
+    "youtubeVideoId": "testvideo05"
+  },
+  {
+    "title": "Fiction 6",
+    "artist": "Cloud Count 6",
+    "year": 2012,
+    "youtubeVideoId": "testvideo06"
+  },
+  {
+    "title": "Fiction 7",
+    "artist": "Cloud Count 7",
+    "year": 1958,
+    "youtubeVideoId": "testvideo07"
+  }
+]

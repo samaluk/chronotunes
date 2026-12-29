@@ -1,0 +1,94 @@
+namespace party
+
+priv fn result_row(mut v: web.View<Control>, label: str, value: str) {
+    v.div { v =>
+        v.class("outcome")
+        v.strong { v => v.text(label) }
+        v.span { v => v.text(value) }
+    }
+}
+
+priv fn results(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.RoundView, m: Messages) {
+    let .Some(song) = r.song else { return }
+    let .Some(res) = r.resolution else { return }
+    v.div { v =>
+        v.class("reveal")
+        v.div { v => v.class("record"); v.aria_hidden() }
+        v.div { v =>
+            v.small { v => v.text(t(m, "results.theSongWas")) }
+            v.h2 { v => v.text(song.title) }
+            v.p { v => v.text(song.artist) }
+        }
+        v.strong { v => v.text("${song.year}") }
+    }
+    let fallback = t(m, "results.departedPlayer")
+    v.h2 { v => v.text(t(m, if res.turn_player_was_correct { "results.placementCorrect" } else { "results.placementIncorrect" })) }
+    if r.placement is .Some(index) {
+        result_row(mut v, r.turn_name, slot_name(m, r.timeline, index.to_u64()))
+    }
+    v.p { v =>
+        let first = slot_name(m, r.timeline, res.valid_index_min.to_u64())
+        let last = slot_name(m, r.timeline, res.valid_index_max.to_u64())
+        v.text(t(m, "results.correctSlot").replace("{slot}", if first == last { first } else { "$first – $last" }))
+    }
+    v.h3 { v => v.text(t(m, "results.cardAwards")) }
+    if res.awarded_player_ids.is_empty() {
+        v.p { v => v.text(t(m, "results.noCardsAwarded")) }
+    }
+    for who in res.awarded_player_ids {
+        result_row(mut v, b.name(who, fallback), t(m, "results.cardWon"))
+    }
+    if !r.bets.is_empty() {
+        v.h3 { v => v.text(t(m, "results.bettingResults")) }
+        for bet in r.bets {
+            let label = b.name(bet.player_id, fallback)
+            if bet.declined_to_bet { result_row(mut v, label, t(m, "betting.noBet")); continue }
+            let pick = slot_name(m, r.timeline, bet.proposed_index.to_u64())
+            let outcome = t(m, if bet.status == .Won { "results.betResultWon" } else { "results.betResultLost" })
+            result_row(mut v, label, "$pick · $outcome · −1")
+        }
+    }
+    if !r.guesses.is_empty() {
+        v.h3 { v => v.text(t(m, "guess.heading")) }
+        for guess in r.guesses {
+            let symbol = if guess.delta > 0 { "+1" } else if guess.delta < 0 { "−1" } else { "0" }
+            let outcome = t(m, if guess.correct { "results.correct" } else { "results.incorrect" })
+            result_row(mut v, b.name(guess.player_id, fallback), "$outcome · $symbol")
+        }
+    }
+    if b.host == b.me {
+        submit(mut v, b, .Next, t(m, if r.earned_target { "gameOver.finish" } else { "results.startNextRound" }), "primary")
+    } else { v.p { v => v.text(t(m, "results.waitingForHost")) } }
+}
+
+priv fn standings(mut v: web.View<Control>, b: chronotunes.Board, m: Messages) {
+    v.div { v =>
+        v.class("champion")
+        icon(mut v, .Trophy)
+        v.p { v => v.text(t(m, "gameOver.winner")) }
+        v.h1 { v => v.text(b.winner_name.clone().unwrap_or(t(m, "gameOver.winnerLeft"))) }
+        if b.winner is .Some(id) && !b.players.any({ p => p.id == id }) {
+            v.small { v => v.text(t(m, "gameOver.winnerLeft")) }
+        }
+    }
+    v.h2 { v => v.text(t(m, "gameOver.finalStandings")) }
+    let ranked = b.players.clone()
+    ranked.sort_by { a, b => b.timeline.len().cmp(a.timeline.len()) }
+    v.ol { v =>
+        v.class("standings")
+        for p in ranked {
+            v.li { v =>
+                let cards = t(m, "players.cards").replace("{count}", "${p.timeline.len()}")
+                let coins = t(m, "players.coins").replace("{count}", "${p.coins}")
+                result_row(mut v, p.name, "$cards · $coins")
+            }
+        }
+    }
+    if b.me == b.host { submit(mut v, b, .Rematch, t(m, "gameOver.playAgain"), "primary") }
+    else { v.p { v => v.text(t(m, "startGame.waitingForHost")) } }
+    v.details { v =>
+        v.class("history")
+        v.summary { v => v.text(t(m, "gameOver.songHistory")) }
+        for song in b.history { song_card(mut v, song) }
+    }
+}
