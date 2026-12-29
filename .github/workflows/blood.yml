@@ -60,7 +60,7 @@ jobs:
             blood/build/chronotunes
             blood/build/preferences.wasm
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30
 
   chromium:
     name: Blood Chromium E2E checks
