@@ -12,6 +12,7 @@ priv struct RoomState {
     copying: u64,
     leaving: u64,
     starting: u64,
+    committing: bool,
     departed: bool,
     expanded: bool,
     manual: bool,
@@ -20,6 +21,7 @@ priv struct RoomState {
 
 @derive(std.Json)
 priv struct RoomEvent {
+    committing: Option<bool>,
     event: Option<str>,
     field: Option<str>,
     patch: Option<Settings>,
@@ -31,6 +33,7 @@ priv struct RoomEvent {
 priv struct RoomReply {
     state: RoomState,
     tree: Node,
+    lock: str,
     reset: bool,
     command: str,
     token: u64,
@@ -42,7 +45,7 @@ priv struct RoomReply {
 priv fn fresh_room(l: LobbyView, serial: u64) -> RoomState {
     RoomState {
         code: l.code.clone(), id: l.id.clone(), viewer: l.viewer.clone(), serial,
-        copying: 0, leaving: 0, starting: 0, departed: false, expanded: false, manual: false, edits: []
+        copying: 0, leaving: 0, starting: 0, committing: false, departed: false, expanded: false, manual: false, edits: []
     }
 }
 
@@ -53,8 +56,8 @@ priv fn in_charge(l: LobbyView) -> bool {
 // Keep the sequence across room changes. A late promise must never match a reused number.
 priv fn reconcile(l: LobbyView, mut r: RoomReply) {
     let changed = r.state.code != l.code || r.state.id != l.id || r.state.viewer != l.viewer
-    if changed || l.missing || l.pending {
-        r.reset = changed || r.state.copying != 0 || r.state.starting != 0 || r.state.leaving != 0 ||
+    if changed || l.missing || l.pending || (l.viewer.is_some() && !controls_room(l)) {
+        r.reset = changed || r.state.committing || r.state.copying != 0 || r.state.starting != 0 || r.state.leaving != 0 ||
             r.state.manual || r.state.expanded || r.state.departed || !r.state.edits.is_empty()
         r.state = fresh_room(l,r.state.serial)
         return
@@ -91,6 +94,8 @@ priv fn finish_room(mut r: RoomReply, token: u64, ok: bool) {
 }
 
 priv fn room_event(l: LobbyView, mut r: RoomReply, a: RoomEvent) {
+    if l.viewer.is_some() && !controls_room(l) { return }
+    if a.committing is .Some(busy) { r.state.committing = busy; return }
     if a.token is .Some(token) { finish_room(mut r,token,a.ok ?? false); return }
     if r.state.departed || r.state.leaving != 0 || l.pending || l.missing || !l.id.is_some() { return }
     let event = a.event.clone().unwrap_or("")
@@ -122,7 +127,7 @@ priv fn room_event(l: LobbyView, mut r: RoomReply, a: RoomEvent) {
 
 priv fn room_step(l: LobbyView, move state: Option<RoomState>, action: Option<RoomEvent>) -> RoomReply {
     let r = RoomReply {
-        state: state.unwrap_or(fresh_room(l,0)), tree: empty(), reset: false,
+        state: state.unwrap_or(fresh_room(l,0)), tree: empty(), lock: seat_lock(l), reset: false,
         command: "", token: 0, success: "", description: "", error: ""
     }
     reconcile(l,mut r)

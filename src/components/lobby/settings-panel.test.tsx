@@ -30,6 +30,7 @@ function Room({ host }: { host: boolean }) {
   const [state, setState] = useState<RoomState>(null);
   const input = {
     id: "room",
+    held: "chronotunes:room:me",
     code: "ABC234",
     status: "lobby",
     viewer: "me",

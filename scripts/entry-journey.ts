@@ -52,8 +52,12 @@ test("a read denial on a saved lobby link preserves the existing host seat", asy
   expect(await blocked.evaluate(() => sessionStorage.getItem("unexpected-write"))).toBeNull();
   await blocked.evaluate(() => window.dispatchEvent(new Event("enable-storage")));
   await button(blocked, "Try Again").click();
-  await expect(button(blocked, "Start Game")).toBeEnabled();
+  await expect(blocked.getByText(/open in another tab/)).toBeVisible();
+  await expect(button(blocked, "Start Game")).toBeDisabled();
   await page.reload();
+  await expect(button(blocked, "Start Game")).toBeEnabled();
+  await expect(button(page, "Start Game")).toBeDisabled();
+  await blocked.close();
   await expect(button(page, "Start Game")).toBeEnabled();
   await expect(guest.getByText("Waiting for host to start the game...")).toBeVisible();
   expect(errors).toStrictEqual([]);

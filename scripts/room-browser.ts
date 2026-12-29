@@ -108,7 +108,7 @@ export async function join(page: Page, code: string) {
   await page.waitForURL(`**/lobby/${code}`);
 }
 
-async function roomSession(host: Page, code: string) {
+export async function roomSession(host: Page, code: string) {
   const client = new ConvexHttpClient("http://127.0.0.1:37853");
   const raw = await host.evaluate(() => localStorage.getItem("chronotunes-session-id"));
   const sessionId: unknown = raw && JSON.parse(raw);

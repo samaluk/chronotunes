@@ -10,15 +10,28 @@ priv struct LobbyView {
     viewer: Option<str>,
     missing: bool,
     pending: bool,
-    committing: Option<bool>,
+    held: Option<str>,
+    identifying: Option<bool>,
+}
+
+priv fn seat_lock(l: LobbyView) -> str {
+    if !l.missing && l.id is .Some(room) && l.viewer is .Some(seat) {
+        return "chronotunes:$room:$seat"
+    }
+    ""
+}
+
+priv fn controls_room(l: LobbyView) -> bool {
+    let name = seat_lock(l)
+    !name.is_empty() && l.held == .Some(name)
 }
 
 priv fn can_leave(l: LobbyView, s: RoomState) -> bool {
-    l.viewer.is_some() && s.starting == 0 && l.committing != .Some(true)
+    controls_room(l) && s.starting == 0 && !s.committing
 }
 
 priv fn lobby_header(l: LobbyView, s: RoomState) -> Node {
-    let busy = s.departed || s.leaving != 0
+    let busy = s.departed || s.leaving != 0 || (l.viewer.is_some() && !controls_room(l))
     let actions = if l.pending { empty() } else {
         div("flex flex-wrap items-center gap-2 sm:gap-4",[
             div("flex items-center gap-2 rounded-md bg-muted/50 px-3 py-1.5",[
@@ -100,30 +113,47 @@ priv fn lobby_view(l: LobbyView, s: RoomState) -> Node {
         ])
     }
     let count = l.players.len()
-    let content: Vec<Node> = []
+    let page = layout()
+    page.begin("div","flex min-h-screen flex-col bg-background")
+    page.view.attr("aria-busy",if l.pending { "true" } else { "false" })
+    page.slot(lobby_header(l,s))
+    page.begin("main","container mx-auto flex-1 px-4 py-8")
+    page.begin("div","mx-auto max-w-4xl space-y-8")
     if l.pending {
-        content.push(div("flex flex-col items-start justify-between gap-4 rounded-xl border bg-primary/5 p-6 sm:flex-row sm:items-center",[
+        page.slot(div("flex flex-col items-start justify-between gap-4 rounded-xl border bg-primary/5 p-6 sm:flex-row sm:items-center",[
             div("space-y-2",[skeleton("h-4 w-20"),skeleton("h-10 w-32 rounded-lg")]),
             skeleton("h-10 w-24 rounded-md")
         ]))
-        content.push(loading_roster(false))
+        page.slot(loading_roster(false))
     } else {
+        let standby = l.viewer.is_some() && !controls_room(l)
+        if standby {
+            let notice = if l.held == .Some("unavailable") { "lobby.lockUnavailable" } else { "lobby.otherTab" }
+            page.slot(para("text-center text-sm",msg(notice)).attr("role","status"))
+        }
         if l.status == .Some("lobby") {
             let host = in_charge(l)
-            let busy = s.starting != 0 || s.leaving != 0 || s.departed
+            let busy = standby || s.starting != 0 || s.leaving != 0 || s.departed
             let current = l.settings.clone().unwrap_or(defaults())
             for edit in s.edits { current = settings(current,edit.patch) }
-            content.push(div("grid gap-8 md:grid-cols-2",[
-                div("space-y-6",[el("ErrorBoundary","",[lobby_players(l.players,l.viewer)]),start_control(host,count,busy)]),
-                el("fieldset","min-w-0 space-y-6",[options(Options { current, host, expanded: s.expanded })]).disabled(busy)
-            ]))
-        } else { content.push(el("ErrorBoundary","",[el("port","game",[])])) }
-        content.push(div("flex items-center justify-center gap-2 text-muted-foreground text-sm",[
+            page.begin("div","grid gap-8 md:grid-cols-2")
+            page.begin("div","space-y-6")
+            page.slot(el("ErrorBoundary","",[lobby_players(l.players,l.viewer)]))
+            page.slot(start_control(host,count,busy))
+            page.view.close()
+            page.begin("fieldset","min-w-0 space-y-6")
+            if busy { page.view.attr("disabled","true") }
+            page.slot(options(Options { current, host, expanded: s.expanded }))
+            page.view.close()
+            page.view.close()
+        } else if l.identifying == .Some(true) { page.slot(loading_roster(false)) }
+        else if !standby { page.slot(el("ErrorBoundary","",[el("port","game",[])])) }
+        page.slot(div("flex items-center justify-center gap-2 text-muted-foreground text-sm",[
             icon("Users","h-4 w-4"),span("",msg("lobby.playersInLobby").attr("count","$count"))
         ]))
     }
-    div("flex min-h-screen flex-col bg-background",[
-        lobby_header(l,s),
-        el("main","container mx-auto flex-1 px-4 py-8",[div("mx-auto max-w-4xl space-y-8",move content)])
-    ]).attr("aria-busy",if l.pending { "true" } else { "false" })
+    page.view.close()
+    page.view.close()
+    page.view.close()
+    page.tree(0)
 }

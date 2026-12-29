@@ -9,14 +9,7 @@ import { roomStep, type RoomAction, type RoomSnapshot, type RoomState } from "./
 export function useRoomActions(input: RoomSnapshot) {
   const feedback = useFeedback();
   const [state, setState] = useState<RoomState>(null);
-  const [committing, setCommitting] = useState(false);
-  const placement = useRef(false);
-  const report = useCallback((pending: boolean) => {
-    // Leave may arrive in the same task as confirmation, before the button repaints.
-    placement.current = pending;
-    setCommitting(pending);
-  }, []);
-  const current = roomStep({ ...input, committing }, state);
+  const current = roomStep(input, state);
   if (current.reset) setState(current.state);
   const live = useRef<((action: RoomAction) => ReturnType<typeof roomStep>) | null>(null);
 
@@ -25,7 +18,7 @@ export function useRoomActions(input: RoomSnapshot) {
   useLayoutEffect(() => {
     let snapshot = current.state;
     live.current = (action) => {
-      const next = roomStep({ ...input, committing: placement.current }, snapshot, action);
+      const next = roomStep(input, snapshot, action);
       snapshot = next.state;
       setState(snapshot);
       feedback(next);
@@ -35,7 +28,15 @@ export function useRoomActions(input: RoomSnapshot) {
       live.current = null;
     };
   });
-  return { tree: current.tree, report, send: (action: RoomAction) => live.current?.(action) };
+  const report = useCallback((committing: boolean) => {
+    live.current?.({ committing });
+  }, []);
+  return {
+    tree: current.tree,
+    lock: current.lock,
+    report,
+    send: (action: RoomAction) => live.current?.(action),
+  };
 }
 
 function useFeedback() {

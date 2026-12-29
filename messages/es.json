@@ -50,6 +50,8 @@
     "failedToJoin": "No se pudo unir al juego"
   },
   "lobby": {
+    "lockUnavailable": "Este navegador no puede coordinar las pestañas del juego. Usa una conexión segura y un navegador compatible con Web Locks.",
+    "otherTab": "Esta partida está abierta en otra pestaña. Ciérrala para jugar aquí.",
     "title": "ChronoTunes",
     "subtitle": "Juego de línea temporal musical",
     "share": "Compartir",
