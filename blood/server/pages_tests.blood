@@ -6,3 +6,60 @@ test "browser runtime matches anomalyco/blood-web at 49f7dca" {
         assert std.enc.hex_str(std.crypto.sha256(runtime.view_of())) == "2850379acfa1680484da9504560597295fb59ccc5eba82e822b81c76b53ad0de"
     }
 }
+
+test "browser forms cannot switch the bound action or reuse a selection from an older phase" {
+    let action = Control.Confirm
+    let event = BrowserEvent { slot: 0, kind: 0, value: "action=$action&guard=betting&index=betting%3A1" }
+    let input = from_browser("tab", .Confirm, event)?
+    assert input.guard == "betting" && input.action is .Confirm { index: 1 }
+    assert (try from_browser("tab", .Skip, event)) is .Err(.Stale)
+    event.value = "action=$action&guard=betting&index=placing%3A1"
+    assert (try from_browser("tab", .Confirm, event)) is .Err(.Stale)
+}
+
+test "a browser clock tick leaves the JSON subscription quiet" {
+    let room = chronotunes.Room.new("ABCDEF", "Ana", "a")?
+    room.join("Ben", "b")?
+    room.start("1", ["1", "2"], demo_songs(true), 42, 10)?
+    provide { std.sys.SystemFs } {
+        let en = messages("", "en")?
+        let es = messages("", "es")?
+        provide { Live(en, es) } {
+            assert Tabs.attach(Tab { conn: http.ConnId { slot: 1, gen: 1 }, code: "ABCDEF", seat: "1", token: "a", feed: .Api })
+            assert Tabs.attach(Tab { conn: http.ConnId { slot: 2, gen: 1 }, code: "ABCDEF", seat: "2", token: "b", feed: .Browser("en") })
+            let initial = Tabs.render(room, [], 10, false)?
+            assert initial.len() == 2 && initial[0].frame.event == "room" && initial[1].frame.event == "bw-op"
+            let tick = Tabs.render(room, [], 1010, true)?
+            assert tick.len() == 1 && tick[0].conn.slot == 2 && tick[0].frame.event == "bw-op"
+        }
+    }
+}
+
+test "browser choices and markup hide the mystery song and another player's private bet" {
+    let room = chronotunes.Room.new("ABCDEF", "<Ana>", "a")?
+    room.join("Ben", "b")?
+    room.join("Cal", "c")?
+    room.configure("1", chronotunes.Settings { live_bets: false })?
+    let online: Vec<str> = ["1", "2", "3"]
+    room.start("1", online, demo_songs(true), 92, 10)?
+    let .Some(first) = room.at.round.clone() else { assert false; return }
+    let others = [id.clone() for id in online if id != first.turn_player_id]
+    room.confirm(first.turn_player_id, 0, 20)?
+    room.preview(others[0], 1)?
+    room.confirm(others[0], 1, 25)?
+    let owner = room.board(others[0])?
+    assert owner.round is .Some(r) && owner.choices(r).locked && !owner.choices(r).editable
+    let board = room.board(others[1])?
+    let .Some(round) = board.round else { assert false; return }
+    assert !board.choices(round).open(0) && board.choices(round).open(1)
+    let song = room.song(round.video)?
+    provide { std.sys.SystemFs } {
+        for lang in ["en", "es"] {
+            let m = messages("", lang)?
+            let html = live_page(board, m, online, true, "", [], 10).render_html(.Static)
+            assert html.contains(m.t("betting.placeYourBet")) && html.contains("&lt;Ana&gt;")
+            assert !html.contains(song.title) && !html.contains(song.artist) && !html.contains("${song.year}")
+            assert !html.contains("stake paid")
+        }
+    }
+}

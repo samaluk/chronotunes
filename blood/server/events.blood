@@ -11,6 +11,11 @@ priv enum Action {
 @std.Json(deny_unknown_fields)
 priv struct Input { control: str, guard: str, action: Action }
 
+priv enum Incoming {
+    Api(Input),
+    Browser { key: str, event: BrowserEvent },
+}
+
 priv fn guard(b: chronotunes.Board) -> str {
     let game = "${b.generation}-${b.host}-${b.me}"
     if b.finished { return "$game-finished" }
@@ -44,39 +49,46 @@ priv fn change(mut r: chronotunes.Room, id: str, action: Action, connected: Vec<
     }
 }
 
-priv fn update(code: str, grace: i64, request: Option<(str, Input)>)
+priv fn update(code: str, grace: i64, request: Option<(str, Incoming)>)
     needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub }
     fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
     let room = sql.tx_write() { mut tx =>
         provide { sql.InTx(tx.id()) } {
             let r = load_room(code)?
-            let tabs = Tabs.watching(code)
+            let connected = Tabs.online(code)
             let now = millis()
-            if request is .Some((identity, input)) {
+            if request is .Some((identity, incoming)) {
                 let .Some(id) = r.owner(identity) else { fail chronotunes.Denied.NotSeated }
-                let .Some(i) = tabs.find_index({ t => t.seat == id }) else { fail chronotunes.Denied.Stale }
-                if tabs[i].token != input.control || input.guard != guard(r.board(id)?) { fail chronotunes.Denied.Stale }
-                change(mut r, id, input.action, online(tabs), now)?
-            } else { r.attendance(online(tabs), now, grace, seed()?) }
+                let input = Tabs.authorize(code, id, incoming)?
+                if input.guard != guard(r.board(id)?) { fail chronotunes.Denied.Stale }
+                change(mut r, id, input.action, connected, now)?
+            } else { r.attendance(connected, now, grace, seed()?) }
             save(r)?
             r
         }
     }?
+    if request is .Some((_, .Browser { key, .. })) { Tabs.notice(code, key, "") }
     announce(room)
 }
 
-priv fn refresh(code: str, grace: i64)
+priv fn refresh(code: str, grace: i64, tick: bool)
     needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub } {
-    update(code, grace, .None) catch {
+    try {
+        if tick {
+            let room = load_room(code)?
+            if millis() < (room.deadline ?? std.i64.MAX) { publish(room, true)?; return }
+        }
+        update(code, grace, .None)?
+    } catch {
         chronotunes.Denied.Code => return,
-        _ => { Tabs.schedule(code, 0); std.sys.Stdio.eprintln("Could not refresh room $code") },
+        _ => { Tabs.retry(code); std.sys.Stdio.eprintln("Could not refresh room $code") },
     }
 }
 
 priv layer Pulse(grace: i64): http.Ticker
     needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub } {
     fn on_tick(_now_ms: u64) -> http.TickAction {
-        for code in Tabs.due(millis()) { refresh(code, grace) }
+        for code in Tabs.due(millis()) { refresh(code, grace, true) }
         .Continue
     }
 }

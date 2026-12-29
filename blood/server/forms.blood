@@ -1,0 +1,59 @@
+namespace party
+
+priv fn field(form: web.FormData, name: str) -> str {
+    form.get(name).unwrap_or("")
+}
+
+priv fn integer(form: web.FormData, name: str) -> i64 fails { chronotunes.Denied } {
+    std.num.parse_i64(field(form, name)) catch { _ => fail .InvalidSettings }
+}
+
+priv fn options(form: web.FormData) -> chronotunes.Settings fails { chronotunes.Denied } {
+    chronotunes.Settings {
+        target: integer(form, "target")?,
+        coins: integer(form, "coins")?,
+        turn_seconds: integer(form, "turn_seconds")?,
+        bet_seconds: integer(form, "bet_seconds")?,
+        min_year: integer(form, "min_year")?,
+        max_year: integer(form, "max_year")?,
+        guessing: form.has("guessing"),
+        live_bets: form.has("live_bets"),
+        retraction: form.has("retraction"),
+        catalog: field(form, "catalog"),
+    }
+}
+
+priv fn selected(value: str, current: str) -> i64 fails { chronotunes.Denied } {
+    let raw = value.strip_prefix("$current:") catch { _ => fail .Stale }
+    std.num.parse_i64(raw) catch { _ => fail .Stale }
+}
+
+/// Only the server-side binding determines the action. The same guard and
+/// domain checks handle both browser forms and JSON commands.
+priv fn from_browser(key: str, control: Control, event: BrowserEvent) -> Input fails { chronotunes.Denied } {
+    if control == .Preview {
+        let pair = event.value.split_once(":") catch { _ => fail .Stale }
+        let index = std.num.parse_i64(pair.after) catch { _ => fail .Stale }
+        return Input { control: key.clone(), guard: pair.before.clone(), action: .Preview { index } }
+    }
+    let form = web.form_parse(event.value)
+    if field(form, "action") != "$control" { fail .Stale }
+    let guard = field(form, "guard")
+    let action: Action = match control {
+        .Start => .Start,
+        .Settings => .Settings { settings: options(form)? },
+        .Transfer => .Transfer { to: field(form, "to") },
+        .Recover => .Recover,
+        .Leave => .Leave,
+        .Confirm => .Confirm { index: selected(field(form, "index"), guard)? },
+        .Cancel => .Cancel { index: selected(field(form, "index"), guard)? },
+        .Pass => .Pass { index: if form.has("index") { .Some(selected(field(form, "index"), guard)?) } else { .None } },
+        .Guess => .Guess { title: field(form, "title"), artist: field(form, "artist") },
+        .Resolve => .Resolve,
+        .Next => .Next,
+        .Skip => .Skip,
+        .Rematch => .Rematch,
+        .Preview => fail .Stale,
+    }
+    Input { control: key.clone(), guard, action }
+}

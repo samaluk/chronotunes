@@ -9,52 +9,191 @@ priv struct Snapshot {
     control: Option<str>,
 }
 
-priv struct Tab { conn: http.ConnId, code: str, seat: str, token: str, wake: i64 = std.i64.MAX }
+priv enum Feed { Api, Browser(str) }
 
-priv service Tabs {
-    fn attach(move tab: Tab);
-    fn detach(conn: http.ConnId) -> Option<str>;
-    fn watching(code: str) -> Vec<Tab>;
-    fn schedule(code: str, when: i64);
-    fn due(now: i64) -> Vec<str>;
+priv struct Tab {
+    conn: http.ConnId,
+    code: str,
+    seat: str,
+    token: str,
+    feed: Feed,
+    rec: web.Reconciler<Control> = web.Reconciler.new<Control>(),
+    sequence: u64 = 0,
+    error: str = "",
+    retired: bool = false,
+    wake: i64 = 0,
 }
 
-priv layer Live: Tabs {
-    let state: std.sync.Mutex<Vec<Tab>> = std.sync.Mutex.new<Vec<Tab>>([])
+@derive(std.Json)
+priv struct BrowserEvent { slot: u32, kind: u8, value: str }
 
-    fn attach(move tab: Tab) {
-        std.sync.Mutex.with<Vec<Tab>, ()>(state, |mut tabs: Vec<Tab>| { tabs.push(move tab) })
+priv struct Delivery { conn: http.ConnId, frame: http.SseFrame }
+
+priv struct Audience { tabs: Vec<Tab> = [] }
+
+priv fn Audience.online(a: Audience, code: str) -> Vec<str> {
+    let online: Vec<str> = []
+    for t in a.tabs {
+        if t.code == code && !t.retired && !online.contains(t.seat) { online.push(t.seat.clone()) }
     }
+    online
+}
+
+priv fn Audience.owner(a: Audience, code: str, id: str) -> Option<u64> {
+    a.tabs.find_index({ t => t.code == code && t.seat == id && !t.retired })
+}
+
+priv fn Audience.render(mut a: Audience, r: chronotunes.Room, en: welcome.Messages, es: welcome.Messages,
+    catalogs: Vec<str>, now: i64, due_only: bool) -> Vec<Delivery>
+    fails { chronotunes.Denied, chronotunes.Rejection } {
+    let online = a.online(r.code)
+    online.retain({ id => r.at.player_index(id).is_some() })
+    let seen = Set.new<str>()
+    let frames: Vec<Delivery> = []
+    for t in mut a.tabs {
+        if t.code != r.code || t.retired { continue }
+        let control = seen.insert(t.seat.clone())
+        if due_only && t.wake > now { continue }
+        t.retired = r.at.player_index(t.seat).is_none()
+        t.wake = r.deadline ?? std.i64.MAX
+        let .Browser(lang) = t.feed else {
+            let frame = if t.retired { http.SseFrame { event: "left", data: "null" } } else {
+                let key: Option<str> = if control { .Some(t.token.clone()) } else { .None }
+                let data = std.json.encode(snapshot(r, t.seat, online, catalogs, key)?)
+                http.SseFrame { event: "room", data }
+            }
+            frames.push(Delivery { conn: t.conn, frame })
+            continue
+        }
+        let m = if lang == "en" { en } else { es }
+        let page = if t.retired { departed(m) } else {
+            let board = r.board(t.seat)?
+            let clock = countdown(board, now)
+            if clock > 0 { t.wake = std.num.min(t.wake, now + 800) }
+            live_page(board, m, online, control, t.error, catalogs, clock)
+        }
+        let ops = web.OpBuf.new()
+        if t.sequence == 0 { t.rec.mount(move page, mut ops) }
+        else { t.rec.update(move page, mut ops) }
+        if ops.is_empty() { continue }
+        t.sequence += 1
+        let frame = http.SseFrame { event: "bw-op", id: "${t.sequence}", data: web.base64_encode(ops.to_vec()) }
+        frames.push(Delivery { conn: t.conn, frame })
+    }
+    frames
+}
+
+priv service Tabs {
+    fn attach(move tab: Tab) -> bool;
+    fn detach(conn: http.ConnId) -> Option<str>;
+    fn online(code: str) -> Vec<str>;
+    fn set_language(code: str, id: str, token: str, lang: str) -> bool;
+    fn due(now: i64) -> Vec<str>;
+    fn authorize(code: str, id: str, request: Incoming) -> Input fails { chronotunes.Denied };
+    fn retry(code: str);
+    fn notice(code: str, token: str, message: str);
+    fn resync(conn: http.ConnId);
+    fn render(r: chronotunes.Room, catalogs: Vec<str>, now: i64, due_only: bool) -> Vec<Delivery> fails { chronotunes.Denied, chronotunes.Rejection };
+}
+
+priv fn audience() -> std.sync.Mutex<Audience> { std.sync.Mutex.new(Audience {}) }
+
+priv layer Live(en: welcome.Messages, es: welcome.Messages): Tabs {
+    let state: std.sync.Mutex<Audience> = audience()
+
+    fn attach(move tab: Tab) -> bool {
+        std.sync.Mutex.with<Audience, bool>(state, |mut a: Audience| -> bool {
+            if a.tabs.find_index({ t => t.token == tab.token }) is .Some(i) {
+                if a.tabs[i].seat != tab.seat || a.tabs[i].code != tab.code || a.tabs[i].feed is .Api || tab.feed is .Api { return false }
+                // EventSource may reconnect before the old TCP socket reports its close.
+                a.tabs[i] = move tab
+                return true
+            }
+            a.tabs.push(move tab)
+            true
+        })
+    }
+
     fn detach(conn: http.ConnId) -> Option<str> {
-        std.sync.Mutex.with<Vec<Tab>, Option<str>>(state, |mut tabs: Vec<Tab>| -> Option<str> {
-            let .Some(i) = tabs.find_index({ t => t.conn.raw() == conn.raw() }) else { return .None }
-            let .Some(t) = tabs.try_remove(i) else { return .None }
-            .Some(t.code.clone())
+        std.sync.Mutex.with<Audience, Option<str>>(state, |mut a: Audience| -> Option<str> {
+            let .Some(i) = a.tabs.find_index({ t => t.conn.raw() == conn.raw() }) else { return .None }
+            let .Some(tab) = a.tabs.try_remove(i) else { return .None }
+            if tab.retired { return .None }
+            .Some(tab.code.clone())
         })
     }
-    fn watching(code: str) -> Vec<Tab> {
-        std.sync.Mutex.with<Vec<Tab>, Vec<Tab>>(state, |mut tabs: Vec<Tab>| -> Vec<Tab> {
-            [t.clone() for t in tabs if t.code == code]
+
+    fn set_language(code: str, id: str, token: str, lang: str) -> bool {
+        std.sync.Mutex.with<Audience, bool>(state, |mut a: Audience| -> bool {
+            for t in mut a.tabs {
+                if t.code == code && t.seat == id && t.token == token && t.feed is .Browser(_) && !t.retired {
+                    t.feed = .Browser(lang.clone())
+                    return true
+                }
+            }
+            false
         })
     }
-    fn schedule(code: str, when: i64) {
-        std.sync.Mutex.with<Vec<Tab>, ()>(state, |mut tabs: Vec<Tab>| {
-            for t in mut tabs { if t.code == code { t.wake = when } }
-        })
+
+    fn online(code: str) -> Vec<str> {
+        std.sync.Mutex.with<Audience, Vec<str>>(state, |mut a: Audience| -> Vec<str> { a.online(code) })
     }
+
     fn due(now: i64) -> Vec<str> {
-        std.sync.Mutex.with<Vec<Tab>, Vec<str>>(state, |mut tabs: Vec<Tab>| -> Vec<str> {
+        std.sync.Mutex.with<Audience, Vec<str>>(state, |mut a: Audience| -> Vec<str> {
             let codes: Vec<str> = []
-            for t in tabs { if t.wake <= now && !codes.contains(t.code) { codes.push(t.code.clone()) } }
+            for t in a.tabs { if !t.retired && t.wake <= now && !codes.contains(t.code) { codes.push(t.code.clone()) } }
             codes
         })
     }
-}
 
-priv fn online(tabs: Vec<Tab>) -> Vec<str> {
-    let ids: Vec<str> = []
-    for t in tabs { if !ids.contains(t.seat) { ids.push(t.seat.clone()) } }
-    ids
+    fn authorize(code: str, id: str, request: Incoming) -> Input fails { chronotunes.Denied } {
+        std.sync.Mutex.with<Audience, Input>(state) { mut a =>
+            let .Some(i) = a.owner(code, id) else { fail chronotunes.Denied.Stale }
+            let t = a.tabs[i]
+            match request {
+                .Api(input) => {
+                    if t.feed is .Browser(_) || t.token != input.control { fail chronotunes.Denied.Stale }
+                    input.clone()
+                },
+                .Browser { key, event } => {
+                    if t.feed is .Api || t.token != key { fail chronotunes.Denied.Stale }
+                    let .Some((action, kind)) = t.rec.binding_at(event.slot) else { fail chronotunes.Denied.Stale }
+                    if kind != event.kind { fail chronotunes.Denied.Stale }
+                    from_browser(key, action, event)?
+                },
+            }
+        }
+    }
+
+    fn retry(code: str) {
+        std.sync.Mutex.with<Audience, ()>(state, |mut a: Audience| {
+            for t in mut a.tabs { if t.code == code { t.wake = 0 } }
+        })
+    }
+
+    fn resync(conn: http.ConnId) {
+        std.sync.Mutex.with<Audience, ()>(state, |mut a: Audience| {
+            for t in mut a.tabs {
+                if t.conn.raw() == conn.raw() {
+                    t.sequence = 0
+                    t.wake = 0
+                }
+            }
+        })
+    }
+
+    fn notice(code: str, token: str, message: str) {
+        std.sync.Mutex.with<Audience, ()>(state, |mut a: Audience| {
+            for t in mut a.tabs {
+                if t.code == code && t.token == token { t.error = message.clone() }
+            }
+        })
+    }
+
+    fn render(r: chronotunes.Room, catalogs: Vec<str>, now: i64, due_only: bool) -> Vec<Delivery> fails { chronotunes.Denied, chronotunes.Rejection } {
+        std.sync.Mutex.with<Audience, Vec<Delivery>>(state) { mut a => a.render(r, en, es, catalogs, now, due_only)? }
+    }
 }
 
 priv fn catalogs(r: chronotunes.Room) -> Vec<str> needs { sql.Db } fails { sql.Error } {
@@ -69,30 +208,24 @@ priv fn snapshot(r: chronotunes.Room, id: str, present: Vec<str>, names: Vec<str
 }
 
 /// Writes have committed. A delivery failure retries the snapshot, never the action.
-priv fn announce(r: chronotunes.Room) needs { Tabs, http.SseHub, sql.Db, std.sys.Stdio } {
-    publish(r) catch {
-        _ => { Tabs.schedule(r.code, 0); std.sys.Stdio.eprintln("Could not publish room ${r.code}") },
+priv fn announce(r: chronotunes.Room) needs { Tabs, http.SseHub, sql.Db, std.sys.Stdio, std.sys.Clock } {
+    publish(r, false) catch {
+        _ => { Tabs.retry(r.code); std.sys.Stdio.eprintln("Could not publish room ${r.code}") },
     }
 }
 
-/// The first live connection per seat can write. Each connection gets a new token.
-priv fn publish(r: chronotunes.Room) needs { Tabs, http.SseHub, sql.Db }
-    fails { sql.Error, chronotunes.Denied, chronotunes.Rejection } {
-    for t in Tabs.watching(r.code) {
-        if r.at.player_index(t.seat).is_some() { continue }
-        let _ = Tabs.detach(t.conn)
-        let _ = http.SseHub.push_to(t.conn, http.SseFrame { event: "left", data: "null" })
+priv fn publish(r: chronotunes.Room, due_only: bool) needs { Tabs, http.SseHub, sql.Db, std.sys.Clock }
+    fails { chronotunes.Denied, chronotunes.Rejection, sql.Error } {
+    for delivery in move Tabs.render(r, catalogs(r)?, millis(), due_only)? {
+        if !http.SseHub.push_to(delivery.conn, delivery.frame) { Tabs.resync(delivery.conn) }
     }
-    let tabs = Tabs.watching(r.code)
-    if tabs.is_empty() { return }
-    let present = online(tabs)
-    let names = catalogs(r)?
-    let seen = Set.new<str>()
-    let wake = r.deadline ?? std.i64.MAX
-    for t in tabs {
-        let control: Option<str> = if seen.insert(t.seat.clone()) { .Some(t.token.clone()) } else { .None }
-        let data = std.json.encode(snapshot(r, t.seat, present, names, control)?)
-        if !http.SseHub.push_to(t.conn, http.SseFrame { event: "room", data }) { wake = 0 }
-    }
-    Tabs.schedule(r.code, wake)
+}
+
+priv fn countdown(b: chronotunes.Board, now: i64) -> i64 {
+    if b.deadline is .Some(due) { return (due - now + 999) / 1000 }
+    let .Some(r) = b.round else { return 0 }
+    if r.phase == .Resolved { return 0 }
+    let window = if r.phase == .Placing { b.settings.turn_seconds } else { b.settings.bet_seconds }
+    let remaining = window - (now - b.phase_start) / 1000
+    if remaining > 0 { remaining } else { 0 }
 }

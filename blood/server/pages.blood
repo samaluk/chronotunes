@@ -1,0 +1,95 @@
+namespace party
+
+@derive(Copy, Eq, Show)
+priv enum Control {
+    Start, Settings, Transfer, Recover, Leave, Preview, Confirm, Pass, Cancel, Guess, Resolve, Next, Skip, Rematch,
+}
+
+priv fn messages(root: str, lang: str) -> welcome.Messages needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let source = std.sys.Fs.read_text("${root}messages/$lang.json")?
+    welcome.Messages { lang: lang.clone(), copy: std.json.decode<Map<str, Map<str, str>>>(source)? }
+}
+
+priv fn document(m: welcome.Messages, body: web.View<Control>, page_state: welcome.Page) -> http.Response {
+    let nav = web.View.new<Control>()
+    let live = if page_state.tab.is_empty() { "" } else { "/live/${page_state.code}/${page_state.tab}" }
+    let spec = web.IslandSpec { name: "preferences", src: "/preferences.wasm", trigger: .Load, state: std.json.encode(page_state) }
+    nav.island<Control, welcome.Action>(spec) { v => welcome.draw(welcome.state(page_state), mut v) }
+    let header = nav.render_html(.Static)
+    let contents = body.render_html(.Static)
+    let page = "<!doctype html><html lang=\"${m.lang}\" data-bw-theme-init data-theme=\"light\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>ChronoTunes</title><link rel=\"stylesheet\" href=\"/style.css\"><script type=\"module\" src=\"/blood-dom.min.js\"></script>"
+    if !live.is_empty() { page.push("<script type=\"module\" src=\"/youtube.js\"></script>") }
+    page.push("</head><body>$header<div id=\"table\" data-live=\"$live\">$contents</div><div id=\"deck\" aria-hidden=\"true\"></div></body></html>")
+    http.Response.ok(move page).with_content_type("text/html; charset=utf-8")
+}
+
+priv fn hidden(mut v: web.View<Control>, name: str, value: str) {
+    v.input { v => v.type_attr("hidden"); v.name_attr(name); v.attr("value", value) }
+}
+
+priv fn loading(m: welcome.Messages, code: str, tab: str) -> http.Response {
+    let v = web.View.new<Control>()
+    v.main_el { v =>
+        v.id("main")
+        v.tabindex("-1")
+        v.class("pending")
+        welcome.icon(mut v, .Disc)
+        v.p { v => v.role("status"); v.text(m.t("network.connecting")) }
+        v.a("/") { v => v.text(m.t("common.returnHome")) }
+    }
+    document(m, v, welcome.Page { messages: m.for_page(true), code: code.clone(), tab: tab.clone() })
+}
+
+priv fn bind_form(mut v: web.View<Control>, b: chronotunes.Board, action: Control) {
+    v.attr("method", "post")
+    v.on_submit(action)
+    hidden(mut v, "guard", guard(b))
+    hidden(mut v, "action", "$action")
+}
+
+priv fn live_page(b: chronotunes.Board, m: welcome.Messages, online: Vec<str>, control: bool, error: str, catalogs: Vec<str>, clock: i64) -> web.View<Control> {
+    let v = web.View.new<Control>()
+    v.main_el { v =>
+        v.id("main")
+        v.tabindex("-1")
+        v.class("room")
+        if !control {
+            v.p { v => v.class("notice"); v.role("status"); v.text(m.t("lobby.otherTab")) }
+        } else {
+            invitation(mut v, b, m)
+            v.div { v =>
+                v.class("notices")
+                if !error.is_empty() && error != "settings.invalid" { v.p { v => v.role("alert"); v.text(m.t(error)) } }
+                if b.deadline.is_some() {
+                    v.p { v =>
+                        v.role("status")
+                        v.text(m.t("network.hostLost").replace("{seconds}", "$clock"))
+                    }
+                }
+            }
+            v.div { v =>
+                v.class("columns")
+                v.section { v =>
+                    v.class("panel stage")
+                    if b.round is .Some(r) { round_view(mut v, b, r, m, online, clock) }
+                    else if b.finished { standings(mut v, b, m) }
+                    else { lobby(mut v, b, m, catalogs, error) }
+                }
+                roster(mut v, b, m, online)
+            }
+        }
+    }
+    v
+}
+
+priv fn departed(m: welcome.Messages) -> web.View<Control> {
+    let v = web.View.new<Control>()
+    v.main_el { v =>
+        v.id("main")
+        v.tabindex("-1")
+        v.class("exit panel")
+        v.h1 { v => v.text(m.t("lobby.leftLobby")) }
+        v.a("/") { v => v.text(m.t("common.returnHome")) }
+    }
+    v
+}
