@@ -3,7 +3,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "../convex/_generated/api.js";
 import en from "../messages/en.json" with { type: "json" };
 import es from "../messages/es.json" with { type: "json" };
-import { button, join, makeGuestHost, seat } from "./room-browser";
+import { button, join, makeGuestHost, roomSession, seat } from "./room-browser";
 
 const client = new ConvexHttpClient("http://127.0.0.1:37853");
 const toast = (page: Page, text: string) =>
@@ -439,26 +439,28 @@ test("language controls isolate keyboard events from a saved wager", async ({
   expect(errors).toStrictEqual([]);
 });
 
-test("a second tab removing a preview cannot submit a second decline", async ({
-  browser,
-  context,
-}) => {
+test("an external preview removal cannot submit a second decline", async ({ browser, context }) => {
   await using second = await browser.newContext({ serviceWorkers: "block" });
   await using third = await browser.newContext({ serviceWorkers: "block" });
   const errors: string[] = [];
   const { capture, hold } = heldActions();
-  const { turn, owner } = await deal([context, second, third], errors, hold);
+  const { turn, owner, code } = await deal([context, second, third], errors, hold);
   const { page } = owner;
   await button(turn, en.placing.confirmPlacement).click();
   await button(page, en.betting.openSlot).click();
   const sibling = await page.context().newPage();
   await sibling.goto(page.url());
-  await expect(button(sibling, en.betting.confirmBet)).toBeEnabled();
+  await expect(sibling.getByText(en.lobby.otherTab)).toBeVisible();
+  await expect(button(sibling, en.betting.confirmBet)).toHaveCount(0);
+  await expect(button(page, en.betting.confirmBet)).toBeEnabled();
   const request = capture("rounds:declineBet");
   const decline = button(page, en.betting.declineBet);
   await decline.click();
   const pending = await request.first;
-  await button(sibling, en.common.cancel).click();
+  const { sessionId, lobby } = await roomSession(sibling, code);
+  const round = await client.query(api.rounds.getCurrent, { lobbyId: lobby._id });
+  if (!round) throw new Error("Missing round");
+  await client.mutation(api.bets.cancel, { sessionId, lobbyId: lobby._id, roundId: round._id });
   await expect(button(page, en.betting.confirmBet)).toHaveCount(0);
   await expect(decline).toBeDisabled();
   pending.forward();

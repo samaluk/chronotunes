@@ -3,6 +3,7 @@ import { roomStep } from "./room-actions";
 
 const lobby = {
   id: "first",
+  held: "chronotunes:first:host",
   code: "ABC234",
   viewer: "host",
   status: "lobby",
@@ -70,7 +71,27 @@ test("guards host commands across a live transfer and discards superseded edits"
 test("a queued placement holds Leave until the placement completes or fails", () => {
   const active = { ...lobby, status: "in_game" };
   const action = { event: "leave" };
-  const held = roomStep({ ...active, committing: true }, null, action);
+  const busy = roomStep(active, null, { committing: true });
+  const held = roomStep(active, busy.state, action);
   expect(held.command).toBe("");
-  expect(roomStep({ ...active, committing: false }, held.state, action).command).toBe("leave");
+  const done = roomStep(active, held.state, { committing: false });
+  expect(roomStep(active, done.state, action).command).toBe("leave");
+});
+
+test("only this seat's controller can start or mount the live game", () => {
+  const waiting = { ...lobby, held: "" };
+  const start = { event: "start" };
+  const standby = roomStep(waiting, null, start);
+  expect(standby.command).toBe("");
+  expect(standby.lock).toBe(lobby.held);
+  const active = { ...waiting, held: standby.lock };
+  const pending = roomStep(active, standby.state, start);
+  expect(pending.command).toBe("start");
+  const moved = { ...active, id: "other" };
+  expect(roomStep(moved, pending.state, { token: pending.token, ok: true }).command).toBe("");
+  expect(roomStep(moved, null, start).command).toBe("");
+  for (const input of [active, waiting]) {
+    const { tree } = roomStep({ ...input, status: "in_game" }, null);
+    expect(JSON.stringify(tree)).toContain(input.held ? '"game"' : "lobby.otherTab");
+  }
 });

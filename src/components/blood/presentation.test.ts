@@ -159,3 +159,21 @@ test("a rematch cannot present a previous game's round while subscriptions catch
     journey("selection")({ scope: pending, seats: ["reed"] }, { player: "reed", token: 1 }),
   ).toMatchObject({ selected: null });
 });
+
+test("the first round waits for playback data and only mounts the seat's controls", () => {
+  const input = {
+    pending: false,
+    lobby: true,
+    status: "started",
+    selected: false,
+    seated: true,
+    member: true,
+  };
+  const ports = (phase: string, ready: boolean, mine: boolean) =>
+    JSON.stringify(decide({ screen: { input: { ...input, phase, ready, mine } } }));
+  expect(ports("placing", false, false)).toContain("placing.playerPlacing");
+  expect(ports("betting", false, false)).toContain("betting.placeYourBet");
+  expect(ports("placing", true, false)).not.toContain('"place"');
+  expect(ports("placing", true, true)).toContain('"place"');
+  expect(ports("betting", true, false)).toContain('"bets"');
+});

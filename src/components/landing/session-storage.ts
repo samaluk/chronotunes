@@ -10,7 +10,7 @@ export const sessionKey = "chronotunes-session-id";
 
 type Observation =
   | { read: "stored"; id: SessionId }
-  | { read: "invalid" | "unreadable" | "absent" | "mismatch" };
+  | { read: "invalid" | "unreadable" | "absent" };
 
 function readStorage(): Observation {
   let raw;
@@ -29,13 +29,6 @@ function readStorage(): Observation {
   return { read: "invalid" };
 }
 
-function plan(read: Observation["read"] | "refresh", repair = false, verify = false) {
-  const result = decide({ session: { read, repair, verify } });
-  if (!record(result) || !element(result["tree"]) || typeof result["command"] !== "string")
-    throw new Error("Invalid session response");
-  return { command: result["command"], tree: result["tree"] };
-}
-
 type Snapshot = { id?: SessionId; revision: number; notice?: Element };
 const initial: Snapshot = { revision: 0 };
 let snapshot = initial;
@@ -45,72 +38,61 @@ function publish(id?: SessionId, notice?: Element) {
   for (const listener of listeners) listener();
 }
 
-function persist(candidate: string): Observation {
-  try {
-    localStorage.setItem(sessionKey, JSON.stringify(candidate));
-  } catch {
-    return { read: "unreadable" };
+function apply(observation: Observation, action: string, expected?: string | null): boolean {
+  const { read } = observation;
+  const id = read === "stored" ? observation.id : undefined;
+  const input = {
+    read,
+    action,
+    current: id === snapshot.id,
+    matches: JSON.stringify(id) === expected,
+  };
+  const result = decide({ session: { input } });
+  if (!record(result) || !element(result["tree"])) throw new Error("Invalid session response");
+  switch (result["command"]) {
+    case "keep":
+      return true;
+    case "lock":
+      publish();
+      void reconcile(snapshot, "retry");
+      break;
+    case "write": {
+      const raw = expected ?? JSON.stringify(crypto.randomUUID());
+      try {
+        localStorage.setItem(sessionKey, raw);
+      } catch {
+        return apply({ read: "unreadable" }, "readback");
+      }
+      return apply(readStorage(), "readback", raw);
+    }
+    case "use":
+      publish(id);
+      break;
+    default:
+      publish(undefined, result["tree"]);
   }
-  const saved = readStorage();
-  if (saved.read === "stored" && saved.id !== candidate) return { read: "mismatch" };
-  return saved;
+  return false;
 }
 
-function synchronize(repair: boolean, candidate?: SessionId) {
-  let observation = readStorage();
-  const refresh = candidate && observation.read === "stored" && observation.id === snapshot.id;
-  let next = plan(refresh ? "refresh" : observation.read, repair);
-  if (next.command === "write") {
-    observation = persist(candidate ?? crypto.randomUUID());
-    next = plan(observation.read, false, true);
-  }
-  if (next.command === "use" && observation.read === "stored") publish(observation.id);
-  else publish(undefined, next.tree);
-}
-
-// Re-read under an origin-wide lock. A proposal queued before another tab
-// replaces the session must never become a request to rotate its replacement.
-async function reconcile(expected: Snapshot, repair = false, candidate?: SessionId) {
+async function reconcile(expected: Snapshot, action: string, candidate?: SessionId) {
   const sync = () => {
-    if (snapshot === expected) synchronize(repair, candidate);
+    if (snapshot === expected) apply(readStorage(), action, JSON.stringify(candidate));
   };
   try {
     if (navigator.locks) await navigator.locks.request(sessionKey, sync);
     else sync();
   } catch {
-    if (snapshot === expected) publish(undefined, plan("unreadable").tree);
+    if (snapshot === expected) apply({ read: "unreadable" }, "readback");
   }
 }
 
-function applyObservation(observation: Observation) {
-  const next = plan(observation.read);
-  if (next.command === "use" && observation.read === "stored") {
-    publish(observation.id);
-  } else if (next.command === "write") {
-    publish();
-    void reconcile(snapshot);
-  } else publish(undefined, next.tree);
-}
-
 function observe(event: StorageEvent) {
-  if (event.key !== sessionKey && event.key !== null) return;
-  const observation = readStorage();
-  if (
-    observation.read === "stored" &&
-    snapshot.id === observation.id &&
-    event.newValue === JSON.stringify(snapshot.id)
-  )
-    return;
-  applyObservation(observation);
+  if (event.key === sessionKey || event.key === null)
+    apply(readStorage(), "observe", event.newValue);
 }
 
-// A write in this document does not generate a storage event here.
 export function verifySession(id: SessionId, revision: number) {
-  if (snapshot.revision !== revision || snapshot.id !== id) return false;
-  const observation = readStorage();
-  if (observation.read === "stored" && id === observation.id) return true;
-  applyObservation(observation);
-  return false;
+  return snapshot.revision === revision && snapshot.id === id && apply(readStorage(), "check");
 }
 
 function subscribe(listener: () => void) {
@@ -128,7 +110,7 @@ export function useSessionStorage() {
   const propose = useCallback(
     (candidate: SessionId | undefined) => {
       if (candidate && !state.notice && candidate !== state.id)
-        void reconcile(state, false, candidate);
+        void reconcile(state, "propose", candidate);
     },
     [state],
   );
@@ -146,7 +128,5 @@ export function useSessionRevision() {
 export function SessionNotice() {
   const state = useSyncExternalStore(subscribe, current, server);
   const render = useView();
-  return state.notice
-    ? render(state.notice, (action) => void reconcile(state, action === "repair"))
-    : null;
+  return state.notice ? render(state.notice, (action) => void reconcile(state, action)) : null;
 }

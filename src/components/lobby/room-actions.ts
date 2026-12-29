@@ -8,13 +8,15 @@ export interface RoomSnapshot {
   status?: string;
   viewer?: string;
   pending: boolean;
-  committing?: boolean;
+  held?: string;
+  identifying?: boolean;
   missing: boolean;
   settings?: LobbySettings;
   players: { _id: string; displayName: string; isHost: boolean }[];
 }
 
 export interface RoomAction {
+  committing?: boolean;
   event?: string;
   token?: number;
   ok?: boolean;
@@ -24,6 +26,7 @@ export interface RoomAction {
 export type RoomState = Record<string, unknown> | null;
 
 interface RoomReply {
+  lock: string;
   reset: boolean;
   command: string;
   token: number;
@@ -41,7 +44,9 @@ function reply(value: unknown): value is RoomReply {
     record(value["state"]) &&
     typeof value["reset"] === "boolean" &&
     typeof value["token"] === "number" &&
-    ["command", "success", "description", "error"].every((key) => typeof value[key] === "string")
+    ["lock", "command", "success", "description", "error"].every(
+      (key) => typeof value[key] === "string",
+    )
   );
 }
 

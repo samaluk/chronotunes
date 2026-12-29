@@ -2,7 +2,7 @@ import { test as base, expect, type BrowserContext, type Page } from "@playwrigh
 import { ConvexClient } from "convex/browser";
 import { api } from "../convex/_generated/api.js";
 
-import { button, join, makeGuestHost, seat } from "./room-browser";
+import { button, join, makeGuestHost, roomSession, seat } from "./room-browser";
 
 type Scenario = "lobby" | "placing" | "betting" | "locked" | "standings";
 interface Recovery {
@@ -235,5 +235,74 @@ test("the successor sees the standings and starts a rematch without the former h
   await button(survivor, "Play Again").click();
   await button(survivor, "Start Game").click();
   await expect(button(survivor, "Confirm Placement")).toBeEnabled();
+  expect(errors).toStrictEqual([]);
+});
+
+test("two tabs race for the recovered turn and late playback cannot reveal the answer", async ({
+  placing,
+}) => {
+  const { survivor, errors } = placing;
+  await expect(button(survivor, "Confirm Placement")).toBeEnabled();
+  const context = survivor.context();
+  const moves: string[] = [];
+  await context.addInitScript(() => {
+    window.addEventListener("synthetic-player-start", (event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const callbacks: unknown = event.detail;
+      const isCallback = (value: unknown): value is () => void => typeof value === "function";
+      if (
+        callbacks &&
+        typeof callbacks === "object" &&
+        "onPlay" in callbacks &&
+        isCallback(callbacks.onPlay)
+      ) {
+        const { onPlay } = callbacks;
+        window.addEventListener("late-play", () => {
+          onPlay();
+          document.documentElement.dataset.delivered = "yes";
+        });
+      }
+    });
+  });
+  const tabs = await Promise.all([context.newPage(), context.newPage()]);
+  const url = survivor.url();
+  await survivor.close();
+  await Promise.all(
+    tabs.map(async (tab) => {
+      tab.on("pageerror", (error) => errors.push(error.message));
+      tab.on("websocket", (socket) =>
+        socket.on("framesent", ({ payload }) => {
+          if (typeof payload === "string" && payload.includes('"rounds:submitPlacement"'))
+            moves.push(tab.url());
+        }),
+      );
+      await tab.goto(url);
+    }),
+  );
+  const owner = await Promise.any(
+    tabs.map(async (tab) => {
+      await button(tab, "Confirm Placement").waitFor();
+      return tab;
+    }),
+  );
+  const standby = tabs[0] === owner ? tabs[1] : tabs[0];
+  await expect(standby.getByText(/open in another tab/)).toBeVisible();
+  await expect(button(standby, "Confirm Placement")).toHaveCount(0);
+  await expect(owner.getByText("Video unavailable")).toBeVisible();
+  await owner.evaluate(() => window.dispatchEvent(new Event("late-play")));
+  await expect(owner.locator("html")).toHaveAttribute("data-delivered", "yes");
+  await Promise.all(tabs.map((tab) => tab.keyboard.press("Enter")));
+  await expect(button(owner, "Resolve Round")).toBeEnabled();
+  await expect(owner.getByText("Video unavailable")).toBeVisible();
+  expect(moves).toHaveLength(1);
+  const code = new URL(url).pathname.split("/").at(-1);
+  if (!code) throw new Error("Missing room code");
+  const { client, lobby } = await roomSession(owner, code);
+  const round = await client.query(api.rounds.getCurrent, { lobbyId: lobby._id });
+  expect(round?.phase).toBe("betting");
+  expect(round?.track).toStrictEqual({ trackId: round?._id, youtubeVideoId: "unavailable" });
+  await expect(owner.getByRole("dialog")).toHaveCount(0);
+  await owner.close();
+  await expect(button(standby, "Resolve Round")).toBeEnabled();
   expect(errors).toStrictEqual([]);
 });

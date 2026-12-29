@@ -62,16 +62,20 @@ test("only recognized failures produce specific localization keys", () => {
 });
 
 test("storage only provisions absent or deliberately repaired identities and requires readback", () => {
-  const plan = (read: string, repair = false, verify = false) =>
-    decide({ session: { read, repair, verify } });
-  expect(plan("refresh")).toMatchObject({ command: "write" });
-  expect(plan("stored")).toMatchObject({ command: "use" });
+  const plan = (read: string, action = "retry", current = false, matches = false) =>
+    decide({ session: { input: { read, action, current, matches } } });
+  expect(plan("stored", "propose", true)).toMatchObject({ command: "write" });
+  expect(plan("stored", "propose")).toMatchObject({ command: "use" });
+  expect(plan("stored", "readback", false, true)).toMatchObject({ command: "use" });
+  expect(plan("stored", "observe", true, true)).toMatchObject({ command: "keep" });
+  expect(plan("stored", "observe", true)).toMatchObject({ command: "use" });
+  expect(plan("absent", "check")).toMatchObject({ command: "lock" });
   expect(plan("absent")).toMatchObject({ command: "write" });
   expect(plan("invalid")).toMatchObject({ command: "invalid" });
-  expect(plan("invalid", true)).toMatchObject({ command: "write" });
-  expect(plan("unreadable", true)).toMatchObject({ command: "blocked" });
-  for (const state of ["absent", "invalid", "unreadable", "mismatch"])
-    expect(plan(state, true, true)).toMatchObject({ command: "blocked" });
+  expect(plan("invalid", "repair")).toMatchObject({ command: "write" });
+  expect(plan("unreadable", "repair")).toMatchObject({ command: "blocked" });
+  for (const state of ["absent", "invalid", "unreadable", "stored"])
+    expect(plan(state, "readback")).toMatchObject({ command: "blocked" });
 });
 
 test("only a current membership confirmation offers a separate navigation without saving the retry", () => {

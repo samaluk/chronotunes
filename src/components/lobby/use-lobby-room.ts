@@ -1,6 +1,7 @@
 "use client";
 
 import { useSessionId, useSessionMutation } from "convex-helpers/react/sessions";
+import { useLayoutEffect, useState } from "react";
 import { useQuery } from "convex/react";
 import { record } from "@/components/blood/view";
 import { lobbyCode } from "../../../engine/bridge/entry";
@@ -47,6 +48,34 @@ function decodePatch(value: string) {
   return record(patch) ? patch : undefined;
 }
 
+function useSeatLock(name: string, setHeld: (name: string) => void) {
+  useLayoutEffect(() => {
+    if (!name) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let release: (() => void) | undefined;
+    const lifetime = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const acquire = async () => {
+      try {
+        await navigator.locks.request(name, { signal }, (lock) => {
+          if (lock && !signal.aborted) setHeld(lock.name);
+          return lifetime;
+        });
+      } catch {
+        if (!signal.aborted) setHeld("unavailable");
+      }
+    };
+    void acquire();
+    return () => {
+      controller.abort();
+      setHeld("");
+      release?.();
+    };
+  }, [name, setHeld]);
+}
+
 export function useLobbyRoom(raw: string) {
   const code = lobbyCode(raw);
   const [sessionId] = useSessionId();
@@ -56,17 +85,21 @@ export function useLobbyRoom(raw: string) {
     api.players.getMe,
     lobby?._id && sessionId ? { lobbyId: lobby._id, sessionId } : "skip",
   );
-  useRoomPresence(me?.lobbyId);
-  const { tree, send, report } = useRoomActions({
+  const [held, setHeld] = useState("");
+  const { tree, send, report, lock } = useRoomActions({
+    held,
     id: lobby?._id,
     code,
     status: lobby?.status,
     settings: lobby?.settings,
     viewer: me?._id,
     pending: lobby === undefined || players === undefined,
+    identifying: me === undefined,
     missing: lobby === null || players === null,
     players: players?.map(({ _id, displayName, isHost }) => ({ _id, displayName, isHost })) ?? [],
   });
+  useSeatLock(lock, setHeld);
+  useRoomPresence(lock && held === lock ? me?.lobbyId : undefined);
   const bindings = useBindings(code, lobby?._id);
   const dispatch = async (event: string, _index: number, value: string) => {
     const patch = decodePatch(value);

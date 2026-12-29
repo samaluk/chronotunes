@@ -50,6 +50,8 @@
     "failedToJoin": "Failed to join game"
   },
   "lobby": {
+    "lockUnavailable": "This browser cannot coordinate game tabs. Use a secure connection and a browser with Web Locks.",
+    "otherTab": "This game is open in another tab. Close it to play here.",
     "title": "ChronoTunes",
     "subtitle": "Music Timeline Game",
     "share": "Share",

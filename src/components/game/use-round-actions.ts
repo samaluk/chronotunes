@@ -134,10 +134,7 @@ export function useRoundActions(
       receive.current = null;
     };
   });
-  useLayoutEffect(() => {
-    report?.(current.committing);
-    return () => report?.(false);
-  }, [report, current.committing]);
+  useEffect(() => () => report?.(false), [report]);
   useEffect(() => {
     if (current.initialize) receive.current?.({ event: "initialize" });
   }, [current.initialize]);

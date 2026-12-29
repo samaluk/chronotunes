@@ -10,39 +10,37 @@ import { useView, view } from "@/components/blood/view";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
-import { BettingPhaseContent } from "./betting-phase-content";
+import { BettingPanel } from "./betting-panel";
 import { GameHeader } from "./game-header";
 import { GameProvider } from "./game-provider";
-import { useGame } from "./game-context";
+import { useGame, type GameState } from "./game-context";
 import { GameResults } from "./game-results";
 
-import { PlacingPhaseContent } from "./placing-phase-content";
+import { TimelinePlacer } from "./timeline-placer";
+import { TurnPlayerTimeline } from "./turn-player-timeline";
 import { PlayerTimelineModal } from "./player-timeline-modal";
 import { PlayersBar } from "./players-bar";
 import { ResolvedPhaseContent } from "./resolved-phase-content";
 
-function GameContent({ pending }: { pending: boolean }) {
-  const {
-    state,
-    meta: { code, lobbyId },
-    actions,
-  } = useGame();
-  const renderView = useView();
+function useGameScreen(state: GameState, lobbyId: Id<"lobbies">, pending: boolean) {
   const resume = useSessionMutation(api.lobbies.resumeRound);
   const recover = useSessionMutation(api.lobbies.recoverTurn);
-  const round = state.currentRound;
+  const { me, track, turnPlayer, currentRound: round, game } = state;
+  const scope = {
+    game: game?._id,
+    status: game?.status,
+    phase: round?.phase,
+    host: me?.isHost ?? false,
+    seated: Boolean(turnPlayer),
+    archived: Boolean(round?.departedTimeline),
+  };
   const { busy: recovering, dispatch } = useRoundActions(
     {
       scope: {
+        ...scope,
         lobby: lobbyId,
-        game: state.game?._id,
-        status: state.game?.status,
         round: round?._id,
-        phase: round?.phase,
-        viewer: state.me?._id,
-        host: state.me?.isHost ?? false,
-        seated: Boolean(state.turnPlayer),
-        archived: Boolean(round?.departedTimeline),
+        viewer: me?._id,
         turn: round?.turnPlayerId,
       },
     },
@@ -61,36 +59,85 @@ function GameContent({ pending }: { pending: boolean }) {
   const tree = view({
     screen: {
       input: {
+        ...scope,
         pending,
-        game: state.game?._id,
         roundGame: round?.gameId,
         lobby: Boolean(state.lobby),
-        status: state.game?.status,
-        phase: state.currentRound?.phase,
         selected: Boolean(selected),
-        seated: Boolean(state.turnPlayer),
         mine: state.isMyTurn,
-        archived: Boolean(state.currentRound?.departedTimeline),
-        host: state.me?.isHost,
+        member: Boolean(me),
+        ready: Boolean(track),
         recovering,
       },
     },
   });
+  return { tree, dispatch };
+}
+
+function GameContent({ pending }: { pending: boolean }) {
+  const {
+    state,
+    meta: { code, lobbyId },
+    actions,
+  } = useGame();
+  const renderView = useView();
+  const { tree, dispatch } = useGameScreen(state, lobbyId, pending);
+  const {
+    me,
+    track,
+    revealedTracks,
+    timeline,
+    turnPlayer,
+    currentRound: round,
+    selectedPlayerForTimeline: selected,
+  } = state;
+  const preview = round?.placementPreview?.proposedIndex ?? null;
   return renderView(tree, dispatch, {
     collection: selected && (
       <PlayerTimelineModal open player={selected} onOpenChange={actions.handleModalClose} />
     ),
     roster: (
       <PlayersBar
-        viewerId={state.me?._id}
-        highlightPlayerId={state.currentRound?.turnPlayerId}
+        viewerId={me?._id}
+        highlightPlayerId={round?.turnPlayerId}
         lobbyId={lobbyId}
         onPlayerClick={actions.setSelectedPlayerForTimeline}
       />
     ),
     header: <GameHeader />,
-    placing: <PlacingPhaseContent />,
-    betting: <BettingPhaseContent />,
+    place: me && round && (
+      <TimelinePlacer
+        currentTrack={track}
+        existingPreviewIndex={preview}
+        lobbyId={lobbyId}
+        player={me}
+        revealedTracks={revealedTracks}
+        roundId={round._id}
+      />
+    ),
+    spectate: (
+      <TurnPlayerTimeline
+        existingPreviewIndex={preview}
+        revealedTracks={revealedTracks}
+        timeline={timeline}
+        timelineSize={turnPlayer?.timelineSize ?? 0}
+        turnPlayerName={turnPlayer?.displayName}
+      />
+    ),
+    bets: round && (
+      <BettingPanel
+        lobbyId={lobbyId}
+        me={me}
+        showLiveBets={state.showLiveBets}
+        players={state.players}
+        revealedTracks={revealedTracks}
+        roundId={round._id}
+        track={track}
+        turnPlayerId={round.turnPlayerId}
+        turnPlayerPlacementIndex={round.placement?.proposedIndex ?? null}
+        turnPlayerTimeline={timeline}
+      />
+    ),
     resolved: <ResolvedPhaseContent />,
     standings: <GameResults code={code} lobbyId={lobbyId} />,
   });
