@@ -9,6 +9,7 @@ pub struct Settings {
     pub min_year: i64 = 1950,
     pub max_year: i64 = 2025,
     pub guessing: bool = true,
+    pub live_bets: bool = true,
     pub retraction: bool = true,
     pub catalog: str = "Demo",
 }
@@ -30,17 +31,22 @@ pub struct Room {
     priv owners: Map<str, str>,
     priv serial: u64 = 0,
     pub generation: u64 = 1,
+    pub settings_version: u64 = 0,
+    pub deadline: Option<i64> = .None,
     pub began: i64 = 0,
     pub phase_start: i64 = 0,
     pub ended: i64 = 0,
     pub dealt: Vec<Song> = [],
     pub history: Vec<Song> = [],
     pub guesses: Vec<Guess> = [],
+    pub names: Map<str, str> = Map.new<str, str>(),
+    pub offline_since: Option<i64> = .None,
+    pub observed: Vec<str> = [],
 }
 
 @derive(Copy, Eq, Show)
 pub enum Denied {
-    Name, Code, Closed, NotHost, NotSeated, Unavailable, InvalidSettings,
+    Name, Code, Closed, NotHost, NotSeated, Stale, Unavailable, InvalidSettings,
 }
 
 pub fn lobby_code(seed: u64) -> str {
@@ -51,6 +57,13 @@ pub fn lobby_code(seed: u64) -> str {
         result.push(alphabet[index..index+1])
     }
     result
+}
+
+pub fn lookup_code(raw: str) -> str fails { Denied } {
+    let code = raw.trim()
+    if code.len() != 6 { fail .Code }
+    for i in 0..6 { if !std.text.is_ascii_alnum(code.byte(i)) { fail .Code } }
+    std.text.upper(code)
 }
 
 priv fn display_name(raw: str) -> str fails { Denied } {
@@ -87,6 +100,7 @@ pub fn Room.join(mut r: Room, name: str, identity: str) fails { Denied } {
     r.serial += 1
     let player_id = "${r.serial}"
     r.owners.insert(identity.clone(), player_id.clone())
+    r.names.insert(player_id.clone(), display.clone())
     r.at.players.push(Player { player_id, name: display, coins: 0, timeline: [] })
 }
 
@@ -98,6 +112,7 @@ pub fn Room.configure(mut r: Room, id: str, next: Settings) fails { Denied } {
         next.min_year < 1900 || next.max_year > 2030 || next.min_year > next.max_year ||
         next.catalog.trim().is_empty() { fail .InvalidSettings }
     r.settings = next.clone()
+    r.settings_version += 1
 }
 
 pub fn Room.rematch(mut r: Room, id: str) fails { Denied } {
@@ -105,9 +120,11 @@ pub fn Room.rematch(mut r: Room, id: str) fails { Denied } {
     if !r.finished() { fail .Closed }
     r.at.game = .None
     r.at.round = .None
+    r.names = Map.new<str, str>()
     for p in mut r.at.players {
         p.timeline = []
         p.coins = 0
+        r.names.insert(p.player_id.clone(), p.name.clone())
     }
     r.dealt = []
     r.history = []
@@ -116,4 +133,35 @@ pub fn Room.rematch(mut r: Room, id: str) fails { Denied } {
     r.began = 0
     r.ended = 0
     r.phase_start = 0
+}
+
+/// Leaving revokes the session. A dropped connection keeps its seat instead.
+pub fn Room.leave(mut r: Room, id: str, online: Vec<str>, now: i64) fails { Denied } {
+    let .Some(i) = r.at.player_index(id) else { fail .NotSeated }
+    for identity in r.owners.keys() {
+        if r.owners.lookup(identity) == .Some(id.clone()) { let _ = r.owners.remove(identity); break }
+    }
+    let _ = r.at.players.try_remove(i)
+    r.observed.retain({ seat => seat != id })
+    if r.at.players.is_empty() { return }
+
+    let present = [p.player_id.clone() for p in r.at.players if online.contains(p.player_id)]
+    // Leave detaches the departing tab before its network close callback.
+    if present.is_empty() { r.offline_since = .Some(now) }
+    if r.host == id {
+        r.host = if present.is_empty() { r.at.players[0].player_id.clone() } else { present[0].clone() }
+        r.deadline = .None
+    }
+    if r.at.game.is_none() { let _ = r.names.remove(id); return }
+    if r.finished() { return }
+    if r.at.round is .Some(raw) && raw.phase != .Resolved {
+        let round = raw.clone()
+        round.bets.retain({ b => b.player_id != id })
+        r.guesses.retain({ g => g.player_id != id })
+        r.at.round = .Some(move round)
+    }
+    // During grace the absent host still owns their pending decision.
+    if r.deadline.is_some() && !present.contains(r.host) { present.push(r.host.clone()) }
+    if present.is_empty() { present.push(r.host.clone()) }
+    handle_absences(mut r, present, "", now)
 }

@@ -9,8 +9,9 @@ priv fn is_distinct(ids: Vec<str>) -> bool {
     true
 }
 
-/// Everyone starts with one track. Whoever holds the oldest goes first, the earliest to join on a tie.
-priv fn start_game(mut at: Position, turn_order: Vec<str>, tracks: Vec<Track>, starting_coins: i64) fails { Rejection } {
+/// Deal to every seat. The oldest card among connected players goes first, breaking ties by join order.
+priv fn start_game(mut at: Position, turn_order: Vec<str>, online: Vec<str>, tracks: Vec<Track>, starting_coins: i64)
+    fails { Rejection } {
     if at.game.is_some() { fail .GameAlreadyStarted }
     if at.players.len() < MIN_PLAYERS { fail .NotEnoughPlayers }
 
@@ -23,6 +24,7 @@ priv fn start_game(mut at: Position, turn_order: Vec<str>, tracks: Vec<Track>, s
     let oldest: i64 = std.i64.MAX
     for i in 0..at.players.len() {
         let year = tracks[i].year
+        at.players[i].away = !online.contains(at.players[i].player_id)
         at.players[i].coins = starting_coins
         at.players[i].timeline = [
             Card { track_id: tracks[i].track_id.clone(), year, earned_at_round_number: 0, earned_by: .Initial },

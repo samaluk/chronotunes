@@ -14,8 +14,10 @@ pub fn Room.song(r: Room, id: str) -> Song fails { Rejection } {
     fail .TrackMissing
 }
 
-pub fn Room.start(mut r: Room, id: str, catalog: Vec<Song>, seed: u64, now: i64) fails { Denied, Rejection } {
+pub fn Room.start(mut r: Room, id: str, online: Vec<str>, catalog: Vec<Song>, seed: u64, now: i64)
+    fails { Denied, Rejection } {
     r.require_host(id)?
+    if !online.contains(id) { fail .NotSeated }
     let random = seed
     let order = [p.player_id.clone() for p in r.at.players]
     let n = order.len()
@@ -24,7 +26,7 @@ pub fn Room.start(mut r: Room, id: str, catalog: Vec<Song>, seed: u64, now: i64)
         n -= 1
     }
     let songs = draw_songs(r, catalog, random, order.len() + 1)
-    start_game(mut r.at, order, [as_track(s) for s in songs], r.settings.coins)?
+    start_game(mut r.at, order, online, [as_track(s) for s in songs], r.settings.coins)?
     r.at.target_timeline_size = r.settings.target
     r.history.push(songs.pop() catch { std.NotFound => fail .TrackMissing })
     r.dealt = move songs

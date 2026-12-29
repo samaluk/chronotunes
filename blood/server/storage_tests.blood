@@ -13,7 +13,7 @@ test "a locked wager and its song survive closing and reopening SQLite" {
             join(code, "Other", "session-b")?
             let room = load_room(code)?
             assert room.at.players.len() == 2 && room.at.players[1].name == "Ben"
-            room.start("1", songs, 15, 10)?
+            room.start("1", ["1", "2"], songs, 15, 10)?
             let .Some(round) = room.at.round.clone() else { assert false; return }
             let turn = round.turn_player_id.clone()
             let guest = if turn == "1" { "2" } else { "1" }
