@@ -110,11 +110,21 @@ def play_to_standings(browser, base, errors):
     pages = [host, enter(profiles[1], "Ben", code), enter(profiles[2], "Carla", code)]
     seats = {snapshot(page)["me"]: page for page in pages}
     songs = {s["youtubeVideoId"]: s for s in json.loads((ROOT / "tests/songs.json").read_text())}
+    button(host, "Edit settings").click()
+    dialog = host.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    dialog.locator('[name="min_year"]').fill("2028")
+    button(host, "Save Changes").click()
+    expect(dialog.get_by_role("alert")).to_be_visible()
+    assert snapshot(pages[1])["settings"]["min_year"] == 1950
+    dialog.locator('[name="min_year"]').fill("1950")
     host.locator('[name="live_bets"]').uncheck()
     host.locator('[name="target"]').fill("5")
     button(host, "Save Changes").click()
-    expect(pages[1].locator('[name="live_bets"]')).not_to_be_checked()
-    expect(pages[1].locator('[name="target"]')).to_have_value("5")
+    expect(dialog).not_to_be_visible()
+    expect(pages[1].locator('[data-setting="live_bets"]')).to_have_text("Disabled")
+    expect(pages[1].locator('[data-setting="target"]')).to_have_text("5")
+    expect(button(pages[1], "Edit settings")).to_have_count(0)
     button(host, "Start Game").click()
     expect(host.locator("h1")).to_have_text("Round 1")
     first = snapshot(host)
@@ -173,7 +183,11 @@ def play_to_standings(browser, base, errors):
         assert player["coins"] == (2 if player["id"] == loser else 3)
         assert len(player["timeline"]) == (2 if player["id"] == winner else 1)
     button(host, "Start Next Round").click()
-    used = {p["timeline"][0]["youtubeVideoId"] for p in first["players"]}
+    winner_row = host.locator(f'[data-seat="{winner}"]')
+    winner_row.locator("summary").click()
+    expect(winner_row.get_by_text("Initial placement")).to_be_visible()
+    expect(winner_row.get_by_text("Won from bet")).to_be_visible()
+    used = {p["timeline"][0]["song"]["youtubeVideoId"] for p in first["players"]}
     used.add(track["youtubeVideoId"])
     for number in range(2, len(songs) - len(pages) + 1):
         expect(host.locator("h1")).to_have_text(f"Round {number}")
@@ -186,6 +200,8 @@ def play_to_standings(browser, base, errors):
         finished = snapshot(page)
         assert finished["finished"] and finished["winner"] == winner
         assert len(finished["history"]) == len(songs) - len(pages)
+        expect(page.locator(".champion")).to_contain_text("5 rounds played")
+        expect(page.locator(".champion")).to_contain_text("Game lasted")
     button(host, "Play Again").click()
     for page in pages:
         expect(page.locator("h1")).to_have_text("Game Lobby")
@@ -349,11 +365,12 @@ def playback_and_recovery(browser, base, errors):
     guest.locator('[name="name"]').fill("Ben")
     button(guest, "Join Game").click()
     expect(guest.locator("code")).to_be_visible()
+    button(host, "Edit settings").click()
     host.locator('[name="catalog"]').select_option("Side B")
     host.locator('[name="bet_seconds"]').fill("5")
     button(host, "Save Changes").click()
-    expect(guest.locator('[name="catalog"]')).to_have_value("Side B")
-    expect(guest.locator('[name="bet_seconds"]')).to_have_value("5")
+    expect(guest.locator('[data-setting="catalog"]')).to_have_text("Side B")
+    expect(guest.locator('[data-setting="bet_seconds"]')).to_have_text("5")
     button(host, "Start Game").click()
     expect(guest.get_by_text("Video unavailable")).to_be_visible()
     expect(guest.locator("#deck > *")).to_have_count(0)

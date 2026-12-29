@@ -48,14 +48,18 @@ test "settling a contested private slot spends one coin once and reveals after e
     assert room.board("1")?.round is .Some(v) && v.ready
     room.resolve("1", 28)?
     let .Some(reveal) = room.board(turn)?.round else { assert false; return }
-    assert reveal.song == .Some(song)
+    assert reveal.song == .Some(song.clone())
     assert reveal.resolution is .Some(res) && res.awarded_player_ids == [ids[0].clone()]
+    let winners = room.board(turn)?.players
+    assert winners.any({ p => p.id == ids[0] && p.timeline.any({ c => c.song == song && c.earned_by == .Bet && c.round == 1 }) })
+    assert winners.all({ p => p.timeline.any({ c => c.earned_by == .Initial && c.round == 0 }) })
     assert balance(room, ids[0])? == 2
     let rejected_wrongphase = try { room.resolve("1", 29)?; false } catch { Rejection.WrongPhase => true, _ => ? }
     assert rejected_wrongphase
     room.next("1", samples(), 0, 35)?
     assert room.finished()
     assert room.board(turn)?.winner == .Some(ids[0].clone())
+    assert room.board(turn)?.duration_ms == 25
     room.rematch("1")?
     assert room.generation == 2 && room.at.game.is_none() && room.at.round.is_none()
     assert room.at.players.all({ p => p.coins == 0 && p.timeline.is_empty() })

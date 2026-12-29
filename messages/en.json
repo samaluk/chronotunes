@@ -52,7 +52,6 @@
     "joinPrompt": "Already have a code?",
     "panelTitle": "Let’s play",
     "invited": "Join a lobby",
-    "full": "This lobby is full.",
     "guideTitle": "How to play",
     "guideListen": "Listen to a mystery song",
     "guidePlace": "Place it between the years",
@@ -128,7 +127,8 @@
     "disabled": "Disabled",
     "catalog": "Playlist",
     "invalid": "Check the year range and game settings.",
-    "tooFewSongs": "Choose a wider year range or another playlist. Each player needs one card, plus a mystery song."
+    "tooFewSongs": "Choose a wider year range or another playlist. Each player needs one card, plus a mystery song.",
+    "edit": "Edit settings"
   },
   "game": {
     "round": "Round {number}",
@@ -286,7 +286,7 @@
     "yearLabel": "year",
     "noSongsPlayed": "No songs played",
     "gameDuration": "Game lasted {duration}",
-    "roundsPlayed": "{count, plural, one {# round played} other {# rounds played}}",
+    "roundsPlayed": "{count} rounds played",
     "playAgain": "Play Again",
     "startingNewGame": "Starting new game...",
     "failedToPlayAgain": "Failed to play again",
@@ -295,7 +295,8 @@
     "songsOnTimeline": "{count, plural, one {# song on timeline} other {# songs on timeline}}",
     "songs": "{count, plural, one {song} other {songs}}",
     "unknownDuration": "N/A",
-    "finish": "Show standings"
+    "finish": "Show standings",
+    "oneRound": "1 round played"
   },
   "network": {
     "offline": "Offline. Waiting for a connection…",

@@ -1,11 +1,18 @@
 namespace chronotunes
 
 @derive(std.Json)
+pub struct Collected {
+    pub song: Song,
+    pub earned_by: EarnedBy,
+    pub round: i64,
+}
+
+@derive(std.Json)
 pub struct Profile {
     pub id: str,
     pub name: str,
     pub coins: i64,
-    pub timeline: Vec<Song>,
+    pub timeline: Vec<Collected>,
 }
 
 @derive(std.Json)
@@ -31,6 +38,7 @@ pub struct RoundView {
 pub struct Board {
     pub code: str,
     pub generation: u64,
+    pub settings_version: u64,
     pub host: str,
     pub me: str,
     pub players: Vec<Profile>,
@@ -42,6 +50,7 @@ pub struct Board {
     pub winner: Option<str>,
     pub winner_name: Option<str>,
     pub history: Vec<Song>,
+    pub duration_ms: i64,
 }
 
 priv fn Room.timeline(r: Room, cards: Vec<Card>) -> Vec<Song> fails { Rejection } {
@@ -77,18 +86,26 @@ pub fn Room.board(r: Room, id: str) -> Board fails { Denied, Rejection } {
         let coins = p.coins
         if !r.settings.live_bets && p.player_id != id && r.at.round is .Some(round) && round.phase == .Betting &&
             round.bets.any({ bet => bet.player_id == p.player_id && bet.locked_in }) { coins += BET_COST }
-        players.push(Profile { id: p.player_id.clone(), name: p.name.clone(), coins, timeline: r.timeline(p.timeline)? })
+        let timeline: Vec<Collected> = []
+        for card in p.timeline {
+            timeline.push(Collected {
+                song: r.song(card.track_id)?, earned_by: card.earned_by, round: card.earned_at_round_number,
+            })
+        }
+        players.push(Profile { id: p.player_id.clone(), name: p.name.clone(), coins, timeline })
     }
     let finished = r.finished()
     let winning_id: Option<str> = if finished && r.at.game is .Some(game) { game.winner_player_id.clone() } else { .None }
     Board {
         code: r.code.clone(), generation: r.generation, host: r.host.clone(), me: id.clone(), players,
         settings: r.settings.clone(),
+        settings_version: r.settings_version,
         round: if !finished && r.at.round is .Some(round) { .Some(r.public_round(round, id)?) } else { .None },
         deadline: r.deadline, phase_start: r.phase_start, finished,
         winner_name: if winning_id is .Some(winner) { r.names.lookup(winner) } else { .None },
         winner: winning_id,
         history: if finished { r.history.clone() } else { [] },
+        duration_ms: if finished && r.ended > r.began { r.ended - r.began } else { 0 },
     }
 }
 

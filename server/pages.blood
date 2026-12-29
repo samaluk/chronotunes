@@ -42,7 +42,7 @@ priv fn guard(b: chronotunes.Board) -> str {
     let game = "${b.generation}-${b.host}-${b.me}"
     if b.finished { return "$game-finished" }
     if b.round is .Some(r) { return "$game-${r.number}-${r.turn}-${r.phase}" }
-    "$game-lobby"
+    "$game-lobby-${b.settings_version}"
 }
 
 priv fn bind_form(mut v: web.View<Control>, b: chronotunes.Board, action: Control) {
@@ -62,7 +62,7 @@ priv fn live_page(b: chronotunes.Board, m: welcome.Messages, online: Vec<str>, c
             invitation(mut v, b, m)
             v.div { v =>
                 v.class("notices")
-                if !error.is_empty() { v.p { v => v.role("alert"); v.text(m.t(error)) } }
+                if !error.is_empty() && error != "settings.invalid" { v.p { v => v.role("alert"); v.text(m.t(error)) } }
                 if b.deadline.is_some() {
                     v.p { v =>
                         v.role("status")
@@ -76,7 +76,7 @@ priv fn live_page(b: chronotunes.Board, m: welcome.Messages, online: Vec<str>, c
                     v.class("panel stage")
                     if b.round is .Some(r) { round_view(mut v, b, r, m, online, clock) }
                     else if b.finished { standings(mut v, b, m) }
-                    else { lobby(mut v, b, m, catalogs) }
+                    else { lobby(mut v, b, m, catalogs, error) }
                 }
                 roster(mut v, b, m, online)
             }

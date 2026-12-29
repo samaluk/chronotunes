@@ -67,6 +67,12 @@ priv fn standings(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Mes
         welcome.icon(mut v, .Trophy)
         v.p { v => v.text(m.t("gameOver.winner")) }
         v.h1 { v => v.text(b.winner_name.clone().unwrap_or(m.t("gameOver.winnerLeft"))) }
+        let count = b.history.len()
+        let rounds = m.t(if count == 1 { "gameOver.oneRound" } else { "gameOver.roundsPlayed" }).replace("{count}", "$count")
+        let seconds = b.duration_ms / 1000
+        let duration = "${seconds / 60}m ${seconds % 60}s"
+        let spent = m.t("gameOver.gameDuration").replace("{duration}", duration)
+        v.p { v => v.text("$rounds · $spent") }
         if b.winner is .Some(id) && !b.players.any({ p => p.id == id }) {
             v.small { v => v.text(m.t("gameOver.winnerLeft")) }
         }

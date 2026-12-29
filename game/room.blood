@@ -31,6 +31,7 @@ pub struct Room {
     priv owners: Map<str, str>,
     priv serial: u64 = 0,
     pub generation: u64 = 1,
+    pub settings_version: u64 = 0,
     pub deadline: Option<i64> = .None,
     pub began: i64 = 0,
     pub phase_start: i64 = 0,
@@ -44,7 +45,7 @@ pub struct Room {
 
 @derive(Copy, Eq, Show)
 pub enum Denied {
-    Name, Code, Closed, Full, NotHost, NotSeated, Stale, Unavailable, InvalidSettings,
+    Name, Code, Closed, NotHost, NotSeated, Stale, Unavailable, InvalidSettings,
 }
 
 pub fn lobby_code(seed: u64) -> str {
@@ -94,7 +95,6 @@ pub fn Room.join(mut r: Room, name: str, identity: str) fails { Denied } {
     if identity.is_empty() { fail .NotSeated }
     if r.owner(identity).is_some() { return }
     if r.at.game.is_some() { fail .Closed }
-    if r.at.players.len() >= 24 { fail .Full }
     let display = display_name(name)?
     r.serial += 1
     let player_id = "${r.serial}"
@@ -111,6 +111,7 @@ pub fn Room.configure(mut r: Room, id: str, next: Settings) fails { Denied } {
         next.min_year < 1900 || next.max_year > 2030 || next.min_year > next.max_year ||
         next.catalog.trim().is_empty() { fail .InvalidSettings }
     r.settings = next.clone()
+    r.settings_version += 1
 }
 
 pub fn Room.rematch(mut r: Room, id: str) fails { Denied } {

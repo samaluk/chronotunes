@@ -52,7 +52,6 @@
     "joinPrompt": "¿Ya tienes un código?",
     "panelTitle": "A jugar",
     "invited": "Únete a una sala",
-    "full": "La sala está llena.",
     "guideTitle": "Cómo jugar",
     "guideListen": "Escucha una canción misteriosa",
     "guidePlace": "Ordénala según el año",
@@ -128,7 +127,8 @@
     "disabled": "Desactivado",
     "catalog": "Lista de reproducción",
     "invalid": "Revisa los años y la configuración del juego.",
-    "tooFewSongs": "Amplía el rango de años o cambia la lista. Se necesita una carta por persona y una canción misteriosa."
+    "tooFewSongs": "Amplía el rango de años o cambia la lista. Se necesita una carta por persona y una canción misteriosa.",
+    "edit": "Editar ajustes"
   },
   "game": {
     "round": "Ronda {number}",
@@ -286,7 +286,7 @@
     "yearLabel": "año",
     "noSongsPlayed": "No se jugaron canciones",
     "gameDuration": "El juego duró {duration}",
-    "roundsPlayed": "{count, plural, one {# ronda jugada} other {# rondas jugadas}}",
+    "roundsPlayed": "{count} rondas jugadas",
     "playAgain": "Jugar de nuevo",
     "startingNewGame": "Iniciando nuevo juego...",
     "failedToPlayAgain": "No se pudo jugar de nuevo",
@@ -295,7 +295,8 @@
     "songsOnTimeline": "{count, plural, one {# canción en la línea de tiempo} other {# canciones en la línea de tiempo}}",
     "songs": "{count, plural, one {canción} other {canciones}}",
     "unknownDuration": "Sin datos",
-    "finish": "Ver clasificación"
+    "finish": "Ver clasificación",
+    "oneRound": "1 ronda jugada"
   },
   "network": {
     "offline": "Sin conexión. Esperando la reconexión…",

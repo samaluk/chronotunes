@@ -342,11 +342,9 @@ dialog::backdrop { background: #17191891; }
 .start { justify-content: space-between; gap: 1rem; }
 .start h1 { font-size: clamp(1.65rem, 3vw, 2.1rem); }
 .start p { width: 100%; }
-.settings { padding-top: 1.5rem; border-top: 1px solid var(--stroke); }
 .settings legend { margin-bottom: 1.2rem; }
 .settings fieldset > label:first-of-type { margin-bottom: 1rem; }
 .settings input:disabled, .settings select:disabled { color: var(--ink); -webkit-text-fill-color: var(--ink); opacity: 1; background: var(--raised); }
-.settings .outline { margin-top: 1.4rem; width: 100%; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.35rem; }
 .fields label { align-content: end; }
 .fields input { min-height: 2.8rem; padding-block: .55rem; }
@@ -463,8 +461,8 @@ youtube-audio input { width: 7rem; max-width: 35%; height: 2.5rem; padding: 0; a
   .guide .icon { width: 2.15rem; height: 2.15rem; padding: .45rem; }
   .columns { grid-template-columns: minmax(0, 1fr); }
   .roster { order: 2; }
-  .columns:has(.settings) .roster { order: 0; }
-  .columns:has(.settings) .stage { order: 1; }
+  .columns:has(.settings-summary) .roster { order: 0; }
+  .columns:has(.settings-summary) .stage { order: 1; }
   .score { flex-basis: auto; margin: 0 .8rem 0 auto; }
   .start form { width: auto; }
   .invite { margin-block: .7rem; }
@@ -536,3 +534,13 @@ youtube-audio input { width: 7rem; max-width: 35%; height: 2.5rem; padding: 0; a
 
 .feedback:not(:empty) { width: min(100% - 2rem, 71rem); margin-inline: auto; }
 .visually-hidden { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }
+
+#edit { width: min(34rem, 95vw); max-width: 95vw; max-height: 92dvh; }
+.settings .actions { margin-top: 1rem; }
+.summary-head { display: flex; justify-content: space-between; gap: .75rem; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--stroke); padding-top: 1.3rem; }
+.settings-summary { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .8rem; margin: 0; }
+.settings-summary > div { border-radius: .85rem; background: var(--raised); padding: .8rem 1rem; }
+.settings-summary > div:nth-child(n+7) { grid-column: 1/-1; display: flex; gap: 1rem; align-items: center; justify-content: space-between; background: none; padding: .35rem 0; }
+.settings-summary dt, .earned { font-weight: 650; font-size: .875rem; color: var(--muted); }
+.settings-summary dd { margin: 0; font-weight: 780; overflow-wrap: anywhere; }
+@media (width < 400px) { .settings-summary > div { padding: .7rem; } }

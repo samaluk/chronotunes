@@ -71,7 +71,7 @@ test "settings validate all limits, preserve false switches and freeze once play
         assert (try r.configure("1", bad)) is .Err(.InvalidSettings)
     }
     r.configure("1", saved)?
-    assert r.settings == saved
+    assert r.settings == saved && r.board("1")?.settings_version == 1
     r.start("1", samples(), 57, 100)?
     assert (try r.configure("1", Settings {})) is .Err(.Closed)
     assert (try r.guess("1", "name", "artist")) is .Err(.GuessDisabled)
@@ -118,5 +118,6 @@ test "the target is announced on the reveal and only the next action ends the ga
     }
     assert r.finished()
     assert r.board("2")?.winner == .Some("1")
+    assert r.board("2")?.players[0].timeline.any({ c => c.earned_by == .Placement && c.round == 7 })
     assert r.board("2")?.history.len() == 7
 }

@@ -114,7 +114,17 @@ priv fn roster(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messag
                         v.summary { v => person(mut v, b, m, p, connected) }
                         v.div { v =>
                             v.class("collection")
-                            for song in p.timeline { song_card(mut v, song) }
+                            for card in p.timeline {
+                                let key = match card.earned_by {
+                                    .Initial => "playerTimeline.initial",
+                                    .Bet => "playerTimeline.wonBet",
+                                    .Placement => "playerTimeline.placed",
+                                }
+                                v.div { v =>
+                                    v.small { v => v.class("earned"); v.text(m.t(key)) }
+                                    song_card(mut v, card.song)
+                                }
+                            }
                         }
                     }
                 }
@@ -168,14 +178,12 @@ priv fn flag(mut v: web.View<Control>, key: str, label: str, enabled: bool) {
     }
 }
 
-priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>) {
+priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>, error: str) {
     let s = b.settings
-    let host = b.host == b.me
     v.form { v =>
         v.class("settings")
-        if host { bind_form(mut v, b, .Settings) }
+        bind_form(mut v, b, .Settings)
         v.fieldset { v =>
-            v.disabled(!host)
             v.legend { v => v.text(m.t("settings.title")) }
             v.label { v =>
                 v.text(m.t("settings.catalog"))
@@ -203,11 +211,23 @@ priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Mess
             flag(mut v, "live_bets", m.t("settings.showLiveBets"), s.live_bets)
             flag(mut v, "retraction", m.t("settings.allowBetRetraction"), s.retraction)
         }
-        if host { v.button { v => v.class("outline"); v.text(m.t("common.saveChanges")) } }
+        if error == "settings.invalid" { v.p { v => v.role("alert"); v.text(m.t(error)) } }
+        v.div { v =>
+            v.class("actions")
+            v.button { v => v.type_attr("reset"); v.client_dialog_close("edit"); v.class("quiet"); v.text(m.t("common.cancel")) }
+            v.button { v => v.class("primary"); v.text(m.t("common.saveChanges")) }
+        }
     }
 }
 
-priv fn lobby(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>) {
+priv fn setting(mut v: web.View<Control>, key: str, label: str, value: str) {
+    v.div { v =>
+        v.el("dt") { v => v.text(label) }
+        v.el("dd") { v => v.data("setting", key); v.text(value) }
+    }
+}
+
+priv fn lobby(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>, error: str) {
     v.div { v =>
         v.class("start")
         v.h1 { v => v.text(m.t("lobby.heading")) }
@@ -224,5 +244,36 @@ priv fn lobby(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Message
             if b.players.len() < 2 { v.p { v => v.text(m.t("startGame.needMorePlayers")) } }
         } else { v.p { v => v.text(m.t("startGame.waitingForHost")) } }
     }
-    settings(mut v, b, m, catalogs)
+    let s = b.settings
+    v.div { v =>
+        v.class("summary-head")
+        v.h2 { v => v.text(m.t("settings.title")) }
+        if b.host == b.me {
+            v.button { v => v.class("outline"); v.client_dialog_open("edit"); v.text(m.t("settings.edit")) }
+        }
+    }
+    v.el("dl") { v =>
+        v.class("settings-summary")
+        setting(mut v, "catalog", m.t("settings.catalog"), s.catalog)
+        setting(mut v, "years", m.t("settings.yearRange"), "${s.min_year}–${s.max_year}")
+        setting(mut v, "target", m.t("settings.targetTimelineSize"), "${s.target}")
+        setting(mut v, "coins", m.t("settings.startingCoins"), "${s.coins}")
+        setting(mut v, "turn_seconds", m.t("settings.turnDuration"), "${s.turn_seconds}")
+        setting(mut v, "bet_seconds", m.t("settings.bettingWindow"), "${s.bet_seconds}")
+        for (key, label, enabled) in [
+            ("guessing", "settings.allowGuessTitleArtist", s.guessing),
+            ("live_bets", "settings.showLiveBets", s.live_bets),
+            ("retraction", "settings.allowBetRetraction", s.retraction),
+        ] {
+            setting(mut v, key, m.t(label), m.t(if enabled { "settings.enabled" } else { "settings.disabled" }))
+        }
+    }
+    if b.host == b.me {
+        v.dialog { v =>
+            v.key(guard(b))
+            v.id("edit")
+            v.aria_label(m.t("settings.edit"))
+            settings(mut v, b, m, catalogs, error)
+        }
+    }
 }

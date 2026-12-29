@@ -158,7 +158,6 @@ priv fn respond(meta: http.RequestMeta, req: http.Request, site: Site) -> http.O
     let out = try { route(meta, req, site, m, identity)? } catch {
         chronotunes.Denied.Name => issue_page(req, m, "landing.displayNameLength", 422),
         chronotunes.Denied.Code => issue_page(req, m, "landing.missingRoom", 404),
-        chronotunes.Denied.Full => issue_page(req, m, "landing.full", 409),
         chronotunes.Denied.Closed => issue_page(req, m, "landing.closedRoom", 409),
         chronotunes.Denied.NotSeated | chronotunes.Denied.NotHost => .Reply(http.Response.empty(403)),
         chronotunes.Denied.Stale => .Reply(http.Response.empty(409)),
