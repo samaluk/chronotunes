@@ -114,11 +114,15 @@ def button(page, text):
     return page.get_by_role("button", name=text, exact=True)
 
 
-def snapshot(page):
+def room_frame(page):
     code = urlsplit(page.url).path.rsplit("/", 1)[-1]
     response = page.request.get(f"/rooms/{code}")
     assert response.ok, response.status
-    return response.json()["board"]
+    return response.json()
+
+
+def snapshot(page):
+    return room_frame(page)["board"]
 
 
 def enter(profile, name, code=None):
