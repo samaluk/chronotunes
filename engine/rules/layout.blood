@@ -1,0 +1,40 @@
+namespace chronotunes
+
+// React still mounts the localized controls, error boundaries and SDK ports.
+// Keep those subtrees out of the web arena until the DOM host replaces them.
+pub struct Layout {
+    view: web.View<web.NoMsg>,
+    slots: Map<u32,Node>,
+}
+
+priv fn layout() -> Layout {
+    Layout { view: web.View.new<web.NoMsg>(), slots: Map.new<u32,Node>() }
+}
+
+pub fn Layout.begin(mut l: Layout, tag: str, cls: str) {
+    let _ = l.view.open(tag)
+    if !cls.is_empty() { l.view.attr("class",cls) }
+}
+
+pub fn Layout.slot(mut l: Layout, move content: Node) {
+    let id = l.view.open("slot")
+    l.slots.insert(id,move content)
+    l.view.close()
+}
+
+pub fn Layout.tree(l: Layout, at: u64) -> Node {
+    let node = l.view.nodes[at]
+    if node.value == "slot" { return l.slots.get(node.id) catch { std.NotFound { .. } => empty() } }
+    let result = el(node.value,"",[])
+    for a in l.view.attrs {
+        if a.node != node.id { continue }
+        if a.name == "class" { result.body = a.val.clone() }
+        else { result.props.insert(a.name.clone(),a.val.clone()) }
+    }
+    for i in (at+1)..l.view.nodes.len() {
+        let parent = l.view.nodes[i].parent
+        if parent < node.id { break }
+        if parent == node.id { result.children.push(l.tree(i)) }
+    }
+    result
+}

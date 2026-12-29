@@ -14,6 +14,8 @@ priv struct Screen {
     archived: Option<bool>,
     host: Option<bool>,
     recovering: Option<bool>,
+    member: Option<bool>,
+    ready: Option<bool>,
 }
 
 priv fn resume_button(busy: bool) -> Node {
@@ -23,15 +25,20 @@ priv fn resume_button(busy: bool) -> Node {
     ])
 }
 
-priv fn round_content(s: Screen, phase: str) -> Node {
+priv fn round_content(s: Screen) -> Node {
+    let content = if s.phase == .Some(.Resolved) { el("port","resolved",[]) }
+        else { stage(Stage {
+            phase:s.phase ?? .Placing, ready:s.ready == .Some(true), member:s.member == .Some(true),
+            mine:s.mine == .Some(true), open:false, track:.None
+        }) }
     if s.phase == .Some(.Placing) && s.seated == .Some(true) && s.host == .Some(true) && s.mine == .Some(false) {
-        return div("space-y-4",[el("port",phase,[]),resume_button(s.recovering == .Some(true))])
+        return div("space-y-4",[move content,resume_button(s.recovering == .Some(true))])
     }
-    if s.phase == .Some(.Resolved) || s.seated != .Some(false) { return el("port",phase,[]) }
+    if s.phase == .Some(.Resolved) || s.seated != .Some(false) { return content }
     if s.archived == .Some(true) {
         return div("space-y-4",[
             para("text-muted-foreground text-sm",msg("game.departedTurn")).attr("role","status"),
-            el("port",phase,[])
+            move content
         ])
     }
     div("space-y-4 text-center",[
@@ -57,16 +64,24 @@ priv fn screen(s: Screen) -> Node {
         ])
     }
     if finished { return div("w-full space-y-4",[el("ErrorBoundary","",[el("port","standings",[])])]) }
-    let phase = match (s.phase ?? .Placing) { .Placing => "placing", .Betting => "betting", .Resolved => "resolved" }
-    div("w-full space-y-4",[
-        el("ErrorBoundary","",[
-            if s.selected { el("port","collection",[]) } else { empty() },
-            el("port","roster",[]),el("port","header",[])
-        ]),
-        el("ErrorBoundary","",[div("w-full",[
-            div("overflow-hidden rounded-xl border bg-card",[div("fade-in animate-in p-6",[round_content(s,phase)])])
-        ])])
-    ])
+    let page = layout()
+    page.begin("div","w-full space-y-4")
+    page.begin("ErrorBoundary","")
+    if s.selected { page.slot(el("port","collection",[])) }
+    page.slot(el("port","roster",[]))
+    page.slot(el("port","header",[]))
+    page.view.close()
+    page.begin("ErrorBoundary","")
+    page.begin("div","w-full")
+    page.begin("div","overflow-hidden rounded-xl border bg-card")
+    page.begin("div","fade-in animate-in p-6")
+    page.slot(round_content(s))
+    page.view.close()
+    page.view.close()
+    page.view.close()
+    page.view.close()
+    page.view.close()
+    page.tree(0)
 }
 
 @derive(std.Json)
