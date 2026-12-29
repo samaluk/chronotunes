@@ -1,0 +1,193 @@
+{
+  "common": {
+    "cancel": "Cancelar",
+    "skipToContent": "Saltar al contenido",
+    "saveChanges": "Guardar cambios",
+    "returnHome": "Volver al inicio",
+    "you": "(Tú)",
+    "newSong": "Nueva canción"
+  },
+  "landing": {
+    "tagline": "Un juego de cronología musical",
+    "description": "Escucha, ordena las canciones por año y completa tu línea de tiempo antes que tus amigos.",
+    "displayNameLabel": "Nombre para mostrar",
+    "displayNamePlaceholder": "Ingresa tu nombre…",
+    "createGame": "Crear juego",
+    "joinGame": "Unirse al juego",
+    "lobbyCodeLabel": "Código de sala",
+    "displayNameLength": "El nombre debe tener entre 1 y 20 caracteres",
+    "storageUnavailable": "No se puede acceder al almacenamiento del navegador. Permite el acceso y vuelve a intentarlo para usar tu sesión.",
+    "missingRoom": "No hay ninguna sala con ese código.",
+    "openSeat": "Volver a la sala",
+    "closedRoom": "Este juego ya comenzó.",
+    "heading": "¿De qué año",
+    "joinPrompt": "¿Ya tienes un código?",
+    "panelTitle": "A jugar",
+    "invited": "Únete a una sala",
+    "guideTitle": "Cómo jugar",
+    "guideListen": "Escucha una canción misteriosa",
+    "guidePlace": "Ordénala según el año",
+    "guideBet": "Apuesta una moneda para ganar la carta",
+    "accent": "es la canción?"
+  },
+  "lobby": {
+    "otherTab": "Esta partida está abierta en otra pestaña. Ciérrala para jugar aquí.",
+    "share": "Compartir",
+    "copyCode": "Copiar código",
+    "leave": "Salir",
+    "leftLobby": "Salió de la sala",
+    "lobbyCode": "Código de sala",
+    "heading": "Sala de juego",
+    "confirmLeave": "¿Quieres salir del juego?",
+    "exitDetail": "Al salir perderás tu lugar. Si quieres volver más tarde, cierra la pestaña."
+  },
+  "players": {
+    "title": "Jugadores",
+    "host": "Anfitrión",
+    "coins": "{count} monedas",
+    "cards": "{count} cartas",
+    "turn": "TURNO",
+    "online": "En línea",
+    "away": "Sin conexión",
+    "transfer": "Cambiar anfitrión",
+    "makeHost": "Dar el control a {name}",
+    "goal": "Meta de {target} cartas"
+  },
+  "startGame": {
+    "waitingForHost": "Esperando a que el anfitrión inicie el juego…",
+    "startGame": "Iniciar juego",
+    "needMorePlayers": "Se necesitan al menos 2 jugadores para iniciar"
+  },
+  "settings": {
+    "title": "Configuración del juego",
+    "targetTimelineSize": "Tamaño objetivo de línea temporal",
+    "startingCoins": "Monedas iniciales",
+    "turnDuration": "Turno (segundos)",
+    "bettingWindow": "Apuestas (segundos)",
+    "yearRange": "Rango de años",
+    "minimumYear": "Año mínimo",
+    "maximumYear": "Año máximo",
+    "allowGuessTitleArtist": "Adivinar título y artista",
+    "showLiveBets": "Mostrar apuestas en vivo",
+    "allowBetRetraction": "Permitir cancelar apuestas sin confirmar",
+    "enabled": "Activado",
+    "disabled": "Desactivado",
+    "catalog": "Lista de reproducción",
+    "invalid": "Revisa los años y la configuración del juego.",
+    "tooFewSongs": "Amplía el rango de años o cambia la lista. Se necesita una carta por persona y una canción misteriosa.",
+    "edit": "Editar ajustes"
+  },
+  "game": {
+    "round": "Ronda {number}",
+    "yourTurn": "Tu turno",
+    "playersTurn": "Turno de {name}",
+    "departedTurn": "El jugador salió después de colocar la canción. Las apuestas siguen contando según la línea de tiempo original.",
+    "resumeRound": "Continuar sin los jugadores desconectados",
+    "skip": "Saltar esta canción"
+  },
+  "placing": {
+    "beforeYear": "Antes de {year}",
+    "afterYear": "Después de {year}",
+    "betweenYears": "Entre {year1} y {year2}",
+    "emptyTimeline": "Colocar en la línea temporal",
+    "confirmPlacement": "Confirmar colocación",
+    "keys": "Elige una posición con ↑ y ↓ y pulsa Intro."
+  },
+  "betting": {
+    "placeYourBet": "¡Haz tu apuesta!",
+    "otherPlayersBetting": "Otros jugadores apostando",
+    "notEnoughCoins": "No tienes suficientes monedas para apostar",
+    "yourBetLocked": "¡Tu apuesta está bloqueada!",
+    "turnPlayerPickWithName": "Selección de {name}",
+    "slotTaken": "Otra persona confirmó esta posición. Elige otra o pasa.",
+    "declineBet": "No apostar",
+    "noBet": "No apostar",
+    "confirmBet": "Confirmar apuesta",
+    "passHint": "Pasaste. Puedes elegir una posición si cambias de opinión.",
+    "cancel": "Borrar selección"
+  },
+  "phase": {
+    "placing": "Colocando",
+    "betting": "Apostando",
+    "resolved": "Resultados"
+  },
+  "timer": {
+    "timeRemaining": "Tiempo restante",
+    "timeUp": "Se acabó el tiempo",
+    "allBetsIn": "¡Todas las apuestas están listas!",
+    "resolveRound": "Resolver ronda",
+    "waitingForBets": "Esperando a que todos los jugadores apuesten…"
+  },
+  "results": {
+    "correct": "¡Correcto!",
+    "incorrect": "Incorrecto",
+    "placementCorrect": "¡Colocación correcta!",
+    "placementIncorrect": "Colocación incorrecta",
+    "theSongWas": "La canción era",
+    "cardAwards": "Cartas ganadas",
+    "noCardsAwarded": "No se otorgaron cartas esta ronda",
+    "bettingResults": "Apuestas",
+    "betResultWon": "Ganó",
+    "betResultLost": "Perdió",
+    "startNextRound": "Iniciar siguiente ronda",
+    "waitingForHost": "Esperando a que el anfitrión inicie la siguiente ronda…",
+    "departedPlayer": "El jugador que salió",
+    "title": "Título",
+    "artist": "Artista",
+    "correctSlot": "Posición correcta · {slot}",
+    "cardWon": "+1 carta"
+  },
+  "gameOver": {
+    "winnerLeft": "La persona que ganó salió de la sala.",
+    "winner": "Ganador",
+    "finalStandings": "Clasificación final",
+    "songHistory": "Historial de canciones",
+    "gameDuration": "El juego duró {duration}",
+    "roundsPlayed": "{count} rondas jugadas",
+    "playAgain": "Jugar de nuevo",
+    "finish": "Ver clasificación",
+    "oneRound": "1 ronda jugada"
+  },
+  "network": {
+    "offline": "Sin conexión. Esperando la reconexión…",
+    "connecting": "Conectando…",
+    "hostLost": "El anfitrión se desconectó. Habrá un nuevo anfitrión en {seconds} s.",
+    "queued": "Sin conexión. Cambiaremos el idioma cuando vuelvas a conectarte."
+  },
+  "error": {
+    "unexpectedError": "Ocurrió un error inesperado. Por favor intenta de nuevo o recarga la página.",
+    "stale": "El juego cambió antes de recibir la acción. Revisa tu selección e inténtalo de nuevo.",
+    "failed": "No se pudo realizar esa acción. Revisa el turno e inténtalo de nuevo."
+  },
+  "notFound": {
+    "description": "La página que buscas no existe o se ha movido."
+  },
+  "theme": {
+    "toggle": "Cambiar tema"
+  },
+  "locale": {
+    "failed": "No se pudo cambiar el idioma. Inténtalo de nuevo.",
+    "saved": "Idioma actualizado."
+  },
+  "playerTimeline": {
+    "placed": "Colocada",
+    "wonBet": "Ganada en una apuesta",
+    "initial": "Carta inicial"
+  },
+  "player": {
+    "loadingAudio": "Cargando audio…",
+    "playingAudio": "Reproduciendo",
+    "tapToEnableAudio": "Toca para activar el audio",
+    "videoUnavailable": "Video no disponible",
+    "mute": "Silenciar",
+    "unmute": "Activar el sonido",
+    "volume": "Volumen"
+  },
+  "guess": {
+    "heading": "Adivina el título y el artista",
+    "send": "Enviar respuesta",
+    "rules": "Una respuesta por persona. Si acierta quien tiene el turno, gana una moneda. Si no, gana una la primera persona que acierte y pierden una quienes hayan fallado antes.",
+    "invalid": "Escribe el título y el artista.",
+    "submitted": "Respuesta guardada. Verás el resultado al revelar la canción."
+  }
+}

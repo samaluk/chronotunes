@@ -1,0 +1,10 @@
+Package {
+    name: "preferences"
+    entry: "preferences.root"
+    ffi: Ffi { symbols: ["bw_*"] }
+    caps: []
+    deps: [
+        Dep { name: "welcome", source: .Path { path: "../welcome" } }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "49f7dca595840836a4edbdd2894113de9f5e3cd0", path: "pkg/web" } }
+    ]
+}

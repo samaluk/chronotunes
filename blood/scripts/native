@@ -24,5 +24,7 @@ fi
 "$compiler" lint --frozen
 "$compiler" test --frozen --engine native --timeout 300 "$@"
 mkdir -p build
+"$compiler" build preferences.root --frozen --dev --opt z --lto off --emit cdylib \
+  --target wasm32-unknown-unknown -o build/preferences.wasm
 "$compiler" build party.main --frozen --dev --opt 0 --lto off -o build/chronotunes
 python3 -B tests/protocol.py

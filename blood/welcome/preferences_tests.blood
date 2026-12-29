@@ -1,0 +1,95 @@
+namespace welcome
+
+priv fn labels(lang: str) -> Messages {
+    Messages { lang: lang.clone(), copy: Map.new<str, Map<str, str>>() }
+}
+
+test "preferences hold exactly one language change across an interrupted request" {
+    let s = state(Page { messages: labels("es"), entry: .Some(Entry { name: "Ana" }) })
+    let cmds = web.Cmds.new<Action>()
+    assert handle(mut s, .Language, web.Event.empty(), mut cmds)
+    assert !handle(mut s, .Language, web.Event.empty(), mut cmds)
+    assert cmds.host.len() == 1 && cmds.host[0].kind == web.CMD_FETCH
+    assert notify(mut s, .FetchErr(LANGUAGE, "offline"), mut cmds)
+    assert !handle(mut s, .Language, web.Event.empty(), mut cmds)
+    assert s.page.messages.lang == "es"
+    cmds.clear()
+    assert notify(mut s, .FetchOk(HEALTH, web.FetchReply { status: 204, body: "" }), mut cmds)
+    assert cmds.host.len() == 2 && cmds.host[1].kind == web.CMD_FETCH
+    assert notify(mut s, .FetchOk(LANGUAGE, web.FetchReply { status: 200, body: std.json.encode(labels("en")) }), mut cmds)
+    assert s.page.messages.lang == "en"
+    assert s.page.entry is .Some(entry) && entry.name == "Ana"
+}
+
+test "failed language saves remain retryable and do not change the page" {
+    let s = state(Page { messages: labels("en") })
+    let cmds = web.Cmds.new<Action>()
+    for response in [
+        web.FetchReply { status: 403, body: "" },
+        web.FetchReply { status: 409, body: "" },
+        web.FetchReply { status: 200, body: "invalid" },
+        web.FetchReply { status: 200, body: std.json.encode(labels("en")) },
+    ] {
+        assert handle(mut s, .Language, web.Event.empty(), mut cmds)
+        assert notify(mut s, .FetchOk(LANGUAGE, response.clone()), mut cmds)
+        assert s.page.messages.lang == "en"
+    }
+}
+
+test "a language conflict before the room stream attaches leaves the table interactive" {
+    let s = state(Page { messages: labels("en"), code: "ABCDEF", tab: "live" })
+    let cmds = web.Cmds.new<Action>()
+    assert handle(mut s, .Language, web.Event.empty(), mut cmds)
+    cmds.clear()
+    assert notify(mut s, .FetchOk(LANGUAGE, web.FetchReply { status: 409, body: "" }), mut cmds)
+    assert cmds.host.is_empty()
+    assert !handle(mut s, .Language, web.Event.empty(), mut cmds)
+    assert notify(mut s, .FetchOk(HEALTH, web.FetchReply { status: 204, body: "" }), mut cmds)
+    assert cmds.host.len() == 2 && cmds.host[1].kind == web.CMD_FETCH
+    assert std.text.from_utf8_lossy(cmds.host[1].payload) == "POST\n/language\nlang=es&code=ABCDEF&tab=live&labels=1"
+}
+
+test "a queued language change waits through healthy probes until its room tab reattaches" {
+    let s = state(Page { messages: labels("en"), code: "ABCDEF", tab: "live" })
+    let cmds = web.Cmds.new<Action>()
+    assert notify(mut s, .FetchErr(HEALTH, "offline"), mut cmds)
+    assert handle(mut s, .Language, web.Event.empty(), mut cmds)
+    for status in [409u32, 409u32, 200u32] {
+        cmds.clear()
+        assert notify(mut s, .FetchOk(HEALTH, web.FetchReply { status: 204, body: "" }), mut cmds)
+        let requests = [cmd.req_id for cmd in cmds.host if cmd.kind == web.CMD_FETCH]
+        assert requests.len() == 1 && requests[0] == LANGUAGE
+        cmds.clear()
+        assert !notify(mut s, .FetchOk(HEALTH, web.FetchReply { status: 204, body: "" }), mut cmds)
+        assert !cmds.host.any({ cmd => cmd.kind == web.CMD_FETCH })
+        assert s.page.messages.lang == "en"
+        let body = if status == 200 { std.json.encode(labels("es")) } else { "" }
+        assert notify(mut s, .FetchOk(LANGUAGE, web.FetchReply { status, body }), mut cmds)
+        if status == 409 {
+            assert !cmds.host.any({ cmd => cmd.kind == web.CMD_SET_ATTR_SEL })
+            cmds.clear()
+            assert !handle(mut s, .Language, web.Event.empty(), mut cmds)
+            assert cmds.host.is_empty()
+        }
+    }
+    assert s.page.messages.lang == "es"
+    cmds.clear()
+    let _ = notify(mut s, .FetchOk(HEALTH, web.FetchReply { status: 204, body: "" }), mut cmds)
+    assert !cmds.host.any({ cmd => cmd.kind == web.CMD_FETCH })
+}
+
+test "an interrupted language change freezes the table only after a failed health probe" {
+    let s = state(Page { messages: labels("es"), tab: "live" })
+    let cmds = web.Cmds.new<Action>()
+    assert handle(mut s, .Language, web.Event.empty(), mut cmds)
+    cmds.clear()
+    assert notify(mut s, .FetchErr(LANGUAGE, "offline"), mut cmds)
+    assert cmds.host.is_empty()
+    assert notify(mut s, .FetchErr(HEALTH, "offline"), mut cmds)
+    assert cmds.host.len() == 2 && cmds.host[1].kind == web.CMD_SET_ATTR_SEL
+    assert std.text.from_utf8_lossy(cmds.host[1].payload) == "#table\ninert\n"
+    cmds.clear()
+    assert notify(mut s, .FetchOk(HEALTH, web.FetchReply { status: 204, body: "" }), mut cmds)
+    assert cmds.host.len() == 3 && cmds.host[2].kind == web.CMD_FETCH
+    assert std.text.from_utf8_lossy(cmds.host[1].payload) == "#table\ninert"
+}

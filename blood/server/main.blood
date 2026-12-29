@@ -2,12 +2,13 @@ namespace party
 
 priv fn serve(db: str, sample: bool, port: u16)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Random }
-    fails { sql.Error, std.sys.IoError, http.RouteConflict, Admin } {
+    fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict, Admin } {
     if port == 0 { fail Admin.Usage }
+    let site = site(sample)?
     let grace: i64 = if sample { 1200 } else { 30_000 }
     provide {
         sql.sqlite.Open(db.clone(), .{}), http.SseHub.Memory(.{}), http.WorkerLane.None, http.PipeLane.None,
-        Live, Routes(port, grace), Pulse(grace)
+        Live(site.en, site.es), Routes(port, grace, site), Pulse(grace)
     } {
         initialize(sample)?
         let demo = std.json.encode(demo_songs(sample))

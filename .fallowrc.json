@@ -6,6 +6,7 @@
     "src/i18n/request.ts"
   ],
   "ignorePatterns": [
+    "blood/web/**",
     "scripts/**",
     "convex/_generated/**",
     "doctor.config.ts"
