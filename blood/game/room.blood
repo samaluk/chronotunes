@@ -1,0 +1,119 @@
+namespace chronotunes
+
+@derive(std.Json, Eq, Show)
+pub struct Settings {
+    pub target: i64 = 10,
+    pub coins: i64 = 3,
+    pub turn_seconds: i64 = 30,
+    pub bet_seconds: i64 = 15,
+    pub min_year: i64 = 1950,
+    pub max_year: i64 = 2025,
+    pub guessing: bool = true,
+    pub retraction: bool = true,
+    pub catalog: str = "Demo",
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Song {
+    pub title: str,
+    pub artist: str,
+    pub year: i64,
+    @std.Json(rename: "youtubeVideoId") pub video: str,
+}
+
+@derive(std.Json)
+pub struct Room {
+    pub code: str,
+    pub host: str,
+    pub settings: Settings,
+    pub at: Position,
+    priv owners: Map<str, str>,
+    priv serial: u64 = 0,
+    pub generation: u64 = 1,
+    pub began: i64 = 0,
+    pub phase_start: i64 = 0,
+    pub ended: i64 = 0,
+    pub dealt: Vec<Song> = [],
+    pub history: Vec<Song> = [],
+    pub guesses: Vec<Guess> = [],
+}
+
+@derive(Copy, Eq, Show)
+pub enum Denied {
+    Name, Code, Closed, NotHost, NotSeated, Unavailable, InvalidSettings,
+}
+
+pub fn lobby_code(seed: u64) -> str {
+    let alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    let result: str = ""
+    for i in 0..6 {
+        let index = (seed >> (5 * i)) & 31
+        result.push(alphabet[index..index+1])
+    }
+    result
+}
+
+priv fn display_name(raw: str) -> str fails { Denied } {
+    let name = raw.trim()
+    let units: u64 = 0
+    for c in name.chars() {
+        if c < 32 || c == 127 { fail .Name }
+        units += if c > 0xffff { 2 } else { 1 }
+    }
+    if units == 0 || units > 20 { fail .Name }
+    name
+}
+
+pub fn Room.new(code: str, name: str, identity: str) -> Room fails { Denied } {
+    let settings = Settings {}
+    let room = Room {
+        code: code.clone(), host: "1", owners: Map.new<str, str>(),
+        at: Position { target_timeline_size: settings.target, players: [], game: .None, round: .None },
+        settings,
+    }
+    room.join(name, identity)?
+    room
+}
+
+pub fn Room.owner(r: Room, identity: str) -> Option<str> {
+    r.owners.lookup(identity)
+}
+
+pub fn Room.join(mut r: Room, name: str, identity: str) fails { Denied } {
+    if identity.is_empty() { fail .NotSeated }
+    if r.owner(identity).is_some() { return }
+    if r.at.game.is_some() { fail .Closed }
+    let display = display_name(name)?
+    r.serial += 1
+    let player_id = "${r.serial}"
+    r.owners.insert(identity.clone(), player_id.clone())
+    r.at.players.push(Player { player_id, name: display, coins: 0, timeline: [] })
+}
+
+pub fn Room.configure(mut r: Room, id: str, next: Settings) fails { Denied } {
+    r.require_host(id)?
+    if r.at.game.is_some() { fail .Closed }
+    if next.target < 5 || next.target > 15 || next.coins < 1 || next.coins > 10 ||
+        next.turn_seconds < 15 || next.turn_seconds > 120 || next.bet_seconds < 5 || next.bet_seconds > 60 ||
+        next.min_year < 1900 || next.max_year > 2030 || next.min_year > next.max_year ||
+        next.catalog.trim().is_empty() { fail .InvalidSettings }
+    r.settings = next.clone()
+}
+
+pub fn Room.rematch(mut r: Room, id: str) fails { Denied } {
+    r.require_host(id)?
+    if !r.finished() { fail .Closed }
+    r.at.game = .None
+    r.at.round = .None
+    for p in mut r.at.players {
+        p.timeline = []
+        p.coins = 0
+    }
+    r.dealt = []
+    r.history = []
+    r.guesses = []
+    r.generation += 1
+    r.began = 0
+    r.ended = 0
+    r.phase_start = 0
+}

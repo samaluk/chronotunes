@@ -1,0 +1,55 @@
+namespace chronotunes
+
+/// Keep the ordered verdicts, never a player's free text.
+@derive(std.Json, Eq, Show)
+pub struct Guess {
+    pub player_id: str,
+    pub correct: bool,
+    pub delta: i64 = 0,
+}
+
+priv fn canonical(text: str) -> str {
+    let out: str = ""
+    for c in text.chars() {
+        let ch = std.text.fold_char(c)
+        if !std.text.is_alphanumeric(ch) { continue }
+        match ch {
+            'á' | 'à' | 'ä' | 'â' | 'ã' => out.push("a"),
+            'é' | 'è' | 'ë' | 'ê' => out.push("e"),
+            'í' | 'ì' | 'ï' | 'î' => out.push("i"),
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => out.push("o"),
+            'ú' | 'ù' | 'ü' | 'û' => out.push("u"),
+            _ => std.text.push_char(mut out, ch),
+        }
+    }
+    out
+}
+
+pub fn Room.guess(mut r: Room, id: str, title: str, artist: str) fails { Rejection } {
+    if !r.settings.guessing { fail .GuessDisabled }
+    let .Some(round) = r.at.round else { fail .RoundMissing }
+    if round.phase == .Resolved || r.finished() { fail .WrongPhase }
+    let _ = seat(r.at, id)?
+    if r.guesses.any({ g => g.player_id == id }) { fail .GuessSubmitted }
+    if title.len() > 800 || artist.len() > 800 || title.trim().is_empty() || artist.trim().is_empty() { fail .GuessInvalid }
+    let answer = r.song(round.track.track_id)?
+    let correct = canonical(title) == canonical(answer.title) && canonical(artist) == canonical(answer.artist)
+    r.guesses.push(Guess { player_id: id.clone(), correct })
+}
+
+priv fn settle_guesses(mut r: Room) fails { Rejection } {
+    let .Some(round) = r.at.round.clone() else { fail .RoundMissing }
+    let .Some(result) = round.resolution.clone() else { fail .WrongPhase }
+    let turn_won = r.guesses.any({ g => g.player_id == round.turn_player_id && g.correct })
+    for guess in mut r.guesses {
+        if (guess.player_id == round.turn_player_id) != turn_won { continue }
+        let .Some(i) = r.at.player_index(guess.player_id) else { continue }
+        if guess.correct { guess.delta = 1 }
+        else if r.at.players[i].coins > 0 { guess.delta = -1 }
+        r.at.players[i].coins += guess.delta
+        result.coin_deltas.push(CoinDelta { player_id: guess.player_id.clone(), delta: guess.delta })
+        if guess.correct { break }
+    }
+    round.resolution = .Some(move result)
+    r.at.round = .Some(move round)
+}

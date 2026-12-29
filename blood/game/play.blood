@@ -1,0 +1,77 @@
+namespace chronotunes
+
+pub fn Room.require_host(r: Room, id: str) fails { Denied } {
+    if r.host != id || r.at.player_index(id).is_none() { fail .NotHost }
+}
+
+pub fn Room.finished(r: Room) -> bool {
+    r.at.game is .Some(g) && g.status == .Finished
+}
+
+pub fn Room.song(r: Room, id: str) -> Song fails { Rejection } {
+    for piece in r.dealt { if piece.video == id { return piece.clone() } }
+    for piece in r.history { if piece.video == id { return piece.clone() } }
+    fail .TrackMissing
+}
+
+pub fn Room.start(mut r: Room, id: str, catalog: Vec<Song>, seed: u64, now: i64) fails { Denied, Rejection } {
+    r.require_host(id)?
+    let random = seed
+    let order = [p.player_id.clone() for p in r.at.players]
+    let n = order.len()
+    while n > 1 {
+        order.swap(n - 1, pick(mut random, n))
+        n -= 1
+    }
+    let songs = draw_songs(r, catalog, random, order.len() + 1)
+    start_game(mut r.at, order, [as_track(s) for s in songs], r.settings.coins)?
+    r.at.target_timeline_size = r.settings.target
+    r.history.push(songs.pop() catch { std.NotFound => fail .TrackMissing })
+    r.dealt = move songs
+    r.began = now
+    r.phase_start = now
+}
+
+pub fn Room.preview(mut r: Room, id: str, index: i64) fails { Rejection } {
+    let .Some(round) = r.at.round else { fail .RoundMissing }
+    if round.phase == .Placing { preview_placement(mut r.at, id, index)? }
+    else { preview_bet(mut r.at, id, index)? }
+}
+
+pub fn Room.confirm(mut r: Room, id: str, index: i64, now: i64) fails { Rejection } {
+    let .Some(round) = r.at.round else { fail .RoundMissing }
+    if round.phase == .Placing {
+        submit_placement(mut r.at, id, .Some(index))?
+        r.phase_start = now
+    } else {
+        lock_bet(mut r.at, id, .Some(index))?
+    }
+}
+
+pub fn Room.pass(mut r: Room, id: str, expected: Option<i64>) fails { Rejection } {
+    decline_bet(mut r.at, id, expected)?
+}
+
+pub fn Room.cancel(mut r: Room, id: str, index: i64) fails { Rejection } {
+    if !r.settings.retraction { fail .RetractionDisabled }
+    cancel_bet(mut r.at, id, .Some(index))?
+}
+
+pub fn Room.resolve(mut r: Room, id: str, now: i64) fails { Denied, Rejection } {
+    r.require_host(id)?
+    resolve_round(mut r.at)?
+    settle_guesses(mut r)?
+    r.phase_start = now
+}
+
+pub fn Room.advance(mut r: Room, id: str, action: Advance, catalog: Vec<Song>, seed: u64, now: i64)
+    fails { Denied, Rejection } {
+    r.require_host(id)?
+    let drawn = draw_songs(r, catalog, seed, 1)
+    let track: Option<Track> = if drawn.is_empty() { .None } else { .Some(as_track(drawn[0])) }
+    advance(mut r.at, action, track)?
+    if r.finished() { r.ended = now; return }
+    r.history.push(drawn[0].clone())
+    r.guesses = []
+    r.phase_start = now
+}

@@ -1,0 +1,36 @@
+namespace chronotunes
+
+/// SplitMix64, seeded by the server for each draw.
+@overflow(wrap)
+priv fn pick(mut state: u64, count: u64) -> u64 {
+    state += 0x9e3779b97f4a7c15
+    let z: u64 = state
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+    (((z ^ (z >> 31)) >> 32) * count) >> 32
+}
+
+priv fn as_track(s: Song) -> Track { Track { track_id: s.video.clone(), year: s.year } }
+
+/// Sample without replacement. Keep the exact catalog records that passed the year filter.
+priv fn draw_songs(r: Room, catalog: Vec<Song>, seed: u64, count: u64) -> Vec<Song> {
+    let seen = Set.new<str>()
+    for song in r.dealt { let _ = seen.insert(song.video.clone()) }
+    for song in r.history { let _ = seen.insert(song.video.clone()) }
+    let pool: Vec<u64> = []
+    for i in 0..catalog.len() {
+        let song = catalog[i]
+        if song.year < r.settings.min_year || song.year > r.settings.max_year { continue }
+        if seen.insert(song.video.clone()) { pool.push(i) }
+    }
+    let random = seed
+    let songs: Vec<Song> = []
+    let remaining = pool.len()
+    while remaining > 0 && songs.len() < count {
+        let i = pick(mut random, remaining)
+        remaining -= 1
+        pool.swap(i, remaining)
+        songs.push(catalog[pool[remaining]].clone())
+    }
+    songs
+}
