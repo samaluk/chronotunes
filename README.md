@@ -1,129 +1,157 @@
 # ChronoTunes
 
-ChronoTunes is a browser-based multiplayer music timeline game. Players listen to a
-track and place it in chronological order on their timeline while other players can
-bet on the result. It is an independent project inspired by the format of music
-timeline party games.
+Place a mystery song on your timeline. If you miss, the other players can win
+the card by betting on the right slot. The first timeline to reach the target
+wins. See [how to play](GAME_INSTRUCTIONS.md) for scoring and ties.
 
-ChronoTunes is not affiliated with, endorsed by, or sponsored by Hitster or its
-publisher. Hitster is a trademark of its respective owner. Spotify and YouTube are
-separate services and trademarks of their respective owners; ChronoTunes does not
-include or redistribute their audio. Playback uses links to publicly available
-YouTube videos.
+ChronoTunes runs a native [Blood](https://github.com/anomalyco/blood) server
+with SQLite and server-sent events. It renders the game with
+[blood-web](https://github.com/anomalyco/blood-web). Spanish is the default
+language. Choose **English** in the header to switch.
 
-## Getting started
+## Try a game locally
 
-```bash
+Install [mise](https://mise.jdx.dev/), Git, Python 3.11 or newer, Clang and
+LLD. On Ubuntu, the host packages are `git python3 clang lld`. Review
+[the pinned tools](mise.toml), then run these commands from the repository
+root with mise on your path.
+
+```sh
+mise trust
 mise install
-hk install --global --mise
-pnpm install
-pitchfork start --group dev
+blood/scripts/native
+blood/build/chronotunes serve --sample
 ```
 
-The global hk hooks are a no-op outside repositories with an `hk.pkl` file. The mise launcher
-makes Git use the hk version pinned by each repository's `mise.toml`; see the
-[hk mise integration guide](https://hk.jdx.dev/mise_integration.html#make-tools-available-to-git).
+Open [127.0.0.1:38990](http://127.0.0.1:38990/), enter a name and create a
+game. Open a private window or a second browser profile on the same machine
+and join with the six-character code. Two tabs sharing a cookie use the same
+seat. Start the game from the host window.
 
-Activate mise in your shell so the repository's pinned versions are on PATH. If the
-`vp` CLI is missing, prefix the Vite+ commands with `pnpm exec` after installing dependencies.
+Sample mode uses eight fictional songs and simulates playback silently. It
+needs no provider credentials. To play with the independent demo catalog and
+the YouTube IFrame Player, stop the sample server with Ctrl+C and run
+`blood/build/chronotunes serve`. Each browser handles its own audio.
 
-The hook configuration requires hk v2. When upgrading an existing checkout, run `mise install`
-followed by `hk install --global --mise` to replace existing hooks that may still point directly
-to hk v1. Installing a new version alone does not rewrite an already-installed launcher.
+| Mode | Default SQLite file | Playback |
+| --- | --- | --- |
+| `--sample` | `chronotunes-sample.db` | Local SDK double |
+| Standard | `chronotunes.db` | YouTube |
 
-Pre-commit stages formatter and linter fixes while preserving unstaged edits. Manual `hk fix`
-runs leave fixes unstaged for review; add `--stage` to stage them explicitly.
+Use `--port` to change the listening port and `--db` to choose a database.
+Reuse the same mode and database to resume a game. Each database records its
+mode. Keep the server's working directory at the repository root or inside
+`blood/` so it can read the messages, web assets and built preferences module.
 
-Open `http://localhost:3000` in your browser.
+## Play across devices
 
-Pitchfork starts Convex first, then launches Next.js after Convex has pushed the
-functions. A fresh checkout uses a local Convex deployment. If your checkout is
-linked to Convex Cloud, run `vp exec convex deployment select local` before starting
-the local stack. Seed the demo catalog after the backend is ready:
+By default the server listens on `127.0.0.1` and accepts only local HTTP
+requests. On a trusted LAN, replace the example IP in both flags with the
+server's IPv4 address. Everyone on the same network can then open the URL
+printed by the server.
 
-```bash
-vp run convex:seed
+```sh
+blood/build/chronotunes serve --bind 192.168.1.10 --port 3000 \
+  --public-origin http://192.168.1.10:3000
 ```
 
-Stop both daemons with `pitchfork stop --group dev`.
+On a LAN over plain HTTP, select the lobby code or invite link and copy it
+manually. Both fields are reachable with Tab. HTTPS and loopback addresses
+keep the **Copy Code** and **Share** buttons.
 
-## Checks and tests
+For HTTPS, keep the default loopback listener and terminate TLS at a reverse
+proxy on the same machine. Forward requests to `http://127.0.0.1:38990`,
+preserve the browser's `Host` and `Origin` headers and disable buffering for
+server-sent events.
 
-See [the pre-submit commands](docs/agents/commands.md#before-submitting-must-pass).
-
-The project uses pnpm. Pull-request automation runs on GitHub-hosted Ubuntu runners.
-
-## Catalog and deployment
-
-A catalog is factual track metadata—title, artist, year, and optional identifiers—plus
-references to external playback services. Audio files are not bundled. The repository
-contains only a small independently selected demo catalog for local play; the
-production Convex catalog is maintained separately and is not a promise of a hosted
-service.
-
-### Importing a catalog from a Spotify playlist
-
-Operators can import and validate a game catalog from any public Spotify playlist URL, URI, or identifier:
-
-```bash
-# Validate tracks and inspect diagnostics without database changes
-vp run import:spotify https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M --dry-run
-
-# Atomically replace the catalog with validated tracks:
-vp run import:spotify 37i9dQZF1DXcBWIGoYBM5M --replace
+```sh
+blood/build/chronotunes serve --public-origin https://chronotunes.example.com
 ```
 
-#### Accepted inputs
+Use the exact browser origin, including any non-default port and no path or
+trailing slash. The server omits port 80 for HTTP and 443 for HTTPS, as
+browsers do. The public origin replaces the local hostnames. HTTPS sets
+`Secure` cookies.
+Add `--sample` to either command for silent practice.
 
-- Web URLs: `https://open.spotify.com/playlist/{id}` or regional variants (e.g. `https://open.spotify.com/intl-es/playlist/{id}?si=...`)
-- Spotify URIs: `spotify:playlist:{id}`
-- Bare IDs: alphanumeric Spotify playlist identifier (e.g. `37i9dQZF1DXcBWIGoYBM5M`)
+Git pushes do not deploy the app. The old Vercel URL and Convex data remain
+separate until that deployment is retired. New SQLite databases start with
+the demo catalog and do not import hosted rooms or playlists automatically.
+[Issue #401](https://github.com/samaluk/chronotunes/issues/401) tracks
+self-hosted deployment.
 
-#### Credentials & environment variables
+## Manage playlists
 
-- `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`: Spotify Developer credentials for accessing the Spotify Web API. Recommended for retrieving complete track metadata including album release dates and full pagination. Can also be passed via `--client-id` and `--client-secret`.
-- `SPOTIFY_TOKEN`: A pre-obtained Spotify bearer token (optional alternative, `--token`).
-- `YOUTUBE_API_KEY`: Google YouTube Data API v3 key used by the external playback resolver to find YouTube video IDs. Can also be passed via `--api-key`.
-- `CONVEX_DEPLOYMENT`: Target Convex deployment (`local`, `dev`, or `prod`, defaults to `local`).
+The host selects an installed playlist in **Edit settings**. Only the local
+CLI can install or replace one. The importer stores metadata and playback
+references. It never downloads audio.
 
-#### Diagnostic reporting & safety
+### Preview and install a file
 
-- Missing, duplicate, unavailable, and malformed tracks produce categorized reports rather than corrupting the catalog.
-- Catalog replacement is performed via internal Convex administrative functions (`catalog_admin:replaceCatalog` and `catalog_admin:importSpotifyPlaylist`) that cannot be triggered through the public application API.
-- All tracks are validated before database mutations; if any batch item violates catalog invariants, the operation aborts without modifying the existing catalog.
-- A nonempty API replacement requires a matching total or an explicit terminal `next: null`. A preview can show rows without this evidence. Conflicting `--deployment` values stop the CLI before it launches Convex.
-- Any linked game blocks clearing the catalog, including paused rounds and finished standings. Players can use Play Again or have everyone leave the room.
+This example installs three fictional tracks for a two-player, one-round game.
+The **Practice** playlist stays in the sample database after you remove the
+temporary file.
 
-#### Retiring abandoned standings
-
-An operator can reset one abandoned **finished** game. This permanently removes its standings, rounds and bets and resets the players’ timelines and coins just like Play Again. The room code, settings, host, seats and sessions survive. There is no automatic cleanup.
-
-In the Convex dashboard, confirm the deployment and room code. Read the lobby’s `_id` and `activeGameId`, then verify the corresponding game points back to that lobby. Only proceed if those standings can be discarded. The following example targets local development. Substitute the verified IDs and explicitly select the intended deployment.
-
-```bash
-vp exec convex run games:retireAbandoned '{"lobbyId":"LOBBY_ID","expectedGameId":"GAME_ID"}' --deployment local
+```sh
+songs=$(mktemp)
+cat > "$songs" <<'TRACKS'
+title|artist|year|youtubeVideoId
+Dawn|North|1962|poolvideo00
+Noon|East|1988|poolvideo01
+Dusk|West|2017|poolvideo02
+TRACKS
+blood/build/chronotunes import --sample --name Practice --csv "$songs" --dry-run
+blood/build/chronotunes import --sample --name Practice --csv "$songs" --replace
+rm "$songs"
 ```
 
-The internal mutation rechecks both links and both finished statuses in the reset transaction. The game must have ended at least 24 hours ago and every seat must have a recorded disconnect at least 24 hours old. A live tab, a recent return, missing presence history or a changed game blocks the reset. If blocked, leave the records intact. Retry catalog replacement separately once all linked games have been released.
+- Use `--csv` for a pipe-delimited file with a header, or `--json` for an array
+  of objects with the same fields. Years must be in 1900–2030. A supplied
+  `youtubeVideoId` must be an 11-character identifier.
+- The default is a dry run. Review the counts before using `--replace`. A local
+  file with invalid rows or unresolved playback references cannot replace a
+  playlist. The limit is 2,000 tracks.
+- For standard imports, `YOUTUBE_API_KEY` enables metadata searches for missing
+  video IDs. Sample imports have no network access to providers.
 
-#### Service limitations
+### Spotify metadata
 
-- **Spotify Web API rate limits**: Requests are subject to Spotify API rate limits (HTTP 429).
-- **Market & regional availability**: Tracks unavailable or restricted in certain regions (`is_playable: false`) or local audio files are excluded to maintain game consistency.
-- **Public embed fallback**: When unauthenticated, the importer falls back to Spotify's public embed page, which does not provide album release dates and is limited in track count. Supplying Spotify API credentials is recommended.
-- **YouTube Data API quota**: YouTube search operations consume quota units (100 units per search query) against the Google Cloud project's daily quota limit.
+In standard mode, `--spotify` accepts a playlist URL, URI or ID. Use
+`blood/build/chronotunes import --help` for options. A preview can read a public
+embed without credentials, but it may lack release dates. Installation requires
+authenticated, complete pagination and playable tracks.
 
-Earlier private development used catalogs derived from public Hitster Spotify playlists
-and matched to YouTube results with project tooling. Those historical commits remain
-in Git history and are documented honestly for provenance; they are not the source of
-the distributed demo catalog.
+Set `SPOTIFY_TOKEN` or supply both `SPOTIFY_CLIENT_ID` and
+`SPOTIFY_CLIENT_SECRET`. Private playlists require a user token with
+`playlist-read-private`. Set `YOUTUBE_API_KEY` to resolve playback IDs. A dry
+run can consume provider quota. The default Spotify limit is 500 tracks.
+A lower `--limit` can cap a preview but cannot authorize a partial replacement.
 
-## Contributing
+### When a playlist is in use
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks, and pull-request guidance.
-Please read [SECURITY.md](SECURITY.md) before reporting a vulnerability.
+Run `blood/build/chronotunes rooms` with the same mode and database as the
+server. Active games and final standings keep their playlist until a rematch
+or until everyone leaves. Closing tabs preserves seats.
 
-## License
+For abandoned standings, verify the room code and game key from `rooms` before
+using `retire --room CODE --game KEY`. This discards the game and reopens its
+lobby with the same host, seats and settings. The server must have observed
+every seat, and the game must have been finished and continuously offline for
+at least 24 hours. There is no automatic reset.
 
-The source code is available under the [MIT License](LICENSE). Third-party services,
-trademarks, and externally hosted media remain subject to their own terms.
+## Development
+
+Read the [specification](spec.md), [contribution guide](CONTRIBUTING.md) and
+[verification commands](docs/agents/commands.md). Report security issues
+[privately](SECURITY.md).
+
+## License and provenance
+
+The project uses the [MIT License](LICENSE). The vendored browser runtime
+retains its [upstream license](blood/web/blood-web.LICENSE). Service names,
+trademarks and externally hosted media remain subject to their owners' terms.
+
+ChronoTunes is independent of Hitster and its publisher. Earlier private
+development used catalogs derived from public Hitster Spotify playlists.
+Those historical commits remain in Git history. The distributed demo catalog
+was selected independently.

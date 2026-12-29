@@ -1,46 +1,38 @@
 # Contributing to ChronoTunes
 
-Thank you for taking the time to contribute. ChronoTunes welcomes focused pull
-requests while its public release and deployment story are still developing.
-
-## Before you start
-
-Read the README and check existing issues before opening a pull request. Keep changes
-focused, explain the user-visible effect, and avoid adding bundled audio or
-publisher-curated catalog data. Do not include credentials or private deployment
-configuration in commits.
-
-For substantial work, use a GitHub Issue as the agreed spec and split it into
-dependency-aware, end-to-end tickets when one reviewable change is not enough. Work
-one ticket at a time and add or update tests before implementation. Small, explicit
-fixes do not need a new issue.
+Read [the README](README.md) and check existing issues before starting.
+Use a GitHub issue for a substantial change. Agree on the behavior and work
+one reviewable slice at a time. A small, explicit fix can go straight to a
+pull request.
 
 ## Local workflow
 
-Install the pinned toolchain and dependencies, then start the app as described in the
-README:
+Install the [host prerequisites](README.md#try-a-game-locally). With mise on
+your path, install the project tools and local Git hooks.
 
-```bash
+```sh
+mise trust
 mise install
-hk install --global --mise
-pnpm install
-pitchfork start --group dev
+mise exec -- hk install --mise
 ```
 
-When upgrading an existing checkout, repeat `mise install` and `hk install --global --mise`
-so Git uses the repository's pinned hk version instead of an old launcher path.
+Pre-commit checks browser sources, Python formatting and lint, shell scripts
+and workflows. Commit messages use Conventional Commits. Pre-push runs the
+native suite and then the browser journeys. See the
+[verification commands](docs/agents/commands.md) for Chromium setup and
+focused checks.
 
-Run [the pre-submit checks](docs/agents/commands.md#before-submitting-must-pass).
+## Changes and reviews
 
-Add or update focused tests for behavior changes. Convex behavior belongs in the
-corresponding `convex/*.test.ts` suite; UI behavior should use the existing component
-test conventions.
-
-## Pull requests
-
-Describe the problem, the change, and how you verified it. Keep commits and scope
-small enough to review. Pull requests are checked automatically on GitHub-hosted
-Ubuntu runners. A maintainer may ask for changes before merging.
-
-This project does not currently promise a supported self-hosted deployment, public
-catalog importer, or community governance process.
+- Start with a failing test that demonstrates the behavior. Use Blood tests
+  for rules, storage and rendering, the HTTP/SSE suite for multiple clients,
+  and Chromium for real browser interactions.
+- Exercise both languages and keyboard navigation for UI changes. Use the
+  sample SDK and temporary databases for automated tests.
+- Keep audio, publisher-curated catalogs, real player data, credentials and
+  local databases out of commits. See [the security policy](SECURITY.md)
+  for private vulnerability reports.
+- Describe the problem, the change and how you verified it. Include the
+  relevant tests in the commit that changes the behavior. Run the
+  [pre-submit checks](docs/agents/commands.md#before-submitting) before
+  opening a pull request.

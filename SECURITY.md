@@ -1,22 +1,40 @@
 # Security policy
 
-Please do not report security vulnerabilities in a public issue or pull request.
+Please report vulnerabilities privately to
+[samaluk@miuandes.cl](mailto:samaluk@miuandes.cl). Include the affected area,
+steps to reproduce, impact and a minimal example when practical. Omit real
+credentials, personal data, session cookies and live room URLs. We will
+acknowledge reports as soon as practical and coordinate a fix or mitigation.
+There is no guaranteed response or disclosure timeline.
 
-Send a private report to [samaluk@miuandes.cl](mailto:samaluk@miuandes.cl). Include
-the affected area, steps to reproduce, impact, and (when possible) a minimal proof of
-concept. Please do not include real credentials or personal data in the report.
+## Network and session security
 
-We will acknowledge reports as soon as practical and coordinate a fix or mitigation
-with the reporter. There is no guaranteed response or disclosure timeline yet.
+The server defaults to loopback HTTP. For [multi-device games](README.md#play-across-devices),
+expose a LAN address only on a trusted network. HTTP sends session cookies
+in clear text. For HTTPS, keep the listener private behind a TLS proxy and
+set the exact public origin. This marks cookies `Secure`. The server checks
+the host and requires a matching origin on writes. These checks do not
+authenticate players or restrict which devices can reach an exposed port.
 
-## Session security model
+A random HttpOnly, SameSite=Lax cookie identifies a browser session. SQLite
+records a hash for seat ownership. Anyone with the session cookie can return
+as that player. A lobby code invites players and does not grant host control.
+Keep cookies, per-tab keys, control tokens and the SQLite file private.
+Cookies are shared across ports on the same host. Use a dedicated browser
+profile if you run other local services you do not trust.
 
-ChronoTunes currently uses a random client-generated session identifier stored in the
-browser's local storage to associate a browser with a player. This is a lightweight
-game-session mechanism, not account authentication or proof of identity. Anyone who
-obtains a session identifier may be able to act as that player, so do not use it for
-sensitive data or assume it provides account-level security.
+Boards hide the mystery metadata and private bets, but the browser receives
+a video ID for playback. Someone inspecting network traffic could identify
+the track. The game relies on fair play.
 
-The public application is intended for game state and external playback references;
-it should not be used to store secrets. Catalog administration and destructive data
-operations are operational concerns and are not part of the public application API.
+## Data and external services
+
+Use separate SQLite files for standard and sample games. Back up the database
+before replacing playlists or retiring standings. These operations are
+available from the local CLI. No catalog import credentials are needed to
+serve a game. Supply provider credentials only to the import command, keep
+them out of the repository and revoke any credentials that leak.
+
+Sample mode uses fictional songs and a local playback double. Standard play
+loads the YouTube IFrame Player SDK. Standard imports can contact metadata
+providers even during a dry run.
