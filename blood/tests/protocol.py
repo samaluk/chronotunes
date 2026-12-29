@@ -1,37 +1,68 @@
 """Independent clients talk to a real loopback binary and a disposable SQLite file."""
+
 import concurrent.futures
 import contextlib
+import errno
 import http.client
 import http.cookies
 import json
 import os
-from pathlib import Path
 import socket
 import sqlite3
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "build" / "chronotunes"
 ENV = {k: v for k, v in os.environ.items() if not k.startswith(("SPOTIFY_", "YOUTUBE_"))}
-SONGS = [dict(title=f"Fiction {i}", artist=f"Cloud {i}", year=1960+i, youtubeVideoId=f"testvideo0{i}")
-         for i in range(8)]
+SONGS = [
+    {
+        "title": f"Fiction {i}",
+        "artist": f"Cloud {i}",
+        "year": 1960 + i,
+        "youtubeVideoId": f"testvideo0{i}",
+    }
+    for i in range(8)
+]
 
 
 def import_songs(db, *args, ok=True):
-    proc = subprocess.run([BINARY, "import", "--sample", "--db", db, "--name", "Pool", *args],
-                          capture_output=True, text=True, timeout=10, env=ENV)
+    proc = subprocess.run(
+        [BINARY, "import", "--sample", "--db", db, "--name", "Pool", *args],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        env=ENV,
+        check=False,
+    )
     assert (proc.returncode == 0) == ok, (proc.stdout, proc.stderr)
     return proc.stdout + proc.stderr
 
 
-@contextlib.contextmanager
-def server(db):
+def available_port(port):
+    """An old SSE listener can outlive process exit briefly on restart."""
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    proc = subprocess.Popen([BINARY, "serve", "--sample", "--port", str(port), "--db", db], env=ENV)
+        if port:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        until = time.monotonic() + 2
+        while True:
+            try:
+                sock.bind(("127.0.0.1", port))
+                return sock.getsockname()[1]
+            except OSError as error:
+                if not port or error.errno != errno.EADDRINUSE or time.monotonic() >= until:
+                    raise
+                time.sleep(0.01)
+
+
+@contextlib.contextmanager
+def server(db, port=0):
+    port = available_port(port)
+    proc = subprocess.Popen(
+        [BINARY, "serve", "--sample", "--port", str(port), "--db", db], env=ENV, cwd=ROOT
+    )
     try:
         until = time.monotonic() + 8
         while True:
@@ -105,8 +136,8 @@ class Client:
         return snapshot
 
     def act(self, action, status=204, guard=None):
-        return self.send("/live/" + self.code, dict(control=self.control, action=action,
-                         guard=guard or self.board()["guard"]), status)
+        body = {"control": self.control, "action": action, "guard": guard or self.board()["guard"]}
+        return self.send("/live/" + self.code, body, status)
 
 
 def hidden(frame, song, users):
