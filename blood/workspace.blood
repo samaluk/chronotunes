@@ -1,5 +1,5 @@
 Workspace {
-    members: ["game", "catalog", "server"]
+    members: ["game", "catalog", "welcome", "browser", "server"]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
         Grant { via: ["http", "tls"], caps: [.Fs] }
