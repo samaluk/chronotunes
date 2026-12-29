@@ -35,19 +35,30 @@ class Runner(unittest.TestCase):
             patch.dict(os.environ, HOME=home, PATH="", clear=True),
         ):
             cache = Path(home) / ".cache" / "ms-playwright"
-            chrome = cache / "chromium-1259/chrome-linux64/chrome"
-            chrome.parent.mkdir(parents=True)
-            chrome.touch(mode=0o700)
-            self.assertEqual(chromium(), str(chrome))
+            chrome = cache / "full-browser"
+            self.assertIsNone(chromium(str(chrome)))
             shell = (
                 cache
                 / "chromium_headless_shell-1259/chrome-headless-shell-linux64/chrome-headless-shell"
             )
             shell.parent.mkdir(parents=True)
             shell.touch(mode=0o700)
-            self.assertEqual(chromium(), str(shell))
-            os.environ["CHROMIUM"] = str(chrome)
-            self.assertEqual(chromium(), str(chrome))
+            chrome.touch(mode=0o700)
+            self.assertEqual(chromium(str(chrome)), str(shell))
+            with patch.dict(os.environ, PLAYWRIGHT_BROWSERS_PATH=str(Path(home) / "other-cache")):
+                self.assertEqual(chromium(str(chrome)), str(chrome))
+            os.environ["CHROMIUM"] = "/custom/chromium"
+            self.assertEqual(chromium(str(chrome)), "/custom/chromium")
+
+    def test_playwright_full_browser_without_shell(self):
+        with (
+            tempfile.TemporaryDirectory() as home,
+            patch.dict(os.environ, HOME=home, PATH="", clear=True),
+        ):
+            chrome = Path(home) / "Chromium.app/Contents/MacOS/Chromium"
+            chrome.parent.mkdir(parents=True)
+            chrome.touch(mode=0o700)
+            self.assertEqual(chromium(str(chrome)), str(chrome))
 
     def test_only_retry_late_profile_writes(self):
         late_write = OSError(errno.ENOTEMPTY, "Directory not empty")

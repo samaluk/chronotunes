@@ -17,26 +17,26 @@ from playwright.sync_api import expect, sync_playwright
 from protocol import ENV, SONGS, import_songs, server
 
 
-def chromium():
+def chromium(full_browser: str) -> str | None:
     if override := os.getenv("CHROMIUM"):
         return override
     for name in ("chromium", "chromium-browser", "google-chrome"):
         if path := shutil.which(name):
             return path
-    caches = [Path.home() / ".cache" / "ms-playwright"]
-    if xdg := os.getenv("XDG_CACHE_HOME"):
-        caches.insert(0, Path(xdg) / "ms-playwright")
     if browsers := os.getenv("PLAYWRIGHT_BROWSERS_PATH"):
-        caches.insert(0, Path(browsers))
+        caches = [Path(browsers)]
+    else:
+        caches = [Path.home() / ".cache" / "ms-playwright"]
+        if xdg := os.getenv("XDG_CACHE_HOME"):
+            caches.insert(0, Path(xdg) / "ms-playwright")
+    # A local Playwright cache can contain just the previous headless shell.
     for cache in caches:
-        for pattern in (
-            "chromium*/chrome-headless-shell-linux64/chrome-headless-shell",
-            "chromium*/chrome-linux64/chrome",
-            "chromium*/chrome-linux/chrome",
-        ):
-            for executable in sorted(cache.glob(pattern), reverse=True):
-                if executable.is_file() and os.access(executable, os.X_OK):
-                    return str(executable)
+        shells = cache.glob("chromium*/chrome-headless-shell-linux64/chrome-headless-shell")
+        for shell in sorted(shells, reverse=True):
+            if shell.is_file() and os.access(shell, os.X_OK):
+                return str(shell)
+    if Path(full_browser).is_file() and os.access(full_browser, os.X_OK):
+        return full_browser
     return None
 
 
@@ -60,7 +60,7 @@ class BrowserCase(unittest.TestCase):
             pw = cls.enterClassContext(sync_playwright())
         cls.browser = cls.enterClassContext(
             pw.chromium.launch(
-                executable_path=chromium(),
+                executable_path=chromium(pw.chromium.executable_path),
                 env=ENV,
                 args=[
                     "--renderer-process-limit=3",
