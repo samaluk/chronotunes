@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from browser_recovery import Recovery
 from browser_rounds import Rounds
 from browser_support import (
     BrowserCase,
@@ -24,7 +25,7 @@ from browser_support import (
 from playwright.sync_api import expect
 from protocol import Client
 
-__all__ = ["Lobby", "Rounds", "Runner"]
+__all__ = ["Lobby", "Recovery", "Rounds", "Runner"]
 
 
 class Runner(unittest.TestCase):
