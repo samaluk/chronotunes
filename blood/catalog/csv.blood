@@ -1,0 +1,48 @@
+namespace catalog
+
+priv fn release_year(date: str) -> Option<i64> {
+    let value = date.trim()
+    if value.len() != 4 && value.len() != 7 && value.len() != 10 { return .None }
+    for i in 0..value.len() {
+        if i == 4 || i == 7 { if value.byte(i) != '-' { return .None } }
+        else if !std.text.is_ascii_digit(value.byte(i)) { return .None }
+    }
+    let year = std.num.parse_i64(value[0..4]) ?? 0
+    if year < 1900 || year > 2030 { return .None }
+    .Some(year)
+}
+
+priv fn column(header: Vec<str>, name: str, fallback: u64) -> u64 {
+    header.find_index({ field => std.text.lower(field) == name }).unwrap_or(fallback)
+}
+
+/// Accept named columns or the original export with title, artist and release
+/// date in columns 2, 3 and 12. A missing video requires a metadata lookup.
+priv fn parse_csv(content: str) -> Vec<Metadata> fails { Problem } {
+    let options = csv.Options { delimiter: '|', strict_quotes: true }
+    let cur = csv.Cursor.new(csv.bom_len(content), 1)
+    let rec = csv.OwnedRecord.new()
+    let first = cur.next_record(content, options, mut rec) catch { _ => fail .InvalidFile }
+    if first.is_none() { fail .InvalidFile }
+    let header = [std.text.from_utf8_slice(rec.field(i)) ?? "" for i in 0..rec.len()]
+    let legacy = header.len() >= 12
+    let title = column(header, "title", if legacy { 1 } else { header.len() })
+    let artist = column(header, "artist", if legacy { 2 } else { header.len() })
+    let year = column(header, "year", if legacy { 11 } else { header.len() })
+    let video = column(header, "youtubevideoid", header.len())
+    if title >= header.len() || artist >= header.len() || year >= header.len() { fail .InvalidFile }
+    let tracks: Vec<Metadata> = []
+    loop {
+        let row = tracks.len() + 1
+        let next = cur.next_record(content, options, mut rec) catch { _ => fail .InvalidRow { row } }
+        if next.is_none() { break }
+        if rec.len() == 1 && rec.field(0).len == 0 { continue }
+        if rec.len() != header.len() { fail .InvalidRow { row } }
+        let f = [std.text.from_utf8_slice(rec.field(i)) ?? "" for i in 0..rec.len()]
+        let .Some(released) = release_year(f[year]) else { fail .InvalidRow { row } }
+        let reference: Option<str> = if video < f.len() && !f[video].is_empty() { .Some(f[video].clone()) } else { .None }
+        tracks.push(Metadata { title: f[title].clone(), artist: f[artist].clone(), year: released, video: reference })
+        if tracks.len() > BATCH_LIMIT { fail .Limit }
+    }
+    tracks
+}
