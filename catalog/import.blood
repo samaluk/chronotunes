@@ -1,0 +1,127 @@
+namespace catalog
+
+pub const BATCH_LIMIT: u64 = 2000
+
+@derive(Copy, Eq, Show)
+pub enum Format { Json, Csv }
+
+/// Provider bodies, URLs and credentials never flow into CLI errors.
+@derive(Copy, Eq, Show)
+pub enum Problem {
+    InvalidFile, InvalidRow { row: u64 }, Empty, Limit, InvalidPlaylist, Incomplete, Credentials,
+    AuthFailed, SpotifyFailed { status: u16 }, PlaybackFailed { status: u16 }, MissingPlayback,
+}
+
+pub struct Request {
+    pub source: str,
+    pub replace: bool = false,
+    pub limit: u64 = 500,
+    pub token: str = "",
+    pub client: str = "",
+    pub secret: str = "",
+    pub key: str = "",
+}
+
+@derive(std.Json)
+pub struct Batch {
+    pub songs: Vec<chronotunes.Song> = [],
+    pub examined: u64 = 0,
+    pub unavailable: u64 = 0,
+    pub malformed: u64 = 0,
+    pub duplicates: u64 = 0,
+    pub unresolved: u64 = 0,
+    pub lookup_failures: u64 = 0,
+}
+
+@derive(std.Json)
+priv struct Metadata {
+    title: str,
+    artist: str,
+    year: i64,
+    @std.Json(rename: "youtubeVideoId", omit_empty: true) video: Option<str> = .None,
+    @std.Json(rename: "spotifyTrackId", omit_empty: true) spotify: Option<str> = .None,
+    @std.Json(rename: "durationMs", omit_empty: true) duration: Option<i64> = .None,
+    @std.Json(omit_empty: true) mbid: Option<str> = .None,
+}
+
+priv fn valid_video(video: str) -> bool {
+    if video.len() != 11 { return false }
+    for i in 0..video.len() {
+        let b = video.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '-' && b != '_' { return false }
+    }
+    true
+}
+
+priv fn valid(track: Metadata) -> bool {
+    if track.title.trim().is_empty() || track.artist.trim().is_empty() { return false }
+    if track.title.len() > 800 || track.artist.len() > 800 { return false }
+    if track.video is .Some(video) && !valid_video(video.trim()) { return false }
+    if track.mbid is .Some(mbid) && mbid.trim().is_empty() { return false }
+    if track.duration is .Some(ms) && ms < 0 { return false }
+    track.year >= 1900 && track.year <= 2030
+}
+
+@derive(Eq, Hash)
+priv struct Credit { title: str, artist: str }
+
+/// Deduplicate before searching. The order here is the source order even when
+/// some rows cannot be used. Multiple references can also resolve to one video.
+priv fn resolve(mut batch: Batch, tracks: Vec<Metadata>, key: str) needs { http.Client } fails { Problem } {
+    let videos = Set.new<str>()
+    let credits = Set.new<Credit>()
+    let ids = Set.new<str>()
+    for row in tracks {
+        let title = row.title.trim()
+        let artist = row.artist.trim()
+        let credit = Credit { title: std.text.lower(title), artist: std.text.lower(artist) }
+        let id = row.spotify.clone().unwrap_or("").trim()
+        if credits.contains(credit) || (!id.is_empty() && ids.contains(id)) {
+            batch.duplicates += 1
+            continue
+        }
+        let _ = credits.insert(credit)
+        if !id.is_empty() { let _ = ids.insert(id) }
+        let reference: Option<str> = if row.video is .Some(video) { .Some(video.trim()) } else {
+            try { playback(title, artist, key)? } catch {
+                Problem.PlaybackFailed { status } => {
+                    if status == 403 || status == 429 { fail .PlaybackFailed { status } }
+                    batch.lookup_failures += 1
+                    Option.None
+                },
+                _ => ?
+            }
+        }
+        let .Some(video) = reference else { batch.unresolved += 1; continue }
+        if !videos.insert(video.clone()) { batch.duplicates += 1; continue }
+        batch.songs.push(chronotunes.Song { title, artist, year: row.year, video: video.clone() })
+    }
+}
+
+pub fn local(text: str, format: Format, key: str) -> Batch needs { http.Client } fails { Problem } {
+    let tracks = match format {
+        .Json => std.json.decode<Vec<Metadata>>(text) catch { _ => fail .InvalidFile },
+        .Csv => csv(text)?,
+    }
+    if tracks.is_empty() { fail .Empty }
+    if tracks.len() > BATCH_LIMIT { fail .Limit }
+    for i in 0..tracks.len() {
+        if !valid(tracks[i]) { fail .InvalidRow { row: i + 1 } }
+    }
+    let batch = Batch { examined: tracks.len() }
+    resolve(mut batch, tracks, key)?
+    batch
+}
+
+pub fn validate(songs: Vec<chronotunes.Song>) fails { Problem } {
+    if songs.is_empty() { fail .Empty }
+    if songs.len() > BATCH_LIMIT { fail .Limit }
+    let seen = Set.new<str>()
+    for i in 0..songs.len() {
+        let song = songs[i]
+        let record = Metadata {
+            title: song.title.clone(), artist: song.artist.clone(), year: song.year, video: .Some(song.video.clone()),
+        }
+        if !valid(record) || !seen.insert(song.video.clone()) { fail .InvalidRow { row: i + 1 } }
+    }
+}

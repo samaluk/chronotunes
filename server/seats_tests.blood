@@ -2,7 +2,7 @@ namespace party
 
 test "SQLite stores one seat per session and keeps host credentials private" {
     provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
-        initialize()?
+        initialize(false)?
         let code = create("Ana", "session-a")?
         assert code.len() == 6
         join(code, "Ben", "session-b")?
@@ -17,7 +17,7 @@ test "SQLite stores one seat per session and keeps host credentials private" {
 
 test "the live form belongs to one host, game, round and phase" {
     provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
-        initialize()?
+        initialize(false)?
         let r = chronotunes.Room.new("ABCDEF", "Ana", "a")?
         r.join("Ben", "b")?
         let catalog = [chronotunes.Song { title: "Cloud $i", artist: "Mirror", video: "testvideo0$i", year: 1970 + i } for i in 0..4i64]
@@ -48,7 +48,7 @@ test "the live form belongs to one host, game, round and phase" {
 
 test "last departure removes that room only" {
     provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
-        initialize()?
+        initialize(false)?
         let code = create("Ana", "a")?
         let r = load_room(code)?
         r.leave("1", [], 30)?

@@ -1,0 +1,74 @@
+namespace party
+
+priv fn test_songs(label: str) -> Vec<chronotunes.Song> {
+    [chronotunes.Song { title: "$label $i", artist: "Mica", video: "testvideo0$i", year: 1960+i } for i in 0..3i64]
+}
+
+test "catalog replacement protects active games, recent standings and unknown attendance" {
+    provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
+        initialize(false)?
+        replace_catalog("Demo", test_songs("Old"))?
+        let code = create("Ana", "a")?
+        let room = load_room(code)?
+        room.join("Ben", "b")?
+        room.attendance(["1","2"], 50, 30_000, 1)
+        room.start("1", load_catalog("Demo")?, 15, 100)?
+        save(room)?
+        let blocked = try { replace_catalog("Demo", test_songs("New"))?; false } catch {
+            Admin.InUse => true, _ => ?
+        }
+        assert blocked
+        replace_catalog("Another list", test_songs("Other"))?
+        assert playlists()? == ["Another list", "Demo"]
+        room.skip("1", test_songs("Old"), 15, 300)?
+        save(room)?
+        let standings = try { replace_catalog("Demo", test_songs("New"))?; false } catch {
+            Admin.InUse => true, _ => ?
+        }
+        assert standings && load_catalog("Demo")? == test_songs("Old")
+        let game = game_key(room)
+        let unknown = try { retire(code, game, 2*DAY)?; false } catch { Admin.Occupied => true, _ => ? }
+        assert unknown
+        record_presence(code, true, 500)?
+        let recent = try { retire(code, game, DAY+499)?; false } catch { Admin.Occupied => true, _ => ? }
+        assert recent
+        let stale = try { retire(code, "old-game", 2*DAY)?; false } catch { Admin.Occupied => true, _ => ? }
+        assert stale
+        record_presence(code, false, DAY+500)?
+        let returned = try { retire(code, game, 2*DAY)?; false } catch { Admin.Occupied => true, _ => ? }
+        assert returned
+        record_presence(code, true, DAY+600)?
+        retire(code, game, 2*DAY+600)?
+        let waiting = load_room(code)?
+        assert waiting.at.game.is_none() && waiting.generation == 2 && waiting.host == "1"
+        assert waiting.owner("b") == .Some("2")
+        replace_catalog("Demo", test_songs("New"))?
+        assert load_catalog("Demo")? == test_songs("New")
+    }
+}
+
+test "catalog sample mode and normal mode never share a database" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        initialize(true)?
+        initialize(true)?
+        let blocked = try { initialize(false)?; false } catch { Admin.Mode => true, _ => ? }
+        assert blocked
+    }
+}
+
+test "imports default to dry run and refuse conflicting modes or ambiguous sources" {
+    let preview = arguments(["import", "--name", "Clouds", "--json", "fixture.json"])?
+    assert !preview.replace && !preview.sample
+    let sample = arguments(["serve", "--sample"])?
+    assert sample.db != arguments(["serve"])?.db
+    let invalid: Vec<Vec<str>> = [
+        ["import", "--name", "Demo", "--json", "file", "--replace", "--dry-run"],
+        ["import", "--name", "Demo", "--csv", "file", "--spotify", "id"],
+        ["import", "--name", "Demo", "--spotify", "id", "--sample"],
+        ["serve", "--port", "65536"], ["serve", "--db", "x", "--db", "y"],
+        ["retire", "--room", "ABCDEF"], ["rooms", "--replace"],
+    ]
+    for bad in invalid {
+        assert (try arguments(bad)) is .Err(.Usage)
+    }
+}

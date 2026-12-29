@@ -43,7 +43,10 @@ priv fn handle_absences(mut r: Room, online: Vec<str>, former: str, now: i64) {
 
 pub fn Room.attendance(mut r: Room, online: Vec<str>, now: i64, grace: i64, seed: u64) {
     for player in mut r.at.players {
-        if online.contains(player.player_id) { player.away = false }
+        if online.contains(player.player_id) {
+            player.away = false
+            if !r.observed.contains(player.player_id) { r.observed.push(player.player_id.clone()) }
+        }
     }
     if online.contains(r.host) { resume_host(mut r); return }
     if r.deadline.is_none() {

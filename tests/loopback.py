@@ -18,7 +18,7 @@ def server(database=None, port=None):
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
         path = database or pathlib.Path(folder) / "game.db"
-        proc = subprocess.Popen([BINARY, path, str(port), "--sample"], cwd=ROOT)
+        proc = subprocess.Popen([BINARY, "serve", "--db", path, "--port", str(port), "--sample"], cwd=ROOT)
         try:
             for _ in range(120):
                 if proc.poll() is not None:

@@ -1,0 +1,98 @@
+namespace party
+
+const HELP: str = """
+    chronotunes serve [--db PATH] [--port 38990] [--sample]
+    chronotunes import --name NAME (--json FILE | --csv FILE | --spotify PLAYLIST)
+                       [--db PATH] [--dry-run | --replace] [--limit 500] [--sample]
+    chronotunes rooms [--db PATH] [--sample]
+    chronotunes retire --room CODE --game GAME [--db PATH] [--sample]
+
+    Import previews are read-only. --replace commits a validated playlist.
+    --sample uses a separate database, fictional songs and a local player.
+    """
+
+@derive(Copy, Eq, Show)
+priv enum Operation { Serve, Import, Rooms, Retire }
+
+@derive(Copy, Eq, Show)
+priv enum Source { Csv, Json, Spotify }
+
+priv struct Options {
+    operation: Operation,
+    db: str,
+    sample: bool,
+    port: u16 = 38990,
+    replace: bool = false,
+    name: str = "",
+    source: Source = .Json,
+    input: str = "",
+    limit: u64 = 500,
+    room: str = "",
+    game: str = "",
+}
+
+priv fn positive(flags: Map<str, str>, name: str, fallback: u64, max: u64) -> u64 fails { Admin } {
+    let .Some(raw) = flags.lookup(name) else { return fallback }
+    let number = std.num.parse_u64(raw) ?? 0
+    if number == 0 || number > max { fail .Usage }
+    number
+}
+
+priv fn arguments(args: Vec<str>) -> Options fails { Admin } {
+    let allowed: Vec<str> = ["--db", "--sample"]
+    if args.is_empty() { fail .Usage }
+    let operation: Operation = match args[0] {
+        "serve" => { allowed.push("--port"); .Serve },
+        "rooms" => .Rooms,
+        "retire" => { allowed.push("--room"); allowed.push("--game"); .Retire },
+        "import" => {
+            for flag in ["--name", "--csv", "--json", "--spotify", "--limit", "--replace", "--dry-run"] {
+                allowed.push(flag.clone())
+            }
+            .Import
+        },
+        _ => fail .Usage,
+    }
+    let flags = Map.new<str, str>()
+    let i: u64 = 1
+    while i < args.len() {
+        let key = args[i]
+        if !allowed.contains(key) || flags.contains(key) { fail .Usage }
+        i += 1
+        if key == "--sample" || key == "--replace" || key == "--dry-run" {
+            flags.insert(key.clone(), "")
+        } else {
+            if i == args.len() || args[i].starts_with("--") || args[i].trim().is_empty() { fail .Usage }
+            flags.insert(key.clone(), args[i].clone())
+            i += 1
+        }
+    }
+    let sample = flags.contains("--sample")
+    let db = flags.lookup("--db").unwrap_or(if sample { "chronotunes-sample.db" } else { "chronotunes.db" })
+    let opts = Options { operation, sample, db }
+    match operation {
+        .Serve => opts.port = positive(flags, "--port", 38990, 65535)?.to_u16(),
+        .Rooms => {},
+        .Retire => {
+            opts.room = flags.lookup("--room").unwrap_or("")
+            opts.game = flags.lookup("--game").unwrap_or("")
+            if opts.room.is_empty() || opts.game.is_empty() { fail .Usage }
+        },
+        .Import => {
+            if flags.contains("--dry-run") && flags.contains("--replace") { fail .Usage }
+            opts.replace = flags.contains("--replace")
+            opts.name = playlist_name(flags.lookup("--name").unwrap_or(""))?
+            for (key, kind) in [("--csv", Source.Csv), ("--json", Source.Json), ("--spotify", Source.Spotify)] {
+                if flags.lookup(key) is .Some(file) {
+                    if !opts.input.is_empty() { fail .Usage }
+                    opts.input = file.clone()
+                    opts.source = kind
+                }
+            }
+            if opts.input.is_empty() || (sample && opts.source == .Spotify) { fail .Usage }
+            if opts.source != .Spotify && flags.contains("--limit") { fail .Usage }
+            opts.limit = positive(flags, "--limit", 500, catalog.BATCH_LIMIT)?
+        },
+    }
+    opts
+}

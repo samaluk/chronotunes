@@ -1,10 +1,20 @@
 namespace party
 
-priv fn initialize() needs { sql.Db } fails { sql.Error } {
+priv fn initialize(sample: bool) needs { sql.Db } fails { sql.Error, Admin } {
+    let marked = sql"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='chronotunes'".scalar<i64>()?
+    if marked == 0 {
+        let tables = sql"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'".scalar<i64>()?
+        if tables > 0 { fail .Mode }
+        sql.exec_script("CREATE TABLE IF NOT EXISTS chronotunes(id INTEGER PRIMARY KEY, mode TEXT NOT NULL)")?
+    }
+    let expected = if sample { "sample" } else { "standard" }
+    let _ = sql"INSERT OR IGNORE INTO chronotunes(id, mode) VALUES (1, $expected)".exec()?
+    if sql"SELECT mode FROM chronotunes WHERE id=1".scalar<str>()? != expected { fail .Mode }
     sql.exec_script("""
         CREATE TABLE IF NOT EXISTS rooms(
-            code TEXT PRIMARY KEY, state TEXT NOT NULL, touched INTEGER NOT NULL, offline_since INTEGER
+            code TEXT PRIMARY KEY, state TEXT NOT NULL, touched INTEGER NOT NULL, offline_since INTEGER, active_catalog TEXT
         );
+        CREATE INDEX IF NOT EXISTS in_use ON rooms(active_catalog);
         CREATE TABLE IF NOT EXISTS catalogs(
             name TEXT PRIMARY KEY, songs TEXT NOT NULL
         );
@@ -29,7 +39,8 @@ priv fn save(room: chronotunes.Room) needs { sql.Db, std.sys.Clock } fails { sql
     }
     let state = std.json.encode(room)
     let now = millis()
-    let _ = sql"UPDATE rooms SET state = $state, touched = $now WHERE code = ${room.code}".exec()?
+    let active: Option<str> = if room.at.game.is_some() { .Some(room.settings.catalog.clone()) } else { .None }
+    let _ = sql"UPDATE rooms SET state = $state, touched = $now, active_catalog = $active WHERE code = ${room.code}".exec()?
 }
 
 priv fn create(name: str, identity: str) -> str needs { sql.Db, std.sys.Random, std.sys.Clock }
@@ -56,15 +67,15 @@ priv fn join(code: str, name: str, identity: str) needs { sql.Db, std.sys.Clock 
     }?
 }
 
-priv fn catalog(name: str) -> Vec<chronotunes.Song> needs { sql.Db } fails { sql.Error, std.json.Bad } {
+priv fn load_catalog(name: str) -> Vec<chronotunes.Song> needs { sql.Db } fails { sql.Error, std.json.Bad } {
     let data = sql"SELECT songs FROM catalogs WHERE name = $name".scalar_opt<str>()?.unwrap_or("[]")
     std.json.decode<Vec<chronotunes.Song>>(data)?
 }
 
 priv fn install_demo(file: str) needs { std.sys.Fs, sql.Db }
-    fails { std.sys.IoError, std.Malformed, std.json.Bad, sql.Error } {
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, sql.Error, catalog.Problem } {
     let data = std.sys.Fs.read_text(file)?
-    let _ = std.json.decode<Vec<chronotunes.Song>>(data)?
+    catalog.validate(std.json.decode<Vec<chronotunes.Song>>(data)?)?
     let _ = sql"INSERT OR IGNORE INTO catalogs(name, songs) VALUES ('Demo', $data)".exec()?
 }
 

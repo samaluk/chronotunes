@@ -3,14 +3,23 @@ namespace party
 priv fn presence(code: str, grace: i64, tick: bool)
     needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, http.SseHub }
     fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
-    let r = load_room(code)?
     let now = millis()
-    if !tick || now >= (r.deadline ?? std.i64.MAX) {
-        let online = Tabs.online(code)
-        r.attendance(online, now, grace, seed()?)
-        save(r)?
-        record_presence(code, online.is_empty(), now)?
+    if tick {
+        let current = load_room(code)?
+        if now < (current.deadline ?? std.i64.MAX) { publish(current)?; return }
     }
+    // An operator may be retiring standings in another process. Connection
+    // evidence and the status it describes must move together.
+    let r = sql.tx_write() { mut tx =>
+        provide { sql.InTx(tx.id()) } {
+            let room = load_room(code)?
+            let online = Tabs.online(code)
+            room.attendance(online, now, grace, seed()?)
+            save(room)?
+            record_presence(code, online.is_empty(), now)?
+            room
+        }
+    }?
     publish(r)?
 }
 
@@ -71,7 +80,7 @@ priv fn change(mut r: chronotunes.Room, id: str, action: Control, input: Input, 
     if input.kind != web.EVENT_SUBMIT || field(form, "action") != "$action" || field(form, "guard") != current { fail .Stale }
     let now = millis()
     match action {
-        .Start => r.start(id, catalog(r.settings.catalog)?, seed()?, now)?,
+        .Start => r.start(id, load_catalog(r.settings.catalog)?, seed()?, now)?,
         .Settings => {
             let next = options(form)?
             if !playlists()?.contains(next.catalog) { fail .InvalidSettings }
@@ -88,8 +97,8 @@ priv fn change(mut r: chronotunes.Room, id: str, action: Control, input: Input, 
         },
         .Guess => r.guess(id, field(form, "title"), field(form, "artist"))?,
         .Resolve => r.resolve(id, now)?,
-        .Next => r.next(id, catalog(r.settings.catalog)?, seed()?, now)?,
-        .Skip => r.skip(id, catalog(r.settings.catalog)?, seed()?, now)?,
+        .Next => r.next(id, load_catalog(r.settings.catalog)?, seed()?, now)?,
+        .Skip => r.skip(id, load_catalog(r.settings.catalog)?, seed()?, now)?,
         .Rematch => r.rematch(id)?,
         .Preview => fail .Stale,
     }

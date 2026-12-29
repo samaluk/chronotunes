@@ -1,0 +1,73 @@
+namespace catalog
+
+priv fn identifier(id: str) -> bool {
+    if id.len() < 15 || id.len() > 30 { return false }
+    for i in 0..id.len() { if !std.text.is_ascii_alnum(id.byte(i)) { return false } }
+    true
+}
+
+priv fn playlist_id(raw: str) -> str fails { Problem } {
+    let source = raw.trim()
+    if identifier(source) { return source }
+    if source.starts_with("spotify:playlist:") {
+        let id = source["spotify:playlist:".len()..source.len()]
+        if identifier(id) { return id.clone() }
+        fail .InvalidPlaylist
+    }
+    let url = http.parse_url(source) catch { _ => fail .InvalidPlaylist }
+    if url.host != "spotify.com" && !url.host.ends_with(".spotify.com") { fail .InvalidPlaylist }
+    let parts = url.target.split("?")[0].split("/")
+    for i in 1..parts.len() {
+        if parts[i-1] == "playlist" && identifier(parts[i]) { return parts[i].clone() }
+    }
+    fail .InvalidPlaylist
+}
+
+priv fn artist_names(track: std.json.Value) -> str {
+    let .List { items } = json_field(track, "artists") else { return "" }
+    let names: Vec<str> = []
+    for i in 0..items.len() {
+        let name = json_field(items.get(i), "name").as_str().unwrap_or("").trim()
+        if !name.is_empty() { names.push(name) }
+    }
+    std.text.join(names, ", ")
+}
+
+priv fn read_item(row: std.json.Value, embed: bool, mut batch: Batch, mut tracks: Vec<Metadata>) {
+    batch.examined += 1
+    let t = if embed { row.clone() } else { row.get("item") catch { std.NotFound { .. } => json_field(row, "track") } }
+    let kind = json_field(t, if embed { "entityType" } else { "type" }).as_str().unwrap_or("track")
+    if !(t is .Object { .. }) || kind != "track" || json_field(row, "is_local").as_bool() == .Some(true) ||
+        json_field(t, "is_local").as_bool() == .Some(true) ||
+        json_field(t, if embed { "isPlayable" } else { "is_playable" }).as_bool() == .Some(false) {
+        batch.unavailable += 1
+        return
+    }
+    let title = json_field(t, if embed { "title" } else { "name" }).as_str().unwrap_or("")
+    let artist = if embed { json_field(t, "subtitle").as_str().unwrap_or("") } else { artist_names(t) }
+    let date = json_field(json_field(t, "album"), "release_date").as_str().unwrap_or("")
+    let id = json_field(t, "id").as_str().unwrap_or("")
+    let track = Metadata { title, artist, year: release_year(date) ?? 0, spotify: .Some(id.clone()) }
+    if !valid(track) || id.trim().is_empty() { batch.malformed += 1; return }
+    tracks.push(move track)
+}
+
+pub fn spotify(request: Request) -> Batch needs { http.Client } fails { Problem } {
+    let id = playlist_id(request.source)?
+    if request.limit == 0 || request.limit > BATCH_LIMIT { fail .Limit }
+    let token = access_token(request)?
+    let embed = token.is_empty()
+    if embed && request.replace { fail .Credentials }
+    let next: Option<str> = .Some(if embed { "https://open.spotify.com/embed/playlist/$id" } else {
+        "https://api.spotify.com/v1/playlists/$id?fields=name,items(items(is_local,item(id,name,type,is_local,is_playable,artists(name),album(release_date))),next,offset,total)"
+    })
+    let batch = Batch {}
+    let tracks: Vec<Metadata> = []
+    let total: Option<u64> = .None
+    while next is .Some(url) {
+        let raw = fetch_page(url, token)?
+        next = page(raw, id, embed, request, mut total, mut batch, mut tracks)?
+    }
+    resolve(mut batch, tracks, request.key)?
+    batch
+}

@@ -26,13 +26,16 @@ compile() {
 case ${1:-check} in
   build) compile ;;
   test) shift; blood test --frozen --engine native --timeout 300 "$@" ;;
+  protocol) python3 tests/catalog_cli.py; python3 tests/protocol.py ;;
   browser) uv run --no-project --with playwright==1.66.1 python tests/browser.py ;;
   check)
     blood check --frozen --all-errors
     blood lint --frozen
     blood test --frozen --engine native --timeout 300
     compile
+    python3 tests/catalog_cli.py
+    python3 tests/protocol.py
     uv run --no-project --with playwright==1.66.1 python tests/browser.py
     ;;
-  *) echo "Usage: scripts/native {build|check|test|browser}" >&2; exit 2 ;;
+  *) echo "Usage: scripts/native {build|check|test|protocol|browser}" >&2; exit 2 ;;
 esac

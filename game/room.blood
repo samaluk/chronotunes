@@ -39,6 +39,7 @@ pub struct Room {
     pub history: Vec<Song> = [],
     pub guesses: Vec<Guess> = [],
     pub names: Map<str, str>,
+    pub observed: Vec<str> = [],
 }
 
 @derive(Copy, Eq, Show)
@@ -139,6 +140,7 @@ pub fn Room.leave(mut r: Room, id: str, online: Vec<str>, now: i64) fails { Deni
         if r.owners.lookup(identity) == .Some(id.clone()) { let _ = r.owners.remove(identity); break }
     }
     let _ = r.at.players.try_remove(i)
+    r.observed.retain({ seat => seat != id })
     if r.at.players.is_empty() { return }
 
     let present = [p.player_id.clone() for p in r.at.players if online.contains(p.player_id)]
