@@ -1,0 +1,24 @@
+namespace welcome
+
+@derive(std.Json)
+pub struct Messages {
+    pub lang: str,
+    pub copy: Map<str, Map<str, str>>,
+}
+
+pub fn Messages.t(m: Messages, key: str) -> str {
+    let parts = key.split(".")
+    if parts.len() == 2 && m.copy.get_view(parts[0]) is .Some(group) {
+        if group.lookup(parts[1]) is .Some(text) { return text.clone() }
+    }
+    key.clone()
+}
+
+pub fn Messages.for_page(m: Messages, lobby: bool) -> Messages {
+    let subset = Map.new<str, Map<str, str>>()
+    for group in ["common", "locale", "network", "theme", "error", "notFound", "landing"] {
+        if lobby && (group == "landing" || group == "error" || group == "notFound") { continue }
+        if m.copy.lookup(group) is .Some(strings) { subset.insert(group.clone(), strings.clone()) }
+    }
+    Messages { lang: m.lang.clone(), copy: move subset }
+}

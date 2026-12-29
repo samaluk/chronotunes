@@ -1,0 +1,89 @@
+namespace party
+
+priv struct Site {
+    en: welcome.Messages, es: welcome.Messages, style: str, runtime: str, player: str, sdk: str, preferences: Vec<u8>,
+}
+
+priv fn site(sample: bool) -> Site needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let root = if std.sys.Fs.exists("blood/workspace.blood")? { "blood/" } else { "" }
+    Site {
+        en: messages(root, "en")?, es: messages(root, "es")?,
+        preferences: std.sys.Fs.read("${root}build/preferences.wasm")?,
+        style: std.sys.Fs.read_text("${root}web/style.css")?,
+        runtime: std.sys.Fs.read_text("${root}web/blood-dom.min.js")?,
+        player: std.sys.Fs.read_text("${root}web/youtube.js")?,
+        sdk: if sample { std.sys.Fs.read_text("${root}web/youtube.sample.js")? } else { "" },
+    }
+}
+
+priv fn redirect(code: str) -> http.Response {
+    http.Response.empty(303).with_header("Location", if code.is_empty() { "/" } else { "/lobby/$code" })
+}
+
+priv fn cookie(req: http.Request, key: str) -> str {
+    http.Cookie.get(req.header("cookie").unwrap_or(""), key).unwrap_or("")
+}
+
+priv fn set_cookie(move res: http.Response, key: str, value: str) -> http.Response {
+    let cookie = http.Cookie.format(key, value, http.CookieOptions { secure: false, same_site: .Lax, max_age: .Some(31_536_000) })
+    let .Some(header) = cookie else { return http.Response.empty(500) }
+    res.with_header("Set-Cookie", header)
+}
+
+priv fn valid_key(raw: str) -> bool { raw.len() == 48 && std.enc.is_lower_hex(raw) }
+
+priv fn language(req: http.Request, site: Site) -> welcome.Messages {
+    if cookie(req, "lang") == "en" { site.en.clone() } else { site.es.clone() }
+}
+
+priv fn asset(id: u32, site: Site) -> http.Response {
+    let script = "text/javascript; charset=utf-8"
+    match id {
+        PREFERENCES => http.Response.bytes(200, site.preferences.clone()).with_content_type("application/wasm"),
+        STYLE => http.Response.ok(site.style.clone()).with_content_type("text/css"),
+        RUNTIME => http.Response.ok(site.runtime.clone()).with_content_type(script),
+        PLAYER => http.Response.ok(site.player.clone()).with_content_type(script),
+        AUDIO => {
+            if site.sdk.is_empty() { return http.Response.empty(302).with_header("Location", "https://www.youtube.com/iframe_api") }
+            http.Response.ok(site.sdk.clone()).with_content_type(script)
+        },
+        _ => http.Response.empty(404),
+    }
+}
+
+priv fn enter(req: http.Request, identity: str, site: Site) -> http.Response
+    needs { sql.Db, Tabs, http.SseHub, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied } {
+    let form = web.form_parse(std.text.from_utf8_slice(req.body_bytes()) ?? "")
+    let raw = form.get("code").unwrap_or("")
+    let name = form.get("name").unwrap_or("")
+    if req.route_id == LANGUAGE {
+        let lang = form.get("lang").unwrap_or("")
+        if lang != "en" && lang != "es" { return http.Response.empty(400) }
+        let code = chronotunes.lookup_code(raw) ?? ""
+        if !form.has("labels") { return set_cookie(redirect(code), "lang", lang) }
+        let tab = field(form, "tab")
+        if !tab.is_empty() {
+            if !valid_key(tab) { return http.Response.empty(400) }
+            let room = load_room(code)?
+            let .Some(id) = room.owner(identity) else { fail .NotSeated }
+            if !Tabs.set_language(code, id, tab, lang) { return http.Response.empty(409) }
+            announce(room)
+        }
+        let labels = if lang == "en" { site.en } else { site.es }
+        return set_cookie(http.Response.json(200, labels.for_page(!tab.is_empty())), "lang", lang)
+    }
+    let intent = field(form, "intent")
+    if intent == "create" || (intent == "auto" && raw.trim().is_empty()) { return redirect(create(name, identity)?) }
+    if intent != "join" && intent != "auto" { return http.Response.empty(400) }
+    let code = chronotunes.lookup_code(raw)?
+    announce(join(code, name, identity)?)
+    redirect(code)
+}
+
+priv fn response_headers(mut head: http.ResponseHead) fails { http.InvalidHeader } {
+    head.headers.set("Cache-Control", "no-store")?
+    head.headers.set("X-Content-Type-Options", "nosniff")?
+    head.headers.set("Referrer-Policy", "strict-origin-when-cross-origin")?
+    head.headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com")?
+}

@@ -108,3 +108,48 @@ pub fn Room.board(r: Room, id: str) -> Board fails { Denied, Rejection } {
         duration_ms: if finished && r.ended > r.began { r.ended - r.began } else { 0 },
     }
 }
+
+/// Permissions derived only from the viewer's projection. Hidden wagers are
+/// arbitrated on the server when two players try to reserve the same slot.
+pub struct Choices {
+    pub placing: bool,
+    pub turn: bool,
+    pub editable: bool,
+    pub selected: Option<i64>,
+    pub passed: bool,
+    pub locked: bool,
+    pub reserved: Vec<i64>,
+}
+
+pub fn Choices.open(c: Choices, index: i64) -> bool {
+    c.editable && !c.reserved.contains(index)
+}
+
+pub fn Board.choices(b: Board, r: RoundView) -> Choices {
+    let turn = r.turn == b.me
+    let placing = r.phase == .Placing
+    let wallet = b.players.any({ p => p.id == b.me && p.coins >= BET_COST })
+    let options = Choices {
+        placing, turn, editable: placing && turn,
+        selected: if turn { r.placement } else { .None },
+        passed: false, locked: false, reserved: [],
+    }
+    if r.phase != .Betting || turn { return options }
+    if r.placement is .Some(i) { options.reserved.push(i) }
+    for bet in r.bets {
+        if bet.player_id == b.me {
+            options.locked = bet.locked_in
+            options.passed = bet.declined_to_bet
+            if !options.passed { options.selected = .Some(bet.proposed_index) }
+        } else if bet.locked_in {
+            options.reserved.push(bet.proposed_index)
+        }
+    }
+    options.editable = !options.locked && wallet
+    options
+}
+
+pub fn Board.name(b: Board, id: str, fallback: str) -> str {
+    if b.players.find_index({ p => p.id == id }) is .Some(i) { return b.players[i].name.clone() }
+    fallback.clone()
+}

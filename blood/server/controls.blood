@@ -1,0 +1,279 @@
+namespace party
+
+priv fn submit(mut v: web.View<Control>, b: chronotunes.Board, action: Control, label: str, style: str) {
+    v.form { v =>
+        v.key("$action")
+        bind_form(mut v, b, action)
+        v.button { v => v.class(style); v.text(label) }
+    }
+}
+
+priv fn invitation(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages) {
+    v.section { v =>
+        v.class("invite")
+        v.div { v =>
+            v.class("code-block")
+            v.small { v => v.text(m.t("lobby.lobbyCode")) }
+            v.code { v => v.attr("translate", "no"); v.text(b.code) }
+            v.button { v =>
+                v.class("quiet copy")
+                v.type_attr("button")
+                v.client_copy(b.code, "")
+                v.aria_label(m.t("lobby.copyCode"))
+                welcome.icon(mut v, .Copy)
+            }
+        }
+        v.div { v =>
+            v.class("room-actions")
+            v.button { v =>
+                v.type_attr("button")
+                v.class("quiet share")
+                v.client_share("ChronoTunes")
+                welcome.icon(mut v, .Share)
+                v.text(m.t("lobby.share"))
+            }
+            v.button { v =>
+                v.type_attr("button")
+                v.class("quiet")
+                v.client_dialog_open("leave")
+                v.text(m.t("lobby.leave"))
+            }
+            v.dialog { v =>
+                v.id("leave")
+                v.aria("labelledby", "exit-title")
+                v.h2 { v => v.id("exit-title"); v.text(m.t("lobby.confirmLeave")) }
+                v.p { v => v.text(m.t("lobby.exitDetail")) }
+                v.div { v =>
+                    v.class("actions")
+                    v.button { v =>
+                        v.type_attr("button")
+                        v.class("outline")
+                        v.client_dialog_close("leave")
+                        v.text(m.t("common.cancel"))
+                    }
+                    submit(mut v, b, .Leave, m.t("lobby.leave"), "accent")
+                }
+            }
+        }
+    }
+}
+
+priv fn person(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, p: chronotunes.Profile, connected: bool) {
+    v.div { v =>
+        v.class("person")
+        v.span { v =>
+            v.class("avatar")
+            v.aria_label(m.t(if connected { "players.online" } else { "players.away" }))
+            v.text(p.id)
+        }
+        v.div { v =>
+            v.class("person-name")
+            v.strong { v => v.text(p.name) }
+            if b.me == p.id { v.small { v => v.text(m.t("common.you")) } }
+            if b.host == p.id { v.span { v => v.class("host"); v.text(m.t("players.host")) } }
+            if b.round is .Some(r) && r.turn == p.id { v.span { v => v.class("turn"); v.text(m.t("players.turn")) } }
+            if !connected { v.small { v => v.text(m.t("players.away")) } }
+        }
+        if b.round.is_some() || b.finished {
+            v.div { v =>
+                v.class("score")
+                v.span { v =>
+                    v.aria_label(m.t("players.cards").replace("{count}", "${p.timeline.len()}"))
+                    welcome.icon(mut v, .Cards)
+                    v.text("${p.timeline.len()}")
+                }
+                v.span { v =>
+                    v.aria_label(m.t("players.coins").replace("{count}", "${p.coins}"))
+                    welcome.icon(mut v, .Coin)
+                    v.text("${p.coins}")
+                }
+            }
+        }
+    }
+}
+
+priv fn roster(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, online: Vec<str>) {
+    v.aside { v =>
+        v.class("panel roster")
+        v.h2 { v =>
+            v.text(m.t("players.title"))
+            v.span { v => v.class("count"); v.text("${b.players.len()}") }
+        }
+        if b.round.is_some() {
+            v.p { v => v.class("goal"); v.text(m.t("players.goal").replace("{target}", "${b.settings.target}")) }
+        }
+        for p in b.players {
+            let connected = online.contains(p.id)
+            v.article { v =>
+                v.key(p.id)
+                v.data("seat", p.id)
+                v.data("online", if connected { "yes" } else { "no" })
+                if p.timeline.is_empty() { person(mut v, b, m, p, connected) }
+                else {
+                    v.details { v =>
+                        v.summary { v => person(mut v, b, m, p, connected) }
+                        v.div { v =>
+                            v.class("collection")
+                            for card in p.timeline {
+                                let key = match card.earned_by {
+                                    .Initial => "playerTimeline.initial",
+                                    .Bet => "playerTimeline.wonBet",
+                                    .Placement => "playerTimeline.placed",
+                                }
+                                v.div { v =>
+                                    v.small { v => v.class("earned"); v.text(m.t(key)) }
+                                    song_card(mut v, card.song)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if b.host == b.me && online.len() > 1 {
+            v.details { v =>
+                v.class("transfer")
+                v.summary { v => v.text(m.t("players.transfer")) }
+                for p in b.players {
+                    if p.id == b.me || !online.contains(p.id) { continue }
+                    v.form { v =>
+                        v.key(p.id)
+                        bind_form(mut v, b, .Transfer)
+                        hidden(mut v, "to", p.id)
+                        v.button { v =>
+                            v.class("quiet")
+                            v.text(m.t("players.makeHost").replace("{name}", p.name))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn numeric(mut v: web.View<Control>, key: str, label: str, n: i64, min: i64, max: i64) {
+    v.label { v =>
+        v.text(label)
+        v.input { v =>
+            v.type_attr("number")
+            v.name_attr(key)
+            v.attr("min", "$min")
+            v.attr("max", "$max")
+            v.attr("inputmode", "numeric")
+            v.attr("value", "$n")
+            v.required(true)
+        }
+    }
+}
+
+priv fn flag(mut v: web.View<Control>, key: str, label: str, enabled: bool) {
+    v.label { v =>
+        v.class("check")
+        v.input { v =>
+            v.type_attr("checkbox")
+            v.name_attr(key)
+            v.bool_attr("checked", enabled)
+        }
+        v.span { v => v.text(label) }
+    }
+}
+
+priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>, error: str) {
+    let s = b.settings
+    v.form { v =>
+        v.class("settings")
+        bind_form(mut v, b, .Settings)
+        v.fieldset { v =>
+            v.legend { v => v.text(m.t("settings.title")) }
+            v.label { v =>
+                v.text(m.t("settings.catalog"))
+                v.select { v =>
+                    v.name_attr("catalog")
+                    for name in catalogs {
+                        v.option { v =>
+                            v.attr("value", name)
+                            if name == s.catalog { v.attr("selected", "") }
+                            v.text(name)
+                        }
+                    }
+                }
+            }
+            v.div { v =>
+                v.class("fields")
+                numeric(mut v, "target", m.t("settings.targetTimelineSize"), s.target, 5, 15)
+                numeric(mut v, "coins", m.t("settings.startingCoins"), s.coins, 1, 10)
+                numeric(mut v, "turn_seconds", m.t("settings.turnDuration"), s.turn_seconds, 15, 120)
+                numeric(mut v, "bet_seconds", m.t("settings.bettingWindow"), s.bet_seconds, 5, 60)
+                numeric(mut v, "min_year", m.t("settings.minimumYear"), s.min_year, 1900, 2030)
+                numeric(mut v, "max_year", m.t("settings.maximumYear"), s.max_year, 1900, 2030)
+            }
+            flag(mut v, "guessing", m.t("settings.allowGuessTitleArtist"), s.guessing)
+            flag(mut v, "live_bets", m.t("settings.showLiveBets"), s.live_bets)
+            flag(mut v, "retraction", m.t("settings.allowBetRetraction"), s.retraction)
+        }
+        if error == "settings.invalid" { v.p { v => v.role("alert"); v.text(m.t(error)) } }
+        v.div { v =>
+            v.class("actions")
+            v.button { v => v.type_attr("reset"); v.client_dialog_close("edit"); v.class("quiet"); v.text(m.t("common.cancel")) }
+            v.button { v => v.class("primary"); v.text(m.t("common.saveChanges")) }
+        }
+    }
+}
+
+priv fn setting(mut v: web.View<Control>, key: str, label: str, value: str) {
+    v.div { v =>
+        v.el("dt") { v => v.text(label) }
+        v.el("dd") { v => v.data("setting", key); v.text(value) }
+    }
+}
+
+priv fn lobby(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>, error: str) {
+    v.div { v =>
+        v.class("start")
+        v.h1 { v => v.text(m.t("lobby.heading")) }
+        if b.host == b.me {
+            v.form { v =>
+                bind_form(mut v, b, .Start)
+                v.button { v =>
+                    v.class("primary")
+                    v.disabled(b.players.len() < 2)
+                    welcome.icon(mut v, .Play)
+                    v.text(m.t("startGame.startGame"))
+                }
+            }
+            if b.players.len() < 2 { v.p { v => v.text(m.t("startGame.needMorePlayers")) } }
+        } else { v.p { v => v.text(m.t("startGame.waitingForHost")) } }
+    }
+    let s = b.settings
+    v.div { v =>
+        v.class("summary-head")
+        v.h2 { v => v.text(m.t("settings.title")) }
+        if b.host == b.me {
+            v.button { v => v.class("outline"); v.client_dialog_open("edit"); v.text(m.t("settings.edit")) }
+        }
+    }
+    v.el("dl") { v =>
+        v.class("settings-summary")
+        setting(mut v, "catalog", m.t("settings.catalog"), s.catalog)
+        setting(mut v, "years", m.t("settings.yearRange"), "${s.min_year}–${s.max_year}")
+        setting(mut v, "target", m.t("settings.targetTimelineSize"), "${s.target}")
+        setting(mut v, "coins", m.t("settings.startingCoins"), "${s.coins}")
+        setting(mut v, "turn_seconds", m.t("settings.turnDuration"), "${s.turn_seconds}")
+        setting(mut v, "bet_seconds", m.t("settings.bettingWindow"), "${s.bet_seconds}")
+        for (key, label, enabled) in [
+            ("guessing", "settings.allowGuessTitleArtist", s.guessing),
+            ("live_bets", "settings.showLiveBets", s.live_bets),
+            ("retraction", "settings.allowBetRetraction", s.retraction),
+        ] {
+            setting(mut v, key, m.t(label), m.t(if enabled { "settings.enabled" } else { "settings.disabled" }))
+        }
+    }
+    if b.host == b.me {
+        v.dialog { v =>
+            v.key(guard(b))
+            v.id("edit")
+            v.aria_label(m.t("settings.edit"))
+            settings(mut v, b, m, catalogs, error)
+        }
+    }
+}

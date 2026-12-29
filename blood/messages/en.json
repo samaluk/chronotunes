@@ -1,0 +1,193 @@
+{
+  "common": {
+    "cancel": "Cancel",
+    "skipToContent": "Skip to content",
+    "saveChanges": "Save Changes",
+    "returnHome": "Return Home",
+    "you": "(You)",
+    "newSong": "New Song"
+  },
+  "landing": {
+    "tagline": "A music timeline game",
+    "description": "Listen together, put the songs in order and be the first to complete your timeline.",
+    "displayNameLabel": "Display Name",
+    "displayNamePlaceholder": "Enter your name…",
+    "createGame": "Create Game",
+    "joinGame": "Join Game",
+    "lobbyCodeLabel": "Lobby Code",
+    "displayNameLength": "Display name must be between 1 and 20 characters",
+    "storageUnavailable": "Browser storage is unavailable. Allow access and try again to use your session.",
+    "missingRoom": "No lobby matches that code.",
+    "openSeat": "Open existing seat",
+    "closedRoom": "This game has already started.",
+    "heading": "What year was",
+    "joinPrompt": "Already have a code?",
+    "panelTitle": "Let’s play",
+    "invited": "Join a lobby",
+    "guideTitle": "How to play",
+    "guideListen": "Listen to a mystery song",
+    "guidePlace": "Place it between the years",
+    "guideBet": "Bet a coin to win the card",
+    "accent": "that song?"
+  },
+  "lobby": {
+    "otherTab": "This game is open in another tab. Close it to play here.",
+    "share": "Share",
+    "copyCode": "Copy Code",
+    "leave": "Leave",
+    "leftLobby": "Left lobby",
+    "lobbyCode": "Lobby Code",
+    "heading": "Game Lobby",
+    "confirmLeave": "Leave this game?",
+    "exitDetail": "Leaving gives up your seat. Close the tab instead to keep it for later."
+  },
+  "players": {
+    "title": "Players",
+    "host": "Host",
+    "coins": "{count} coins",
+    "cards": "{count} cards",
+    "turn": "TURN",
+    "online": "Online",
+    "away": "Offline",
+    "transfer": "Transfer host",
+    "makeHost": "Make {name} host",
+    "goal": "First to {target} cards"
+  },
+  "startGame": {
+    "waitingForHost": "Waiting for host to start the game…",
+    "startGame": "Start Game",
+    "needMorePlayers": "Need at least 2 players to start"
+  },
+  "settings": {
+    "title": "Game Settings",
+    "targetTimelineSize": "Target Timeline Size",
+    "startingCoins": "Starting Coins",
+    "turnDuration": "Turn (seconds)",
+    "bettingWindow": "Bets (seconds)",
+    "yearRange": "Year Range",
+    "minimumYear": "Minimum year",
+    "maximumYear": "Maximum year",
+    "allowGuessTitleArtist": "Allow Guess Title/Artist",
+    "showLiveBets": "Show Live Bets",
+    "allowBetRetraction": "Allow canceling bet previews",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "catalog": "Playlist",
+    "invalid": "Check the year range and game settings.",
+    "tooFewSongs": "Choose a wider year range or another playlist. Each player needs one card, plus a mystery song.",
+    "edit": "Edit settings"
+  },
+  "game": {
+    "round": "Round {number}",
+    "yourTurn": "Your Turn",
+    "playersTurn": "{name}'s Turn",
+    "departedTurn": "The player left after placing the song. Bets still count against the original timeline.",
+    "resumeRound": "Continue without disconnected players",
+    "skip": "Skip this song"
+  },
+  "placing": {
+    "beforeYear": "Before {year}",
+    "afterYear": "After {year}",
+    "betweenYears": "Between {year1} and {year2}",
+    "emptyTimeline": "Place on timeline",
+    "confirmPlacement": "Confirm Placement",
+    "keys": "Use ↑ and ↓ to choose a slot, then press Enter."
+  },
+  "betting": {
+    "placeYourBet": "Place Your Bet",
+    "confirmBet": "Confirm Bet",
+    "otherPlayersBetting": "Other players betting",
+    "notEnoughCoins": "Not enough coins to place a bet",
+    "yourBetLocked": "Your bet is locked in!",
+    "turnPlayerPickWithName": "{name}'s pick",
+    "slotTaken": "Another player locked this slot. Choose another or pass.",
+    "declineBet": "Don't bet",
+    "noBet": "No Bet",
+    "passHint": "You passed. Choose a slot to change your mind.",
+    "cancel": "Clear preview"
+  },
+  "phase": {
+    "placing": "Placing",
+    "betting": "Betting",
+    "resolved": "Results"
+  },
+  "timer": {
+    "timeRemaining": "Time remaining",
+    "timeUp": "Time's up",
+    "allBetsIn": "All bets are in!",
+    "resolveRound": "Resolve Round",
+    "waitingForBets": "Waiting for all players…"
+  },
+  "results": {
+    "correct": "Correct!",
+    "incorrect": "Incorrect",
+    "placementCorrect": "Placement Correct!",
+    "placementIncorrect": "Placement Incorrect",
+    "theSongWas": "The Song Was",
+    "cardAwards": "Card Awards",
+    "noCardsAwarded": "No cards were awarded this round",
+    "bettingResults": "Betting Results",
+    "betResultWon": "Won",
+    "betResultLost": "Lost",
+    "startNextRound": "Start Next Round",
+    "waitingForHost": "Waiting for host to start next round…",
+    "departedPlayer": "The player who left",
+    "title": "Title",
+    "artist": "Artist",
+    "correctSlot": "Correct position · {slot}",
+    "cardWon": "+1 card"
+  },
+  "gameOver": {
+    "winnerLeft": "The winner has left the lobby.",
+    "winner": "Winner",
+    "finalStandings": "Final Standings",
+    "songHistory": "Song History",
+    "gameDuration": "Game lasted {duration}",
+    "roundsPlayed": "{count} rounds played",
+    "playAgain": "Play Again",
+    "finish": "Show standings",
+    "oneRound": "1 round played"
+  },
+  "network": {
+    "offline": "Offline. Waiting for a connection…",
+    "connecting": "Connecting…",
+    "hostLost": "The host disconnected. A new host will take over in {seconds}s.",
+    "queued": "Offline. Your language will change when you reconnect."
+  },
+  "error": {
+    "unexpectedError": "An unexpected error occurred. Please try again or refresh the page.",
+    "stale": "The game changed before that move arrived. Check your selection and try again.",
+    "failed": "That move could not be applied. Check the current turn and try again."
+  },
+  "notFound": {
+    "description": "The page you're looking for doesn't exist or has been moved."
+  },
+  "theme": {
+    "toggle": "Toggle theme"
+  },
+  "locale": {
+    "failed": "Could not change the language. Please try again.",
+    "saved": "Language updated."
+  },
+  "playerTimeline": {
+    "placed": "Placed",
+    "wonBet": "Won from bet",
+    "initial": "Initial placement"
+  },
+  "player": {
+    "loadingAudio": "Loading audio…",
+    "playingAudio": "Audio playing",
+    "tapToEnableAudio": "Tap to enable audio",
+    "videoUnavailable": "Video unavailable",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "volume": "Volume"
+  },
+  "guess": {
+    "heading": "Guess the title and artist",
+    "send": "Submit guess",
+    "rules": "One guess each. A correct answer from the turn player earns a coin. Otherwise the first correct answer wins one, and earlier wrong answers cost one.",
+    "invalid": "Enter both the title and artist.",
+    "submitted": "Guess saved. Check the results after the reveal."
+  }
+}
