@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export MISE_CEILING_PATHS="$PWD" MISE_TRUSTED_CONFIG_PATHS="$PWD/toolchain" MISE_LOCKED=1
-mise -C toolchain install --quiet github:anomalyco/blood
-compiler="$(mise -C toolchain where github:anomalyco/blood)/blood"
-unset MISE_LOCKED
 export BLOOD_JOBS=1 RAYON_NUM_THREADS=1
+
+# Keep the SDK's clang and wasm-ld out of the host toolchain.
+toolchain() (
+  export MISE_DATA_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/chronotunes/blood-toolchain"
+  export MISE_CONFIG_DIR="$MISE_DATA_DIR/config" MISE_SYSTEM_CONFIG_DIR="$MISE_DATA_DIR/config"
+  export MISE_CEILING_PATHS="$PWD" MISE_TRUSTED_CONFIG_PATHS="$PWD/toolchain" MISE_LOCKED=1
+  mise -C toolchain "$@"
+)
+toolchain install --quiet --jobs 1
+compiler="$(toolchain where github:anomalyco/blood)/blood"
+wasi="$(toolchain where github:WebAssembly/wasi-sdk)/bin"
 
 # On Linux the mise conda toolchain needs the host sysroot and a separate LLD.
 if [[ -z ${BLOOD_CC:-} && $(uname) == Linux ]] && ! clang --version >/dev/null 2>&1; then
@@ -24,7 +31,8 @@ fi
 "$compiler" lint --frozen
 "$compiler" test --frozen --engine native --timeout 300 "$@"
 mkdir -p build
-"$compiler" build preferences.root --frozen --dev --opt z --lto off --emit cdylib \
-  --target wasm32-unknown-unknown -o build/preferences.wasm
+BLOOD_CC="$wasi/clang" BLOOD_WASM_LD="$wasi/wasm-ld" \
+  "$compiler" build preferences.root --frozen --dev --opt z --lto off --emit cdylib \
+    --target wasm32-unknown-unknown -o build/preferences.wasm
 "$compiler" build party.main --frozen --dev --opt 0 --lto off -o build/chronotunes
 python3 -B tests/protocol.py
