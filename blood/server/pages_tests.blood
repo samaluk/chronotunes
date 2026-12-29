@@ -1,0 +1,8 @@
+namespace party
+
+test "browser runtime matches anomalyco/blood-web at 49f7dca" {
+    provide { std.sys.SystemFs } {
+        let runtime = std.sys.Fs.read("web/blood-dom.min.js")?
+        assert std.enc.hex_str(std.crypto.sha256(runtime.view_of())) == "2850379acfa1680484da9504560597295fb59ccc5eba82e822b81c76b53ad0de"
+    }
+}

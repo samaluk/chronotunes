@@ -5,9 +5,16 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   fmt: {
     printWidth: 100,
-    ignorePatterns: [".agents/**", ".fallowrc.json", "convex/_generated/**", "fallow-*"],
+    ignorePatterns: [
+      ".agents/**",
+      ".fallowrc.json",
+      "blood/web/blood-dom.min.js",
+      "convex/_generated/**",
+      "fallow-*",
+    ],
   },
   lint: {
+    ignorePatterns: ["blood/web/blood-dom.min.js"],
     plugins: ["unicorn", "typescript", "oxc", "react", "vitest"],
     jsPlugins: [
       "@shadcn/lint",
