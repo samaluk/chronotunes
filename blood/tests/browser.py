@@ -1,102 +1,279 @@
 # /// script
+# requires-python = ">=3.11"
 # dependencies = ["playwright==1.66.1"]
 # ///
+"""Run with uv run --no-project blood/tests/browser.py after blood/scripts/native."""
+
+import errno
 import os
-from pathlib import Path
-import shutil
 import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from playwright.sync_api import expect, sync_playwright
-
-from protocol import server
-
-
-def chromium():
-    if override := os.getenv("CHROMIUM"):
-        return override
-    for name in ("chromium", "chromium-browser", "google-chrome"):
-        if path := shutil.which(name):
-            return path
-    caches = [Path.home() / ".cache" / "ms-playwright"]
-    if xdg := os.getenv("XDG_CACHE_HOME"):
-        caches.insert(0, Path(xdg) / "ms-playwright")
-    if browsers := os.getenv("PLAYWRIGHT_BROWSERS_PATH"):
-        caches.insert(0, Path(browsers))
-    shell = "chromium*/chrome-headless-shell-linux64/chrome-headless-shell"
-    for cache in caches:
-        for executable in sorted(cache.glob(shell), reverse=True):
-            if executable.is_file() and os.access(executable, os.X_OK):
-                return str(executable)
-    return None
+from browser_support import (
+    BrowserCase,
+    button,
+    chromium,
+    enter,
+    fits,
+    remove_profiles,
+    snapshot,
+)
+from playwright.sync_api import expect
+from protocol import Client
 
 
-def cancel_settings(page):
-    page.goto("/")
-    page.get_by_role("textbox", name="Display Name").fill("Ana")
-    page.get_by_role("button", name="Create Game").click()
-    code = page.locator("code").inner_text()
-    edit = page.get_by_role("button", name="Edit settings")
-    dialog = page.get_by_role("dialog")
+class Runner(unittest.TestCase):
+    def test_home_cache_without_chromium_or_xdg(self):
+        with (
+            tempfile.TemporaryDirectory() as home,
+            patch.dict(os.environ, HOME=home, PATH="", clear=True),
+        ):
+            cache = Path(home) / ".cache" / "ms-playwright"
+            chrome = cache / "chromium-1259/chrome-linux64/chrome"
+            chrome.parent.mkdir(parents=True)
+            chrome.touch(mode=0o700)
+            self.assertEqual(chromium(), str(chrome))
+            shell = (
+                cache
+                / "chromium_headless_shell-1259/chrome-headless-shell-linux64/chrome-headless-shell"
+            )
+            shell.parent.mkdir(parents=True)
+            shell.touch(mode=0o700)
+            self.assertEqual(chromium(), str(shell))
+            os.environ["CHROMIUM"] = str(chrome)
+            self.assertEqual(chromium(), str(chrome))
 
-    def board():
-        response = page.request.get(f"/rooms/{code}")
-        assert response.ok
-        return response.json()["board"]
+    def test_only_retry_late_profile_writes(self):
+        late_write = OSError(errno.ENOTEMPTY, "Directory not empty")
+        with patch("shutil.rmtree", side_effect=[late_write, None]) as remove:
+            remove_profiles("profiles")
+            self.assertEqual(remove.call_count, 2)
+        for error in (PermissionError(), late_write):
+            with patch("shutil.rmtree", side_effect=error) as remove:
+                with self.assertRaises(type(error)):
+                    remove_profiles("profiles")
+                if isinstance(error, PermissionError):
+                    remove.assert_called_once()
 
-    saved = board()
-    for field, change in (("target", 7), ("live_bets", False), ("coins", 4)):
-        edit.click()
-        dialog.get_by_role("spinbutton", name="Minimum year").fill("1982")
-        dialog.get_by_role("checkbox", name="Show Live Bets").click()
-        dialog.get_by_role("button", name="Cancel").click()
-        expect(dialog).not_to_be_visible()
-        cancelled = board()
-        assert cancelled["settings_version"] == saved["settings_version"]
-        assert cancelled["settings"] == saved["settings"]
 
-        edit.click()
-        expect(dialog).to_be_visible()
-        for name, value in saved["settings"].items():
-            control = dialog.locator(f'[name="{name}"]')
-            if isinstance(value, bool):
-                expect(control).to_be_checked(checked=value)
+class Lobby(BrowserCase):
+    def test_language_and_seat(self):
+        phone = self.profile(320, english=False)
+        page = phone.new_page()
+        page.goto("/")
+        expect(page.locator("html")).to_have_attribute("lang", "es")
+        expect(page.locator("h1")).to_contain_text("¿De qué año")
+        page.keyboard.press("Tab")
+        expect(page.get_by_role("link", name="Saltar al contenido")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("main")).to_be_focused()
+        fits(page)
+        page.locator('[name="name"]').fill("María")
+        page.locator('.entry-form [name="code"]').fill("AB2")
+        page.locator("nav [data-bw-theme]").click()
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        button(page, "English").click()
+        expect(page.locator("html")).to_have_attribute("lang", "en")
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        expect(page.locator('[name="name"]')).to_have_value("María")
+        expect(page.locator('.entry-form [name="code"]')).to_have_value("AB2")
+        page.get_by_role("textbox", name="Lobby Code").fill("000000")
+        button(page, "Join Game").click()
+        expect(page.get_by_role("alert")).to_be_visible()
+        expect(page.locator('[name="name"]')).to_have_value("María")
+        page.get_by_role("textbox", name="Lobby Code").fill("")
+        button(page, "Create Game").click()
+        expect(page.locator("code")).to_be_visible()
+        code = page.locator("code").inner_text()
+        fits(page)
+        button(page, "Español").click()
+        expect(page.locator('[data-setting="live_bets"]')).to_have_text("Activado")
+        flags = page.locator(
+            '[data-setting="live_bets"], [data-setting="guessing"], [data-setting="retraction"]'
+        )
+        expect(flags).to_have_count(3)
+        assert flags.evaluate_all(
+            "rows => rows.every(row => row.clientHeight <= Math.ceil(parseFloat(getComputedStyle(row).lineHeight)))"
+        )
+        button(page, "English").click()
+        expect(page.locator('[data-setting="live_bets"]')).to_have_text("Enabled")
+        page.get_by_role("link", name="ChronoTunes").click()
+        page.get_by_role("link", name="Open existing seat", exact=False).click()
+        expect(page.locator("code")).to_have_text(code)
+        assert len(snapshot(page)["players"]) == 1
+        button(page, "Leave").click()
+        button(page, "Cancel").click()
+        expect(page.get_by_role("dialog")).not_to_be_visible()
+        button(page, "Leave").click()
+        page.get_by_role("dialog").get_by_role("button", name="Leave", exact=True).click()
+        expect(page.locator("h1")).to_have_text("Left lobby")
+        page.get_by_role("link", name="Return Home").click()
+        expect(page.locator(".return-seat")).to_have_count(0)
+        assert page.request.get(f"/rooms/{code}").status == 404
+
+    def test_disconnected_preferences(self):
+        mobile = self.profile(320)
+        page = mobile.new_page()
+        page.emulate_media(color_scheme="dark")
+        page.goto("/")
+        html = page.locator("html")
+        expect(html).to_have_attribute("data-theme", "dark")
+        button(page, "Toggle theme").press("Enter")
+        expect(html).to_have_attribute("data-theme", "light")
+        page.reload()
+        expect(html).to_have_attribute("data-theme", "light")
+        name = page.locator('[name="name"]')
+        name.fill("María & 李")
+        page.locator('.entry-form [name="code"]').fill("AB2")
+        submissions = []
+
+        def unavailable(route):
+            submissions.append(route.request.post_data)
+            route.fulfill(status=503, body="Unavailable")
+
+        page.route("/language", unavailable)
+        switch = button(page, "Español")
+        switch.evaluate("node => {node.click(); node.click()}")
+        expect(page.get_by_role("alert")).to_contain_text("Could not change the language")
+        expect(switch).to_be_enabled()
+        assert len(submissions) == 1, submissions
+        expect(name).to_have_value("María & 李")
+        page.unroute("/language")
+        mobile.set_offline(True)
+        expect(page.get_by_role("status")).to_contain_text("Offline", timeout=7000)
+        switch.press("Enter")
+        expect(switch).to_be_disabled()
+        expect(html).to_have_attribute("lang", "en")
+        mobile.set_offline(False)
+        expect(html).to_have_attribute("lang", "es", timeout=8000)
+        expect(page.get_by_role("status")).to_contain_text("Idioma actualizado")
+        expect(name).to_have_value("María & 李")
+        expect(page.locator('.entry-form [name="code"]')).to_have_value("AB2")
+        fits(page)
+        page.reload()
+        expect(html).to_have_attribute("lang", "es")
+        expect(html).to_have_attribute("data-theme", "light")
+
+    def test_missing_invite(self):
+        page = self.profile(385).new_page()
+        res = page.goto("/lobby/BAD2")
+        assert res.status == 404
+        expect(page.get_by_role("alert")).to_contain_text("No lobby")
+        page.get_by_role("textbox", name="Display Name").fill("Iñés")
+        button(page, "Create Game").click()
+        expect(page.locator("code")).to_be_visible()
+
+    def test_create_and_keyboard_join(self):
+        user = Client(self.port)
+        code = user.enter("Anna")
+        self.addCleanup(user.close)
+        page = self.profile(320).new_page()
+        page.goto("/")
+        page.get_by_role("textbox", name="Display Name").fill("Iñés")
+        page.get_by_role("textbox", name="Lobby Code").fill(code)
+        button(page, "Create Game").click()
+        expect(page.locator("code")).to_be_visible()
+        assert page.locator("code").inner_text() != code
+        page.goto("/")
+        page.get_by_role("textbox", name="Lobby Code").fill(code)
+        page.get_by_role("textbox", name="Lobby Code").press("Enter")
+        expect(page.locator("code")).to_have_text(code)
+
+    def test_cancel_settings(self):
+        page = enter(self.profile(1024), "Ana")
+        edit = button(page, "Edit settings")
+        dialog = page.get_by_role("dialog")
+        saved = snapshot(page)
+        for field, change in (("target", 7), ("live_bets", False), ("coins", 4)):
+            edit.click()
+            dialog.get_by_role("spinbutton", name="Minimum year").fill("1982")
+            dialog.get_by_role("checkbox", name="Show Live Bets").click()
+            dialog.get_by_role("button", name="Cancel").click()
+            expect(dialog).not_to_be_visible()
+            cancelled = snapshot(page)
+            assert cancelled["settings_version"] == saved["settings_version"]
+            assert cancelled["settings"] == saved["settings"]
+
+            edit.click()
+            expect(dialog).to_be_visible()
+            for name, value in saved["settings"].items():
+                control = dialog.locator(f'[name="{name}"]')
+                if isinstance(value, bool):
+                    expect(control).to_be_checked(checked=value)
+                else:
+                    expect(control).to_have_value(str(value))
+
+            control = dialog.locator(f'[name="{field}"]')
+            if isinstance(change, bool):
+                control.set_checked(change)
             else:
-                expect(control).to_have_value(str(value))
+                control.fill(str(change))
+            dialog.get_by_role("button", name="Save Changes").click()
+            expect(dialog).not_to_be_visible()
+            updated = snapshot(page)
+            assert updated["settings_version"] == saved["settings_version"] + 1
+            assert updated["settings"] == {**saved["settings"], field: change}
+            saved = updated
 
-        control = dialog.locator(f'[name="{field}"]')
-        if isinstance(change, bool):
-            control.set_checked(change)
-        else:
-            control.fill(str(change))
-        dialog.get_by_role("button", name="Save Changes").click()
+    def test_live_settings(self):
+        host_profile = self.profile(320)
+        guest_profile = self.profile(1260)
+        host = enter(host_profile, "Ana")
+        code = host.locator("code").inner_text()
+        initial = snapshot(host)
+        button(host, "Edit settings").click()
+        dialog = host.get_by_role("dialog")
+        year = dialog.locator('[name="min_year"]')
+        guessing = dialog.locator('[name="guessing"]')
+        playlist = dialog.locator("select")
+        fits(host)
+        year.fill("1959")
+        guessing.uncheck()
+        playlist.select_option("Pool")
+        guest = enter(guest_profile, "Ben", code)
+        expect(host.locator("[data-online=yes]")).to_have_count(2)
+        expect(dialog).to_be_visible()
+        expect(year).to_have_value("1959")
+        expect(guessing).not_to_be_checked()
+        expect(playlist).to_have_value("Pool")
+        dialog.get_by_role("button", name="Cancel").press("Enter")
         expect(dialog).not_to_be_visible()
-        updated = board()
-        assert updated["settings_version"] == saved["settings_version"] + 1
-        assert updated["settings"] == {**saved["settings"], field: change}
-        saved = updated
-    print("PASS  Cancel restores saved lobby settings and a single edit can be saved")
-
-
-def run(base):
-    errors = []
-
-    def loopback(route):
-        if route.request.url.startswith(base + "/"):
-            route.continue_()
-        else:
-            errors.append(f"Unexpected external request to {route.request.url}")
-            route.abort()
-
-    with sync_playwright() as pw:
-        with pw.chromium.launch(executable_path=chromium()) as browser:
-            page = browser.new_page(base_url=base, service_workers="block")
-            page.context.add_cookies([{"url": base, "name": "lang", "value": "en"}])
-            page.context.route("**/*", loopback)
-            page.on("pageerror", errors.append)
-            cancel_settings(page)
-    assert not errors, errors
+        assert snapshot(host)["settings"] == initial["settings"] == snapshot(guest)["settings"]
+        assert snapshot(host)["settings_version"] == initial["settings_version"]
+        button(host, "Edit settings").click()
+        expect(year).to_have_value("1950")
+        expect(guessing).to_be_checked()
+        expect(playlist).to_have_value("Demo")
+        year.fill("1959")
+        guessing.uncheck()
+        playlist.select_option("Pool")
+        button(host, "Save Changes").click()
+        expect(dialog).not_to_be_visible()
+        expect(guest.locator('[data-setting="catalog"]')).to_have_text("Pool")
+        saved = snapshot(guest)["settings"]
+        assert saved == dict(initial["settings"], catalog="Pool", min_year=1959, guessing=False)
+        button(host, "Español").click()
+        button(host, "Editar ajustes").click()
+        year.fill("1980")
+        guessing.check()
+        playlist.select_option("Demo")
+        dialog.get_by_role("button", name="Cancelar").click()
+        expect(dialog).not_to_be_visible()
+        button(host, "Editar ajustes").click()
+        expect(year).to_have_value("1959")
+        expect(guessing).not_to_be_checked()
+        expect(playlist).to_have_value("Pool")
+        dialog.locator('[name="turn_seconds"]').fill("45")
+        button(host, "Guardar cambios").click()
+        expect(guest.locator('[data-setting="turn_seconds"]')).to_have_text("45")
+        assert (
+            snapshot(guest)["settings"]
+            == snapshot(host)["settings"]
+            == dict(saved, turn_seconds=45)
+        )
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as root, server(Path(root) / "game.db") as port:
-        run(f"http://127.0.0.1:{port}")
+    unittest.main(verbosity=2)
