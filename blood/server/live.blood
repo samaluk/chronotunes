@@ -14,8 +14,8 @@ priv enum Feed { Api, Browser(str, str) }
 @derive(Copy, Eq)
 priv enum TabState { Live(i64), Suspended, Left }
 
-priv fn browser_lease(now: i64) -> TabState {
-    .Live(now + 3 * welcome.HEALTH_INTERVAL_MS.to_i64())
+priv fn browser_deadline(now: i64) -> i64 {
+    now + 3 * welcome.HEALTH_INTERVAL_MS.to_i64()
 }
 
 priv struct Notice { key: str = "", revision: u64 = 0 }
@@ -44,7 +44,17 @@ priv fn fingerprint(event: BrowserEvent) -> str {
 
 priv struct Delivery { conn: http.ConnId, frame: http.SseFrame }
 
-priv struct Audience { tabs: Vec<Tab> = [], manual_invite: Option<str> }
+priv struct Interrupted { code: str, seat: str, token: str, until: i64 }
+
+priv fn Interrupted.matches(m: Interrupted, code: str, seat: str, token: str) -> bool {
+    m.code == code && m.seat == seat && m.token == token
+}
+
+priv struct Audience {
+    tabs: Vec<Tab> = [],
+    interrupted: Vec<Interrupted> = [],
+    manual_invite: Option<str>,
+}
 
 priv fn Audience.online(a: Audience, code: str) -> Vec<str> {
     let online: Vec<str> = []
@@ -106,7 +116,7 @@ priv service Tabs {
     fn online(code: str) -> Vec<str>;
     fn set_language(code: str, id: str, token: str, lang: str) -> bool;
     fn due(now: i64) -> Vec<str>;
-    fn authorize(code: str, id: str, request: Incoming) -> Option<Input> fails { chronotunes.Denied };
+    fn authorize(code: str, id: str, request: Incoming, now: i64) -> Option<Input> fails { chronotunes.Denied };
     fn retry(code: str);
     fn record(code: str, token: str, outcome: Feedback);
     fn resync(conn: http.ConnId);
@@ -131,6 +141,10 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
                 }
                 let _ = a.tabs.try_remove(i)
             }
+            if tab.feed is .Browser(_, _) && a.interrupted.find_index({ m => m.matches(tab.code, tab.seat, tab.token) }) is .Some(i) {
+                let _ = a.interrupted.try_remove(i)
+                tab.error = Notice { key: "error.interrupted" }
+            }
             a.tabs.push(move tab)
             true
         })
@@ -151,7 +165,7 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
             let .Browser(_, owner) = a.tabs[i].feed else { return .None }
             if owner != identity || a.tabs[i].state == .Left { return .None }
             let resumed = a.tabs[i].state == .Suspended
-            a.tabs[i].state = browser_lease(now)
+            a.tabs[i].state = .Live(browser_deadline(now))
             if !resumed { return .None }
             let .Some(tab) = a.tabs.try_remove(i) else { return .None }
             let code = tab.code.clone()
@@ -163,6 +177,7 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
     fn expire(now: i64) -> Vec<str> {
         std.sync.Mutex.with<Audience, Vec<str>>(state, |mut a: Audience| -> Vec<str> {
             let codes: Vec<str> = []
+            a.interrupted.retain({ m => m.until > now })
             for t in mut a.tabs {
                 if t.state is .Live(until) && until <= now {
                     t.state = .Suspended
@@ -197,9 +212,19 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
         })
     }
 
-    fn authorize(code: str, id: str, request: Incoming) -> Option<Input> fails { chronotunes.Denied } {
+    fn authorize(code: str, id: str, request: Incoming, now: i64) -> Option<Input> fails { chronotunes.Denied } {
         std.sync.Mutex.with<Audience, Option<Input>>(state) { mut a =>
-            let .Some(i) = a.owner(code, id) else { fail chronotunes.Denied.Stale }
+            let .Some(i) = a.owner(code, id) else {
+                // A POST can arrive between EventSource connections. Save only the notice for that tab.
+                if request is .Browser { key, .. } && !a.tabs.any({ t => t.token == key }) {
+                    a.interrupted.retain({ m => !m.matches(code, id, key) })
+                    if a.interrupted.len() >= MAX_CONNECTIONS { let _ = a.interrupted.try_remove(0) }
+                    a.interrupted.push(Interrupted {
+                        code: code.clone(), seat: id.clone(), token: key.clone(), until: browser_deadline(now),
+                    })
+                }
+                fail chronotunes.Denied.Stale
+            }
             let t = a.tabs[i]
             match request {
                 .Api(input) => {

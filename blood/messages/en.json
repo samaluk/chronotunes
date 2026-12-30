@@ -157,6 +157,7 @@
     "queued": "Offline. Your language will change when you reconnect."
   },
   "error": {
+    "interrupted": "Your action didn’t go through while reconnecting. Check the game and try again.",
     "unexpectedError": "An unexpected error occurred. Please try again or refresh the page.",
     "stale": "The game changed before that move arrived. Check your selection and try again.",
     "failed": "That move could not be applied. Check the current turn and try again."

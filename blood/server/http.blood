@@ -99,7 +99,7 @@ priv fn route(meta: http.RequestMeta, req: http.Request, grace: i64, site: Site)
     let tab = Tab {
         conn: meta.conn_id, code: code.clone(), seat: id, token: if browser { key } else { token()? },
         feed: if browser { .Browser(cookie(req, "lang"), identity) } else { .Api },
-        state: if probes { browser_lease(millis()) } else { .Live(std.i64.MAX) },
+        state: if probes { .Live(browser_deadline(millis())) } else { .Live(std.i64.MAX) },
     }
     if !Tabs.attach(move tab) { return .Reply(http.Response.empty(409)) }
     errdefer { let _ = Tabs.detach(meta.conn_id) }

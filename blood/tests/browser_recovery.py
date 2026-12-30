@@ -22,6 +22,32 @@ def live_response(response):
 
 
 class Recovery(BrowserCase):
+    def test_action_during_stream_reconnect(self):
+        host = enter(self.profile(1280), "Ana")
+        before = snapshot(host)
+        held = []
+        host.route("/live/**", held.append, times=1)
+        with host.expect_request(lambda req: req.resource_type == "eventsource", timeout=12000):
+            self.running.close()
+            self.running.enter_context(server(self.db, self.port))
+        button(host, "Leave").click()
+        with host.expect_response(lambda res: "/live/" in res.url) as lost:
+            button(host.get_by_role("dialog"), "Leave").click()
+        assert lost.value.status == 409
+        mirror = host.context.new_page()
+        mirror.goto(host.url)
+        expect(mirror.locator("code")).to_be_visible()
+        expect(mirror.get_by_role("alert")).to_have_count(0)
+        mirror.close()
+        with host.expect_response(live_response):
+            held[0].continue_()
+        expect(host.get_by_role("alert")).to_contain_text("while reconnecting")
+        assert snapshot(host) == before
+        button(host, "Leave").click()
+        button(host.get_by_role("dialog"), "Leave").click()
+        expect(host.locator(".exit")).to_be_visible()
+        expect(host.get_by_role("alert")).to_have_count(0)
+
     def test_silent_host_returns_after_legacy_guest_takes_over(self):
         legacy = self.profile(390)
         legacy.route(

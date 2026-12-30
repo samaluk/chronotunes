@@ -64,7 +64,7 @@ priv fn update(code: str, grace: i64, request: Option<(str, Incoming)>)
     let receipt = ""
     let deal: Option<str> = if request is .Some((identity, incoming)) {
         let .Some(id) = r.owner(identity) else { fail chronotunes.Denied.NotSeated }
-        let .Some(input) = Tabs.authorize(code, id, incoming)? else { return }
+        let .Some(input) = Tabs.authorize(code, id, incoming, now)? else { return }
         if input.guard != guard(r.board(id)?) { fail chronotunes.Denied.Stale }
         if incoming is .Browser { event, .. } {
             receipt = match input.action {
