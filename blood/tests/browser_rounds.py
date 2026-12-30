@@ -17,6 +17,32 @@ def assert_hidden(page, track):
 
 
 class Rounds(BrowserCase):
+    def test_last_filtered_song(self):
+        host = enter(self.profile(1280), "Ana")
+        guest = enter(self.profile(390), "Ben", host.locator("code").inner_text())
+        button(guest, "Español").click()
+        button(host, "Edit settings").click()
+        host.locator('[name="max_year"]').fill("1962")
+        button(host, "Save Changes").click()
+        expect(guest.locator('[data-setting="years"]')).to_have_text("1950–1962")
+        button(host, "Start Game").click()
+        expect(host.locator(".phase")).to_have_text("Placing")
+        room = snapshot(host)
+        if room["me"] == room["round"]["turn"]:
+            button(host, "Confirm Placement").click()
+            button(guest, "No apostar").click()
+        else:
+            button(guest, "Confirmar colocación").click()
+            button(host, "Don't bet").click()
+        button(host, "Resolve Round").click()
+        expect(
+            guest.get_by_text("Esperando a que el anfitrión muestre la clasificación…")
+        ).to_be_visible()
+        button(host, "Show standings").click()
+        for page in [host, guest]:
+            expect(page.locator(".champion")).to_be_visible()
+            assert len(snapshot(page)["history"]) == 1
+
     def test_repeat_submission(self):
         def repeat(page, label):
             with page.expect_response(

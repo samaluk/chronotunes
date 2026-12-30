@@ -58,7 +58,7 @@ priv fn update(code: str, grace: i64, request: Option<(str, Incoming)>)
     needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub }
     fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
     let previous = stored(code)?
-    let r = std.json.decode<chronotunes.Room>(previous)?
+    let r = decode_room(previous)?
     let connected = Tabs.online(code)
     let now = millis()
     let receipt = ""

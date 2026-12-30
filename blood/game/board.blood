@@ -32,6 +32,7 @@ pub struct RoundView {
     pub ready: bool,
     pub skippable: bool,
     pub earned_target: bool,
+    pub final_round: bool,
 }
 
 @derive(std.Json)
@@ -61,6 +62,7 @@ priv fn Room.timeline(r: Room, cards: Vec<Card>) -> Vec<Song> fails { Rejection 
 
 priv fn Room.public_round(r: Room, round: Round, id: str) -> RoundView fails { Rejection } {
     let revealed = round.phase == .Resolved
+    let earned_target = revealed && r.at.game is .Some(g) && g.winner_player_id.is_some()
     let timeline = placement_timeline(r.at, round)?
     RoundView {
         number: round.round_number, phase: round.phase, turn: round.turn_player_id.clone(),
@@ -75,7 +77,7 @@ priv fn Room.public_round(r: Room, round: Round, id: str) -> RoundView fails { R
         guesses: if revealed { r.guesses.clone() } else { [] },
         ready: r.host == id && round.phase == .Betting && all_decided(r.at, round),
         skippable: r.host == id && !revealed && !round.bets.any({ b => b.locked_in }),
-        earned_target: revealed && r.at.game is .Some(g) && g.winner_player_id.is_some(),
+        earned_target, final_round: earned_target || (revealed && r.catalog_exhausted == .Some(true)),
     }
 }
 

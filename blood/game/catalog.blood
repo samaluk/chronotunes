@@ -12,8 +12,7 @@ priv fn pick(mut state: u64, count: u64) -> u64 {
 
 priv fn as_track(s: Song) -> Track { Track { track_id: s.video.clone(), year: s.year } }
 
-/// Sample without replacement. Keep the exact catalog records that passed the year filter.
-priv fn draw_songs(r: Room, catalog: Vec<Song>, seed: u64, count: u64) -> Vec<Song> {
+priv fn song_pool(r: Room, catalog: Vec<Song>) -> Vec<u64> {
     let seen = Set.new<str>()
     for song in r.dealt { let _ = seen.insert(song.video.clone()) }
     for song in r.history { let _ = seen.insert(song.video.clone()) }
@@ -23,6 +22,16 @@ priv fn draw_songs(r: Room, catalog: Vec<Song>, seed: u64, count: u64) -> Vec<So
         if song.year < r.settings.min_year || song.year > r.settings.max_year { continue }
         if seen.insert(song.video.clone()) { pool.push(i) }
     }
+    pool
+}
+
+pub fn Room.restore_catalog(mut r: Room, catalog: Vec<Song>) {
+    r.catalog_exhausted = .Some(song_pool(r, catalog).is_empty())
+}
+
+/// Sample without replacement. Keep the exact catalog records that passed the year filter.
+priv fn draw_songs(r: Room, catalog: Vec<Song>, seed: u64, count: u64) -> (Vec<Song>, bool) {
+    let pool = song_pool(r, catalog)
     let random = seed
     let songs: Vec<Song> = []
     let remaining = pool.len()
@@ -32,5 +41,5 @@ priv fn draw_songs(r: Room, catalog: Vec<Song>, seed: u64, count: u64) -> Vec<So
         pool.swap(i, remaining)
         songs.push(catalog[pool[remaining]].clone())
     }
-    songs
+    (songs, remaining == 0)
 }

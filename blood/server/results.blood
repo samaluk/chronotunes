@@ -57,8 +57,10 @@ priv fn results(mut v: web.View<Control>, b: chronotunes.Board, r: chronotunes.R
         }
     }
     if b.host == b.me {
-        submit(mut v, b, .Next, m.t(if r.earned_target { "gameOver.finish" } else { "results.startNextRound" }), "primary")
-    } else { v.p { v => v.text(m.t("results.waitingForHost")) } }
+        submit(mut v, b, .Next, m.t(if r.final_round { "gameOver.finish" } else { "results.startNextRound" }), "primary")
+    } else {
+        v.p { v => v.text(m.t(if r.final_round { "results.waitingForStandings" } else { "results.waitingForHost" })) }
+    }
 }
 
 priv fn standings(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages) {

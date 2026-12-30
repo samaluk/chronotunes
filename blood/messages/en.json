@@ -132,6 +132,7 @@
     "betResultLost": "Lost",
     "startNextRound": "Start Next Round",
     "waitingForHost": "Waiting for host to start next round…",
+    "waitingForStandings": "Waiting for the host to show the standings…",
     "departedPlayer": "The player who left",
     "title": "Title",
     "artist": "Artist",
