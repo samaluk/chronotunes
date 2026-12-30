@@ -6,6 +6,7 @@ Package {
         Dep { name: "chronotunes", source: .Path { path: "../game" } }
         Dep { name: "catalog", source: .Path { path: "../catalog" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "libsql", source: .Git { url: "https://github.com/samaluk/blood-libsql.git", rev: "fe251bab7e72d3c8e0c02cb41e1c3ce7d9bc6282" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
         Dep { name: "welcome", source: .Path { path: "../welcome" } }

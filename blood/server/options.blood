@@ -17,9 +17,9 @@ priv enum Options {
 priv struct ServeOptions {
     db: Option<str>,
     sample: bool,
-    @cli.Command(default: "38990") port: u16,
+    port: Option<u16>,
     /// IPv4 address to listen on.
-    @cli.Command(default: "127.0.0.1") bind: str,
+    bind: Option<str>,
     /// Browser origin for LAN or proxy access, e.g. https://game.example.com.
     public_origin: Option<str>,
 }

@@ -41,8 +41,8 @@ priv fn accepts_origin(o: Origin, req: http.Request) -> bool {
 priv fn route(meta: http.RequestMeta, req: http.Request, grace: i64, site: Site) -> http.Outcome
     needs { Tabs, sql.Db, http.SseHub, std.sys.Clock, std.sys.Random, std.sys.Stdio }
     fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
-    if !accepts_origin(site.origin, req) { return .Reply(http.Response.empty(403)) }
     if req.route_id == HEALTH { return .Reply(http.Response.no_content()) }
+    if !accepts_origin(site.origin, req) { return .Reply(http.Response.empty(403)) }
     let route = req.route_id
     if route == STYLE || route == RUNTIME || route == PLAYER || route == AUDIO || route == PREFERENCES {
         return .Reply(asset(route, site))

@@ -1,23 +1,26 @@
 namespace party
 
 priv fn serve(opts: ServeOptions)
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Random }
+    needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Random }
     fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict, Admin } {
-    if opts.port == 0 { fail Admin.Usage }
-    let addr = std.sys.Ipv4Addr.parse(opts.bind) catch { _ => fail Admin.Bind }
+    let port = match opts.port {
+        .Some(n) => n,
+        .None => std.num.parse_u16(std.sys.Env.var("PORT") ?? "38990") catch { _ => fail Admin.Usage },
+    }
+    if port == 0 { fail Admin.Usage }
+    let addr = std.sys.Ipv4Addr.parse(opts.bind.clone().unwrap_or(std.sys.Env.var("BIND") ?? "127.0.0.1")) catch { _ => fail Admin.Bind }
     let sample = opts.sample
-    let db = database(opts.db, sample)?
-    let site = site(sample, serving_origin(opts.port, opts.public_origin)?)?
+    let origin = if opts.public_origin.is_some() { opts.public_origin.clone() } else { std.sys.Env.var("PUBLIC_ORIGIN") }
+    let site = site(sample, serving_origin(port, origin)?)?
     let grace: i64 = if sample { 1200 } else { 30_000 }
     provide {
-        sql.sqlite.Open(db, .{}), http.SseHub.Memory(.{}), http.WorkerLane.None, http.PipeLane.None,
+        http.SseHub.Memory(.{}), http.WorkerLane.None, http.PipeLane.None,
         Live(site.en, site.es, site.origin.manual_invite), Routes(grace, site), Pulse(grace)
     } {
-        initialize(sample)?
         let demo = std.json.encode(demo_songs(sample))
         let _ = sql"INSERT OR IGNORE INTO catalogs(name, songs) VALUES ('Demo', $demo)".exec()?
         std.sys.Stdio.eprintln("ChronoTunes on ${site.origin.scheme}://${site.origin.host}/")
-        http.serve_exchange(opts.port, http.ServeOptions {
+        http.serve_exchange(port, http.ServeOptions {
             addr: addr.bits(), tick_ms: .Some(500), max_conns: 128, config: .{ max_body: 16384 },
         })?
     }
@@ -39,25 +42,27 @@ priv fn source(opts: ImportOptions) -> catalog.Batch needs { std.sys.Env, std.sy
     }
 }
 
-priv fn load_playlist(opts: ImportOptions)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, http.Client }
-    fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, catalog.Problem, Admin } {
+priv enum Operation {
+    Serve(ServeOptions),
+    Install { name: str, songs: Vec<chronotunes.Song> },
+    Rooms,
+    Retire { room: str, game: str },
+}
+
+priv fn prepare(opts: ImportOptions) -> Option<Operation>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client }
+    fails { std.sys.IoError, std.Malformed, catalog.Problem, Admin } {
     let name = playlist_name(opts.name)?
-    let db = database(opts.db, opts.sample)?
     let batch = source(opts)?
     let count = batch.songs.len()
     let report = "${batch.examined} examined, $count playable, ${batch.duplicates} duplicates, ${batch.unavailable} unavailable, ${batch.malformed} malformed, ${batch.unresolved} unresolved (${batch.lookup_failures} lookup failures)"
     std.sys.Stdio.write_out("$report\n")?
     if !opts.replace {
         std.sys.Stdio.write_out("Dry run. No database changes.\n")?
-        return
+        return .None
     }
     if count == 0 || (opts.spotify.is_none() && batch.unresolved > 0) { fail .Unresolved }
-    provide { sql.sqlite.Open(db.clone(), .{}) } {
-        initialize(opts.sample)?
-        replace_catalog(name, batch.songs)?
-    }
-    std.sys.Stdio.write_out("Installed $count tracks in $name.\n")?
+    .Some(.Install { name, songs: batch.songs })
 }
 
 priv fn list_rooms() needs { sql.Db, std.sys.Stdio } fails { sql.Error, std.json.Bad, std.sys.IoError } {
@@ -71,24 +76,42 @@ priv fn list_rooms() needs { sql.Db, std.sys.Stdio } fails { sql.Error, std.json
 priv fn command(opts: Options)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Dns, std.sys.TlsRoots }
     fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict, Admin, catalog.Problem, chronotunes.Denied } {
-    match opts {
-        .Serve(args) => serve(args)?,
+    let (op, db, sample) = match opts {
+        .Serve(args) => (Operation.Serve(args.clone()), args.db.clone(), args.sample),
         .Import(args) => {
-            if args.sample {
-                provide { http.Client.Stub(.empty()) } { load_playlist(args)? }
+            let prepared = if args.sample {
+                provide { http.Client.Stub(.empty()) } { prepare(args)? }
             } else {
-                provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } { load_playlist(args)? }
+                provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } { prepare(args)? }
             }
+            let .Some(install) = prepared else { return }
+            (install, args.db.clone(), args.sample)
         },
-        .Rooms { db, sample } => {
-            provide { sql.sqlite.Open(database(db, sample)?, .{}) } { initialize(sample)?; list_rooms()? }
+        .Rooms { db, sample } => (Operation.Rooms, db.clone(), sample),
+        .Retire { db, sample, room, game } => (Operation.Retire { room: room.clone(), game: game.clone() }, db.clone(), sample),
+    }
+    if std.sys.Env.var("TURSO_DATABASE_URL") is .Some(url) {
+        let target = remote(url, std.sys.Env.var("TURSO_AUTH_TOKEN"))?
+        provide { http.DnsLookup, http.ClientFetch(target.transport), Turso(target.db) } { run(op, sample)? }
+    } else {
+        provide { sql.sqlite.Open(database(db, sample)?, .{}) } { run(op, sample)? }
+    }
+}
+
+priv fn run(op: Operation, sample: bool)
+    needs { sql.Db, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Random }
+    fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict, Admin, catalog.Problem, chronotunes.Denied } {
+    initialize(sample)?
+    match op {
+        .Serve(args) => serve(args)?,
+        .Install { name, songs } => {
+            replace_catalog(name, songs)?
+            std.sys.Stdio.write_out("Installed ${songs.len()} tracks in $name.\n")?
         },
-        .Retire { db, sample, room, game } => {
-            provide { sql.sqlite.Open(database(db, sample)?, .{}) } {
-                initialize(sample)?
-                retire(chronotunes.lookup_code(room)?, game, millis())?
-                std.sys.Stdio.write_out("Standings retired. The lobby is open.\n")?
-            }
+        .Rooms => list_rooms()?,
+        .Retire { room, game } => {
+            retire(chronotunes.lookup_code(room)?, game, millis())?
+            std.sys.Stdio.write_out("Standings retired. The lobby is open.\n")?
         },
     }
 }
@@ -100,6 +123,7 @@ pub fn main() -> u8 {
             command(opts)?
             return 0
         } catch {
+            Admin.Turso => "Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN. Remote databases require HTTPS and a token.",
             Admin.Usage => "Invalid arguments. Check the command with --help.",
             Admin.Bind => "Use an IPv4 address for --bind.",
             Admin.Origin => "Use http://host[:port] or https://host[:port] for --public-origin, without a trailing slash.",

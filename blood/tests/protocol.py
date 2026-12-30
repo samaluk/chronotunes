@@ -1,4 +1,4 @@
-"""Independent clients talk to a real loopback binary and a disposable SQLite file."""
+"""Exercise the server with independent clients and disposable SQLite or loopback sqld."""
 
 import concurrent.futures
 import contextlib
@@ -10,13 +10,19 @@ import os
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "build" / "chronotunes"
-ENV = {k: v for k, v in os.environ.items() if not k.startswith(("SPOTIFY_", "YOUTUBE_"))}
+ENV = {
+    k: v
+    for k, v in os.environ.items()
+    if not k.startswith(("SPOTIFY_", "YOUTUBE_", "TURSO_"))
+    and k not in ("PORT", "BIND", "PUBLIC_ORIGIN")
+}
 SONGS = [
     {
         "title": f"Fiction {i}",
@@ -60,16 +66,24 @@ def available_port(port):
 @contextlib.contextmanager
 def server(db, port=0, *, public_origin=None):
     port = available_port(port)
-    args = [BINARY, "serve", "--sample", "--port", str(port), "--db", db]
+    args = [BINARY, "serve", "--sample", "--db", db]
+    env = ENV | {"PORT": str(port), "BIND": "127.0.0.1"}
+    if "TURSO_DATABASE_URL" not in ENV:
+        args.extend(["--port", str(port)])
+        env["PORT"] = "invalid"
     if public_origin:
-        args.extend(["--bind", "127.0.0.1", "--public-origin", public_origin])
-    proc = subprocess.Popen(args, env=ENV, cwd=ROOT)
+        if "TURSO_DATABASE_URL" in ENV:
+            env["PUBLIC_ORIGIN"] = public_origin
+        else:
+            env.update(BIND="invalid", PUBLIC_ORIGIN="invalid")
+            args.extend(["--bind", "127.0.0.1", "--public-origin", public_origin])
+    proc = subprocess.Popen(args, env=env, cwd=ROOT)
     try:
         until = time.monotonic() + 8
         while True:
             assert proc.poll() is None and time.monotonic() < until, "server did not start"
             try:
-                Client(port, public_origin=public_origin).send("/health", status=204)
+                Client(port).send("/health", status=204, host="probe.internal", origin="")
                 break
             except ConnectionRefusedError:
                 time.sleep(0.03)
@@ -287,15 +301,19 @@ def play(port, db, source):
         p["coins"] == 3 for p in state["board"]["players"]
     )
     assert paid.board()["board"]["round"]["bets"][0]["locked_in"]
-    with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as sql:
-        raw = sql.execute("SELECT state FROM rooms WHERE code=?", [code]).fetchone()[0]
-        assert song["title"] in raw and all(u.cookie.split("=")[1] not in raw for u in users)
+    if "TURSO_DATABASE_URL" in ENV:
+        assert not db.exists()
+    else:
+        with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as sql:
+            raw = sql.execute("SELECT state FROM rooms WHERE code=?", [code]).fetchone()[0]
+            assert song["title"] in raw and all(u.cookie.split("=")[1] not in raw for u in users)
     return users, paid, song, slot
 
 
 def run(folder):
     db, source = folder / "game.db", folder / "songs.json"
-    source.write_text(json.dumps(SONGS))
+    remote = "TURSO_DATABASE_URL" in ENV
+    source.write_text(json.dumps(SONGS[:4] if remote else SONGS))
     assert "Dry run" in import_songs(db, "--json", source) and not db.exists()
     import_songs(db, "--json", source, "--replace", "--dry-run", ok=False)
     import_songs(db, "--json", source, "--csv", source, "--replace", ok=False)
@@ -319,37 +337,83 @@ def run(folder):
             if user != paid:
                 assert not any(b["locked_in"] for b in state["board"]["round"]["bets"])
                 assert all(p["coins"] == 3 for p in state["board"]["players"])
+        before = paid.board()["board"]
+        assert before["round"]["number"] == 1 and before["round"]["video"] == song["youtubeVideoId"]
+        assert before["round"]["bets"][0]["locked_in"]
+        assert next(p for p in before["players"] if p["id"] == paid.seat)["coins"] == 2
         paid.act({"Confirm": {"index": slot}}, 409)
         host = users[0]
         host.act("Resolve")
         result = host.board()["board"]["round"]
         assert result["song"] == song and result["resolution"]["awarded_player_ids"] == [paid.seat]
+        players = paid.board()["board"]["players"]
+        assert next(p for p in players if p["id"] == paid.seat)["coins"] == 3
         host.act("Next")
-        nxt = host.board()["board"]["round"]
-        assert nxt["number"] == 2 and nxt["video"] != result["video"]
-        turn = next(u for u in users if u.seat == nxt["turn"])
-        if turn != host:
-            host.act({"Transfer": {"to": turn.seat}})
-        turn.close()
-        live = next(u for u in users if u != turn)
-        live.read(lambda s: s["board"]["host"] == turn.seat and s["board"]["deadline"])
-        board = live.read(
-            lambda s: s["board"]["host"] != turn.seat and s["board"]["round"]["number"] == 2
-        )["board"]
-        assert board["round"]["turn"] == board["host"] and board["round"]["video"] == nxt["video"]
-        assert turn.open(turn.code)["board"]["host"] == board["host"]
-        turn.act("Leave")
-        assert turn.read(lambda s: s is None) is None
-        turn.send("/rooms/" + turn.code, status=403)
-        for user in users:
-            user.close()
-    print(
-        "PASS  HTTP/SSE isolation, seat control, redaction, racing bets, restart, scoring and handoff"
-    )
+        if remote:
+            assert host.board()["board"]["winner"] == paid.seat
+            for user in users:
+                user.close()
+        else:
+            handoff(host, users, result)
+    if remote:
+        listing = subprocess.run(
+            [BINARY, "rooms", "--sample", "--db", db],
+            env=ENV,
+            text=True,
+            capture_output=True,
+            check=True,
+            timeout=10,
+        )
+        assert any(
+            line.startswith(host.code) and "standings" in line and line.endswith("Pool")
+            for line in listing.stdout.splitlines()
+        )
+        mismatch = subprocess.run(
+            [BINARY, "rooms", "--db", db],
+            check=False,
+            env=ENV,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        assert mismatch.returncode and "Database type mismatch" in mismatch.stderr
+        with server(db) as port:
+            host.port = port
+            assert host.open(host.code)["board"]["winner"] == paid.seat
+            host.close()
+        assert not db.exists()
+        print("PASS  Turso import, hidden song, paid bet, bonus and winner across restarts")
     public_game(db, "https://chronotunes.example.com")
     public_game(db, "http://192.168.1.10:3000")
 
 
+def handoff(host, users, result):
+    nxt = host.board()["board"]["round"]
+    assert nxt["number"] == 2 and nxt["video"] != result["video"]
+    turn = next(u for u in users if u.seat == nxt["turn"])
+    if turn != host:
+        host.act({"Transfer": {"to": turn.seat}})
+    turn.close()
+    live = next(u for u in users if u != turn)
+    live.read(lambda s: s["board"]["host"] == turn.seat and s["board"]["deadline"])
+    board = live.read(
+        lambda s: s["board"]["host"] != turn.seat and s["board"]["round"]["number"] == 2
+    )["board"]
+    assert board["round"]["turn"] == board["host"] and board["round"]["video"] == nxt["video"]
+    assert turn.open(turn.code)["board"]["host"] == board["host"]
+    turn.act("Leave")
+    assert turn.read(lambda s: s is None) is None
+    turn.send("/rooms/" + turn.code, status=403)
+    for user in users:
+        user.close()
+    print(
+        "PASS  HTTP/SSE isolation, seat control, redaction, racing bets, restart, scoring and handoff"
+    )
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--sqld"]:
+        port = int(os.environ["BLOOD_LIBSQL_PORT"])
+        ENV["TURSO_DATABASE_URL"] = f"http://127.0.0.1:{port}"
     with tempfile.TemporaryDirectory() as root:
         run(Path(root))
