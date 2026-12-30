@@ -377,6 +377,61 @@ def play(port, db, source):
     return users, paid, song, slot
 
 
+def paged_rooms(db):
+    seed = """
+        WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM seq WHERE n < 130)
+        INSERT INTO rooms(code, state, touched)
+        SELECT printf('%06d', n), json_object(
+            'at', json_object('game', CASE WHEN n != 64 THEN json_object(
+                'status', CASE WHEN n = 130 THEN 'Finished' ELSE 'Active' END) END),
+            'generation', 2, 'began', n, 'offline_since', CASE WHEN n = 130 THEN 42 END,
+            'settings', json_object('catalog', 'Fixture'),
+            'history', hex(zeroblob(32768))
+        ), 0 FROM seq
+    """
+    pages = []
+
+    def observe(body, data):
+        if b"FROM rooms" in body:
+            result = json.loads(data)["results"][0]["response"]["result"]
+            if result["rows"]:
+                pages.append((len(result["rows"]), len(data)))
+        return False
+
+    remote = "TURSO_DATABASE_URL" in ENV
+    if remote:
+        request = {"type": "execute", "stmt": {"sql": seed}}
+        with contextlib.closing(
+            http.client.HTTPConnection(
+                "127.0.0.1", int(os.environ["BLOOD_LIBSQL_PORT"]), timeout=10
+            )
+        ) as conn:
+            conn.request(
+                "POST",
+                "/v2/pipeline",
+                json.dumps({"requests": [request, {"type": "close"}]}),
+                {"Content-Type": "application/json"},
+            )
+            result = json.load(conn.getresponse())["results"][0]
+            assert result["type"] == "ok", result
+    else:
+        with contextlib.closing(sqlite3.connect(db)) as sql, sql:
+            sql.execute(seed)
+    with sqld_proxy(observe) if remote else contextlib.nullcontext():
+        lines = subprocess.check_output(
+            [BINARY, "rooms", "--sample", "--db", db], env=ENV, text=True, timeout=10
+        ).splitlines()
+    expected = [
+        f"{n:06d}  2-{n}  playing  offline_since_ms=0  Fixture" for n in range(130) if n != 64
+    ]
+    expected.append("000130  2-130  standings  offline_since_ms=42  Fixture")
+    assert lines == expected, lines[:3]
+    if remote:
+        assert len(pages) > 1 and sum(rows for rows, _ in pages) == len(expected), pages
+        assert all(size < 65536 for _, size in pages), pages
+    print("PASS  Ordered room pages omit lobbies and large history fields")
+
+
 def run(folder):
     db, source = folder / "game.db", folder / "songs.json"
     remote = "TURSO_DATABASE_URL" in ENV
@@ -386,6 +441,7 @@ def run(folder):
     import_songs(db, "--json", source, "--csv", source, "--replace", ok=False)
     assert not db.exists()
     import_songs(db, "--json", source, "--replace")
+    paged_rooms(db)
     with server(db) as port:
         Client(port, public_origin="http://other.example.com").send("/session", status=403)
         Client(port, public_origin=f"http://localhost:{port}").send("/session", status=204)
