@@ -93,7 +93,9 @@ priv fn refresh(code: str, grace: i64, tick: bool)
 priv layer Pulse(grace: i64): http.Ticker
     needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub } {
     fn on_tick(_now_ms: u64) -> http.TickAction {
-        for code in Tabs.due(millis()) { refresh(code, grace, true) }
+        let now = millis()
+        for code in Tabs.expire(now) { refresh(code, grace, false) }
+        for code in Tabs.due(now) { refresh(code, grace, true) }
         .Continue
     }
 }

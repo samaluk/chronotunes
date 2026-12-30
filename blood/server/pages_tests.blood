@@ -57,11 +57,37 @@ test "a browser clock tick leaves the JSON subscription quiet" {
         let es = messages("", "es")?
         provide { Live(en, es, .None) } {
             assert Tabs.attach(Tab { conn: http.ConnId { slot: 1, gen: 1 }, code: "ABCDEF", seat: "1", token: "a", feed: .Api })
-            assert Tabs.attach(Tab { conn: http.ConnId { slot: 2, gen: 1 }, code: "ABCDEF", seat: "2", token: "b", feed: .Browser("en") })
+            assert Tabs.attach(Tab { conn: http.ConnId { slot: 2, gen: 1 }, code: "ABCDEF", seat: "2", token: "b", feed: .Browser("en", "b") })
             let initial = Tabs.render(room, [], 10, false)?
             assert initial.len() == 2 && initial[0].frame.event == "room" && initial[1].frame.event == "bw-op"
             let tick = Tabs.render(room, [], 1010, true)?
             assert tick.len() == 1 && tick[0].conn.slot == 2 && tick[0].frame.event == "bw-op"
+        }
+    }
+}
+
+test "only the browser's own session can renew its seat and leave is final" {
+    let room = chronotunes.Room.new("ABCDEF", "Ana", "a")?
+    room.join("Ben", "b")?
+    provide { std.sys.SystemFs } {
+        provide { Live(messages("", "en")?, messages("", "es")?, .None) } {
+            assert Tabs.attach(Tab { conn: http.ConnId { slot: 1, gen: 1 }, code: room.code.clone(), seat: "1",
+                token: "tab", feed: .Browser("en", "a"), state: .Live(100) })
+            assert Tabs.attach(Tab { conn: http.ConnId { slot: 2, gen: 1 }, code: room.code.clone(), seat: "2",
+                token: "api", feed: .Api })
+            assert Tabs.ping("b", "tab", 90).is_none()
+            assert Tabs.expire(100) == [room.code.clone()]
+            assert Tabs.online(room.code) == ["2"]
+            assert Tabs.expire(101).is_empty()
+            assert Tabs.ping("b", "tab", 110).is_none()
+            assert Tabs.ping("a", "tab", 120) == .Some(room.code.clone())
+            assert Tabs.online(room.code).len() == 2
+            assert Tabs.ping("a", "tab", 9000).is_none()
+            assert Tabs.expire(12000).is_empty()
+            room.leave("1", Tabs.online(room.code), 12010)?
+            let _ = Tabs.render(room, [], 12010, false)?
+            assert Tabs.ping("a", "tab", 12020).is_none()
+            assert Tabs.online(room.code) == ["2"]
         }
     }
 }

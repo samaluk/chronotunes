@@ -12,7 +12,7 @@ priv fn messages(root: str, lang: str) -> welcome.Messages needs { std.sys.Fs } 
 
 priv fn document(m: welcome.Messages, body: web.View<Control>, page_state: welcome.Page) -> http.Response {
     let nav = web.View.new<Control>()
-    let live = if page_state.tab.is_empty() { "" } else { "/live/${page_state.code}/${page_state.tab}" }
+    let live = if page_state.tab.is_empty() { "" } else { "/live/${page_state.code}/${page_state.tab}?$TAB_PROBES" }
     let spec = web.IslandSpec { name: "preferences", src: "/preferences.wasm", trigger: .Load, state: std.json.encode(page_state) }
     nav.island<Control, welcome.Action>(spec) { v => welcome.draw(welcome.state(page_state), mut v) }
     let header = nav.render_html(.Static)
@@ -54,7 +54,10 @@ priv fn live_page(b: chronotunes.Board, m: welcome.Messages, online: Vec<str>, c
         v.id("main")
         v.tabindex("-1")
         v.class("room")
-        if !control {
+        if !control && !online.contains(b.me) {
+            v.p { v => v.class("notice"); v.role("status"); v.text(m.t("network.connecting")) }
+            v.a("/lobby/${b.code}") { v => v.text(m.t("landing.openSeat")) }
+        } else if !control {
             v.p { v => v.class("notice"); v.role("status"); v.text(m.t("lobby.otherTab")) }
         } else {
             invitation(mut v, b, m, manual_invite)

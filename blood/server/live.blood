@@ -9,7 +9,14 @@ priv struct Snapshot {
     control: Option<str>,
 }
 
-priv enum Feed { Api, Browser(str) }
+priv enum Feed { Api, Browser(str, str) }
+
+@derive(Copy, Eq)
+priv enum TabState { Live(i64), Suspended, Left }
+
+priv fn browser_lease(now: i64) -> TabState {
+    .Live(now + 3 * welcome.HEALTH_INTERVAL_MS.to_i64())
+}
 
 priv struct Tab {
     conn: http.ConnId,
@@ -20,7 +27,7 @@ priv struct Tab {
     rec: web.Reconciler<Control> = web.Reconciler.new<Control>(),
     sequence: u64 = 0,
     error: str = "",
-    retired: bool = false,
+    state: TabState = .Live(std.i64.MAX),
     wake: i64 = 0,
 }
 
@@ -34,13 +41,13 @@ priv struct Audience { tabs: Vec<Tab> = [], manual_invite: Option<str> }
 priv fn Audience.online(a: Audience, code: str) -> Vec<str> {
     let online: Vec<str> = []
     for t in a.tabs {
-        if t.code == code && !t.retired && !online.contains(t.seat) { online.push(t.seat.clone()) }
+        if t.code == code && t.state is .Live(_) && !online.contains(t.seat) { online.push(t.seat.clone()) }
     }
     online
 }
 
 priv fn Audience.owner(a: Audience, code: str, id: str) -> Option<u64> {
-    a.tabs.find_index({ t => t.code == code && t.seat == id && !t.retired })
+    a.tabs.find_index({ t => t.code == code && t.seat == id && t.state is .Live(_) })
 }
 
 priv fn Audience.render(mut a: Audience, r: chronotunes.Room, en: welcome.Messages, es: welcome.Messages,
@@ -51,13 +58,13 @@ priv fn Audience.render(mut a: Audience, r: chronotunes.Room, en: welcome.Messag
     let seen = Set.new<str>()
     let frames: Vec<Delivery> = []
     for t in mut a.tabs {
-        if t.code != r.code || t.retired { continue }
-        let control = seen.insert(t.seat.clone())
+        if t.code != r.code || t.state == .Left { continue }
+        let control = t.state is .Live(_) && seen.insert(t.seat.clone())
         if due_only && t.wake > now { continue }
-        t.retired = r.at.player_index(t.seat).is_none()
+        if r.at.player_index(t.seat).is_none() { t.state = .Left }
         t.wake = r.deadline ?? std.i64.MAX
-        let .Browser(lang) = t.feed else {
-            let frame = if t.retired { http.SseFrame { event: "left", data: "null" } } else {
+        let .Browser(lang, _) = t.feed else {
+            let frame = if t.state == .Left { http.SseFrame { event: "left", data: "null" } } else {
                 let key: Option<str> = if control { .Some(t.token.clone()) } else { .None }
                 let data = std.json.encode(snapshot(r, t.seat, online, catalogs, key)?)
                 http.SseFrame { event: "room", data }
@@ -66,7 +73,7 @@ priv fn Audience.render(mut a: Audience, r: chronotunes.Room, en: welcome.Messag
             continue
         }
         let m = if lang == "en" { en } else { es }
-        let page = if t.retired { departed(m) } else {
+        let page = if t.state == .Left { departed(m) } else {
             let board = r.board(t.seat)?
             let clock = countdown(board, now)
             if clock > 0 { t.wake = std.num.min(t.wake, now + 800) }
@@ -86,6 +93,8 @@ priv fn Audience.render(mut a: Audience, r: chronotunes.Room, en: welcome.Messag
 priv service Tabs {
     fn attach(move tab: Tab) -> bool;
     fn detach(conn: http.ConnId) -> Option<str>;
+    fn ping(identity: str, key: str, now: i64) -> Option<str>;
+    fn expire(now: i64) -> Vec<str>;
     fn online(code: str) -> Vec<str>;
     fn set_language(code: str, id: str, token: str, lang: str) -> bool;
     fn due(now: i64) -> Vec<str>;
@@ -108,8 +117,11 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
             if a.tabs.find_index({ t => t.token == tab.token }) is .Some(i) {
                 if a.tabs[i].seat != tab.seat || a.tabs[i].code != tab.code || a.tabs[i].feed is .Api || tab.feed is .Api { return false }
                 // EventSource may reconnect before the old TCP socket reports its close.
-                a.tabs[i] = move tab
-                return true
+                if a.tabs[i].state is .Live(_) {
+                    a.tabs[i] = move tab
+                    return true
+                }
+                let _ = a.tabs.try_remove(i)
             }
             a.tabs.push(move tab)
             true
@@ -120,16 +132,44 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
         std.sync.Mutex.with<Audience, Option<str>>(state, |mut a: Audience| -> Option<str> {
             let .Some(i) = a.tabs.find_index({ t => t.conn.raw() == conn.raw() }) else { return .None }
             let .Some(tab) = a.tabs.try_remove(i) else { return .None }
-            if tab.retired { return .None }
-            .Some(tab.code.clone())
+            if tab.state is .Live(_) { return .Some(tab.code.clone()) }
+            .None
+        })
+    }
+
+    fn ping(identity: str, key: str, now: i64) -> Option<str> {
+        std.sync.Mutex.with<Audience, Option<str>>(state, |mut a: Audience| -> Option<str> {
+            let .Some(i) = a.tabs.find_index({ t => t.token == key }) else { return .None }
+            let .Browser(_, owner) = a.tabs[i].feed else { return .None }
+            if owner != identity || a.tabs[i].state == .Left { return .None }
+            let resumed = a.tabs[i].state == .Suspended
+            a.tabs[i].state = browser_lease(now)
+            if !resumed { return .None }
+            let .Some(tab) = a.tabs.try_remove(i) else { return .None }
+            let code = tab.code.clone()
+            a.tabs.push(move tab)
+            .Some(code)
+        })
+    }
+
+    fn expire(now: i64) -> Vec<str> {
+        std.sync.Mutex.with<Audience, Vec<str>>(state, |mut a: Audience| -> Vec<str> {
+            let codes: Vec<str> = []
+            for t in mut a.tabs {
+                if t.state is .Live(until) && until <= now {
+                    t.state = .Suspended
+                    if !codes.contains(t.code) { codes.push(t.code.clone()) }
+                }
+            }
+            codes
         })
     }
 
     fn set_language(code: str, id: str, token: str, lang: str) -> bool {
         std.sync.Mutex.with<Audience, bool>(state, |mut a: Audience| -> bool {
             for t in mut a.tabs {
-                if t.code == code && t.seat == id && t.token == token && t.feed is .Browser(_) && !t.retired {
-                    t.feed = .Browser(lang.clone())
+                if t.code == code && t.seat == id && t.token == token && t.feed is .Browser(_, owner) && t.state != .Left {
+                    t.feed = .Browser(lang.clone(), owner.clone())
                     return true
                 }
             }
@@ -144,7 +184,7 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
     fn due(now: i64) -> Vec<str> {
         std.sync.Mutex.with<Audience, Vec<str>>(state, |mut a: Audience| -> Vec<str> {
             let codes: Vec<str> = []
-            for t in a.tabs { if !t.retired && t.wake <= now && !codes.contains(t.code) { codes.push(t.code.clone()) } }
+            for t in a.tabs { if t.state is .Live(_) && t.wake <= now && !codes.contains(t.code) { codes.push(t.code.clone()) } }
             codes
         })
     }
@@ -155,7 +195,7 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
             let t = a.tabs[i]
             match request {
                 .Api(input) => {
-                    if t.feed is .Browser(_) || t.token != input.control { fail chronotunes.Denied.Stale }
+                    if t.feed is .Browser(_, _) || t.token != input.control { fail chronotunes.Denied.Stale }
                     input.clone()
                 },
                 .Browser { key, event } => {

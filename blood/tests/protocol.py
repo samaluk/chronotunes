@@ -230,6 +230,9 @@ def public_game(db, origin):
         other = "http" if scheme == "https" else "https"
         guest.send("/rooms", {"name": "Wrong scheme"}, 403, origin=f"{other}://{authority}")
         guest.send("/rooms", {"name": "Missing origin"}, 403, origin="")
+        guest.send("/health", "bad tab", 403, origin="")
+        guest.send("/health", "bad tab", 403, origin="https://other.example.com")
+        guest.send("/health", "bad tab", 400)
         guest.send("/live/" + code, status=403, origin="https://other.example.com")
         seat, token = guest.seat, guest.control
         guest.close()

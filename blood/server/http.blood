@@ -19,6 +19,8 @@ const RUNTIME: u32 = 15
 const PLAYER: u32 = 16
 const AUDIO: u32 = 17
 const PREFERENCES: u32 = 18
+const PULSE: u32 = 19
+const TAB_PROBES: str = "presence=1"
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
@@ -62,6 +64,12 @@ priv fn route(meta: http.RequestMeta, req: http.Request, grace: i64, site: Site)
     }
     if fresh { fail .NotSeated }
     let identity = std.enc.hex_str(std.hash.blake3(saved))
+    if route == PULSE {
+        let key = std.text.from_utf8_slice(req.body_bytes()) ?? ""
+        if !valid_key(key) { return .Reply(http.Response.empty(400)) }
+        if Tabs.ping(identity, key, millis()) is .Some(code) { refresh(code, grace, false) }
+        return .Reply(http.Response.no_content())
+    }
     if route == ENTER || route == LANGUAGE { return .Reply(enter(req, identity, site)?) }
     if route == CREATE || route == JOIN {
         let entry = std.json.decode_bytes<Entry>(req.body_bytes()) catch { std.json.Bad { .. } => return .Reply(http.Response.empty(400)) }
@@ -87,9 +95,11 @@ priv fn route(meta: http.RequestMeta, req: http.Request, grace: i64, site: Site)
         return .Reply(http.Response.json(200, snapshot(r, id, Tabs.online(code), catalogs(r)?, .None)?))
     }
     if route != STREAM && route != UI_STREAM { return .Reply(http.Response.empty(404)) }
+    let probes = browser && (std.text.from_utf8_slice(req.query()) ?? "") == TAB_PROBES
     let tab = Tab {
         conn: meta.conn_id, code: code.clone(), seat: id, token: if browser { key } else { token()? },
-        feed: if browser { .Browser(cookie(req, "lang")) } else { .Api },
+        feed: if browser { .Browser(cookie(req, "lang"), identity) } else { .Api },
+        state: if probes { browser_lease(millis()) } else { .Live(std.i64.MAX) },
     }
     if !Tabs.attach(move tab) { return .Reply(http.Response.empty(409)) }
     errdefer { let _ = Tabs.detach(meta.conn_id) }
@@ -134,6 +144,7 @@ priv layer Routes(grace: i64, site: Site): http.Exchange needs { Tabs, sql.Db, h
         b.add(.Get, "/youtube.js", PLAYER)?
         b.add(.Get, "/sdk.js", AUDIO)?
         b.add(.Get, "/health", HEALTH)?
+        b.add(.Post, "/health", PULSE)?
         b.add(.Get, "/session", SESSION)?
         b.add(.Post, "/rooms", CREATE)?
         b.add(.Post, "/rooms/{code}", JOIN)?
