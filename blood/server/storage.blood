@@ -24,20 +24,28 @@ priv fn seed() -> u64 needs { std.sys.Random } fails { std.os.Errno } {
     std.bytes.load_u64_le(std.sys.Random.bytes(8)?, 0)
 }
 
-priv fn load_room(code: str) -> chronotunes.Room needs { sql.Db } fails { sql.Error, std.json.Bad, chronotunes.Denied } {
+priv fn stored(code: str) -> str needs { sql.Db } fails { sql.Error, chronotunes.Denied } {
     let .Some(data) = sql"SELECT state FROM rooms WHERE code = $code".scalar_opt<str>()? else { fail .Code }
-    std.json.decode<chronotunes.Room>(data)?
+    data
 }
 
-priv fn save(room: chronotunes.Room) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
-    if room.at.players.is_empty() {
-        let _ = sql"DELETE FROM rooms WHERE code = ${room.code}".exec()?
-        return
-    }
+priv fn load_room(code: str) -> chronotunes.Room needs { sql.Db } fails { sql.Error, std.json.Bad, chronotunes.Denied } {
+    std.json.decode<chronotunes.Room>(stored(code)?)?
+}
+
+priv fn save(room: chronotunes.Room, previous: str, deal: Option<str>) needs { sql.Db, std.sys.Clock }
+    fails { sql.Error, chronotunes.Denied } {
+    let code = room.code.clone()
     let state = std.json.encode(room)
     let now = millis()
-    let updated = sql"UPDATE rooms SET state = $state, touched = $now WHERE code = ${room.code}".exec()?
-    if updated != 1 { fail sql.Error.NotFound }
+    let updated = if room.at.players.is_empty() {
+        sql"DELETE FROM rooms WHERE code = $code AND state = $previous".exec()?
+    } else if deal is .Some(songs) {
+        sql"UPDATE rooms SET state = $state, touched = $now WHERE code = $code AND state = $previous AND EXISTS (SELECT 1 FROM catalogs WHERE name = ${room.settings.catalog} AND songs = $songs)".exec()?
+    } else {
+        sql"UPDATE rooms SET state = $state, touched = $now WHERE code = $code AND state = $previous".exec()?
+    }
+    if updated != 1 { fail .Stale }
 }
 
 priv fn create(name: str, identity: str) -> str needs { sql.Db, std.sys.Random, std.sys.Clock }
@@ -55,19 +63,19 @@ priv fn create(name: str, identity: str) -> str needs { sql.Db, std.sys.Random, 
 
 priv fn join(code: str, name: str, identity: str) -> chronotunes.Room needs { sql.Db, std.sys.Clock }
     fails { sql.Error, std.json.Bad, chronotunes.Denied } {
-    sql.tx_write() { mut tx =>
-        provide { sql.InTx(tx.id()) } {
-            let room = load_room(code)?
-            room.join(name, identity)?
-            save(room)?
-            room
-        }
-    }?
+    let previous = stored(code)?
+    let room = std.json.decode<chronotunes.Room>(previous)?
+    room.join(name, identity)?
+    save(room, previous, .None)?
+    room
+}
+
+priv fn catalog_data(name: str) -> str needs { sql.Db } fails { sql.Error } {
+    sql"SELECT songs FROM catalogs WHERE name = $name".scalar_opt<str>()?.unwrap_or("[]")
 }
 
 priv fn load_catalog(name: str) -> Vec<chronotunes.Song> needs { sql.Db } fails { sql.Error, std.json.Bad } {
-    let data = sql"SELECT songs FROM catalogs WHERE name = $name".scalar_opt<str>()?.unwrap_or("[]")
-    std.json.decode<Vec<chronotunes.Song>>(data)?
+    std.json.decode<Vec<chronotunes.Song>>(catalog_data(name)?)?
 }
 
 @derive(sql.Row)

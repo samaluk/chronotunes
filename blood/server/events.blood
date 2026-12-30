@@ -23,11 +23,15 @@ priv fn guard(b: chronotunes.Board) -> str {
     "$game-lobby-${b.settings_version}"
 }
 
-priv fn change(mut r: chronotunes.Room, id: str, action: Action, connected: Vec<str>, now: i64)
+priv fn change(mut r: chronotunes.Room, id: str, action: Action, connected: Vec<str>, now: i64) -> Option<str>
     needs { sql.Db, std.sys.Random }
     fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
     match action {
-        .Start => r.start(id, connected, load_catalog(r.settings.catalog)?, seed()?, now)?,
+        .Start => {
+            let data = catalog_data(r.settings.catalog)?
+            r.start(id, connected, std.json.decode<Vec<chronotunes.Song>>(data)?, seed()?, now)?
+            return .Some(data)
+        },
         .Settings { settings } => {
             if !playlists()?.contains(settings.catalog) { fail .InvalidSettings }
             r.configure(id, settings)?
@@ -47,28 +51,26 @@ priv fn change(mut r: chronotunes.Room, id: str, action: Action, connected: Vec<
         },
         .Rematch => r.rematch(id)?,
     }
+    .None
 }
 
 priv fn update(code: str, grace: i64, request: Option<(str, Incoming)>)
     needs { Tabs, sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio, http.SseHub }
     fails { sql.Error, std.os.Errno, std.json.Bad, chronotunes.Denied, chronotunes.Rejection } {
-    let room = sql.tx_write() { mut tx =>
-        provide { sql.InTx(tx.id()) } {
-            let r = load_room(code)?
-            let connected = Tabs.online(code)
-            let now = millis()
-            if request is .Some((identity, incoming)) {
-                let .Some(id) = r.owner(identity) else { fail chronotunes.Denied.NotSeated }
-                let input = Tabs.authorize(code, id, incoming)?
-                if input.guard != guard(r.board(id)?) { fail chronotunes.Denied.Stale }
-                change(mut r, id, input.action, connected, now)?
-            } else { r.attendance(connected, now, grace, seed()?) }
-            save(r)?
-            r
-        }
-    }?
+    let previous = stored(code)?
+    let r = std.json.decode<chronotunes.Room>(previous)?
+    let connected = Tabs.online(code)
+    let now = millis()
+    let deal: Option<str> = if request is .Some((identity, incoming)) {
+        let .Some(id) = r.owner(identity) else { fail chronotunes.Denied.NotSeated }
+        let input = Tabs.authorize(code, id, incoming)?
+        if input.guard != guard(r.board(id)?) { fail chronotunes.Denied.Stale }
+        change(mut r, id, input.action, connected, now)?
+    } else { r.attendance(connected, now, grace, seed()?); .None }
+    save(r, previous, deal)?
+
     if request is .Some((_, .Browser { key, .. })) { Tabs.notice(code, key, "") }
-    announce(room)
+    announce(r)
 }
 
 priv fn refresh(code: str, grace: i64, tick: bool)

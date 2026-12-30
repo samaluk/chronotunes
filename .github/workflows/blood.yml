@@ -52,6 +52,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: blood/scripts/native
 
+      - name: Verify Turso recovery with disposable loopback sqld
+        run: blood/scripts/with-sqld python3 -B blood/tests/protocol.py --sqld
+
       - name: Verify dependency locks stayed unchanged
         run: git diff --exit-code -- blood/package.lock blood/toolchain/mise.lock
 

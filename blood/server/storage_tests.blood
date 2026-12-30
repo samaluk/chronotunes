@@ -25,7 +25,7 @@ test "a locked wager and its song survive closing and reopening SQLite" {
             room.confirm(guest, correct, 30)?
             let song = room.song(round.track.track_id)?
             room.guess(guest, song.title, song.artist)?
-            save(room)?
+            save(room, stored(code)?, .None)?
             code
         }
         provide { sql.sqlite.Open(path, .{}) } {
@@ -70,7 +70,7 @@ test "an installed playlist survives until the exact standings are confirmed off
         room.attendance(["1", "2"], 50, 30_000, 1)
         room.start("1", ["1", "2"], load_catalog("Demo")?, 12, 100)?
         room.advance("1", .Skip, songs, 15, 300)?
-        save(room)?
+        save(room, stored(code)?, .None)?
         let key = game_key(room)
         let blocked = try { replace_catalog("Demo", demo_songs(true))?; false } catch { Admin.InUse => true, _ => ? }
         assert blocked && load_catalog("Demo")? == songs
@@ -79,7 +79,7 @@ test "an installed playlist survives until the exact standings are confirmed off
         room.attendance(["1"], 400, 30_000, 1)
         room.leave("1", ["1"], 500)?
         assert room.offline_since == .Some(500) && room.host == "2"
-        save(room)?
+        save(room, stored(code)?, .None)?
         let recent = try { retire(code, key, DAY + 499)?; false } catch { Admin.Occupied => true, _ => ? }
         let stale = try { retire(code, "wrong", 2 * DAY)?; false } catch { Admin.Occupied => true, _ => ? }
         assert recent && stale
@@ -88,4 +88,32 @@ test "an installed playlist survives until the exact standings are confirmed off
         assert lobby.at.game.is_none() && lobby.generation == 2 && lobby.owner("b") == .Some("2")
         replace_catalog("Demo", demo_songs(true))?
     }
+}
+
+test "stale rooms and replaced deals cannot overwrite current state" {
+    provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
+        initialize(true)?
+        let code = create("Ana", "a")?
+        let first = stored(code)?
+        let room = join(code, "Ben", "b")?
+        let stale = try { save(room, first, .None)?; false } catch { chronotunes.Denied.Stale => true, _ => ? }
+        assert stale
+        let previous = stored(code)?
+        let songs = demo_songs(true)
+        replace_catalog("Demo", songs)?
+        let data = catalog_data("Demo")?
+        room.start("1", ["1", "2"], songs, 12, 100)?
+        songs.truncate(3)
+        replace_catalog("Demo", songs)?
+        let replaced = try { save(room, previous, .Some(data))?; false } catch { chronotunes.Denied.Stale => true, _ => ? }
+        assert replaced && stored(code)? == previous
+    }
+}
+
+test "remote database credentials are mandatory outside loopback" {
+    assert (try remote("https://database.example", .None)) is .Err(.Turso)
+    assert (try remote("libsql://database.example", .Some(" "))) is .Err(.Turso)
+    assert (try remote("http://database.example", .Some("token"))) is .Err(.Turso)
+    assert (try remote("libsql://database.example", .Some("token"))) is .Ok(_)
+    assert (try remote("http://127.0.0.1:1234", .None)) is .Ok(_)
 }

@@ -1,0 +1,54 @@
+namespace party
+
+priv struct Remote { db: libsql.Client, transport: http.ClientFetchConfig }
+
+priv fn remote(url: str, token: Option<str>) -> Remote fails { Admin } {
+    let address = match try url.strip_prefix("libsql://") { .Ok(host) => "https://$host", .Err(_) => url.clone() }
+    let parsed = http.parse_url(address) catch { _ => fail .Turso }
+    let local = parsed.host == "127.0.0.1" || parsed.host == "localhost" || parsed.host == "[::1]"
+    if !local && token.clone().unwrap_or("").trim().is_empty() { fail .Turso }
+    let db = libsql.Client.new(url: url.clone(), auth_token: token.clone()) catch { _ => fail .Turso }
+    Remote { db, transport: http.ClientFetchConfig { allow_http: local, allow_private_ips: local } }
+}
+
+priv layer Turso(db: libsql.Client): sql.Db needs { http.Client } {
+    fn dialect() -> sql.Dialect { .Sqlite }
+
+    fn run(tx: sql.TxScope, kind: sql.BatchKind, s: str, params: [sql.Val], _stmt_id: u64) -> sql.BatchOut fails { sql.Error } {
+        if tx != .Auto || kind == .Returning { fail .Usage }
+        let args: Vec<libsql.Value> = []
+        for p in params {
+            match p {
+                .Text(v) => args.push(.Text(v.clone())),
+                .Int(v) => args.push(.Integer(v)),
+                _ => fail .Usage,
+            }
+        }
+        let stmt = libsql.Statement { sql: s.clone(), args: .Positional(args) }
+        if kind == .Exec {
+            let result = db.batch([move stmt]) catch { _ => fail .Connection }
+            return .Exec(result[0].affected_row_count.to_i64())
+        }
+        let result = db.execute(stmt) catch { _ => fail .Connection }
+        let rows = sql.Rows { columns: [c.name.clone().unwrap_or("") for c in result.columns], items: [] }
+        for row in result.rows {
+            let vals: Vec<sql.Val> = []
+            for v in row.values {
+                match v {
+                    .Text(t) => vals.push(.Text(t.clone())),
+                    .Integer(n) => vals.push(.Int(n)),
+                    _ => fail .Decode,
+                }
+            }
+            rows.items.push(sql.Record { vals })
+        }
+        .Rows(rows)
+    }
+
+    fn exec_script(s: str) fails { sql.Error } {
+        db.sequence("BEGIN; $s; COMMIT;") catch { _ => fail .Connection }
+    }
+    fn begin(_mode: sql.TxMode) -> u64 fails { sql.Error } { fail .Usage }
+    fn commit(_id: u64) fails { sql.Error } { fail .Usage }
+    fn rollback(_id: u64) fails { sql.Error } { fail .Usage }
+}

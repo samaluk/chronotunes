@@ -36,10 +36,12 @@ leads to standings. A rematch preserves the seats, settings and lobby code.
 
 ## Room state and visibility
 
-- The native server imports the game rules directly. It applies a move inside
-  a SQLite write transaction, saves the room and publishes a board for each
-  viewer. SQLite stores catalogs and rooms, including deals and the current
-  phase. Live connections and per-tab rendering state stay in memory.
+- The native server imports the game rules directly. It saves each move only
+  if the stored room still matches the snapshot it read. A deal also checks
+  the selected catalog. After a successful write the server publishes a board
+  for each viewer. SQLite or Turso stores catalogs and rooms, including deals
+  and the current phase. Live connections and per-tab rendering state stay
+  in memory.
 - A board exposes existing cards and the playback ID. It omits the mystery
   title, artist, year and guess results until resolution. Guesses retain their
   verdict and order, with no free text. With live bets off, a player sees
@@ -58,12 +60,12 @@ leads to standings. A rematch preserves the seats, settings and lobby code.
 
 ## HTTP and server-sent events
 
-One process serves the UI, API and SQLite database. By default it listens on
+One process serves the UI and API. By default it listens on
 `127.0.0.1` and accepts HTTP requests for `127.0.0.1` or `localhost` on the
 configured port. For [LAN or proxy play](README.md#play-across-devices),
 `--bind` selects the listening IPv4 address and `--public-origin` replaces the
-local origins with one exact HTTP or HTTPS origin. Every request must match
-the allowed host and port. POST requests require a matching `Origin` header.
+local origins with one exact HTTP or HTTPS origin. Only the connectivity
+probe can omit the allowed host and port. POST requests require a matching `Origin` header.
 GET requests can omit it. HTTPS origins enable `Secure` cookies.
 The [protocol suite](blood/tests/protocol.py) exercises independent clients
 with separate cookies.
