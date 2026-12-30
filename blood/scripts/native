@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export BLOOD_JOBS=1 RAYON_NUM_THREADS=1
+python3 -B tests/source.py
 
 # Keep the SDK's clang and wasm-ld out of the host toolchain.
 toolchain() (

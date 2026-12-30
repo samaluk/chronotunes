@@ -551,6 +551,30 @@ dialog {
   justify-content: space-between;
   margin: 1.2rem 0;
 }
+.invite.manual {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.7rem;
+}
+.invite label {
+  gap: 0.25rem;
+  color: var(--muted);
+}
+.invite input {
+  padding: 0.6rem 0.75rem;
+  color: var(--ink);
+  font-weight: 400;
+  user-select: all;
+}
+.invite input:not(:focus) {
+  text-overflow: ellipsis;
+}
+.invite label:first-child input {
+  font-family: var(--mono);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
 .code-block {
   flex-wrap: wrap;
   gap: 0.3rem 0.7rem;
@@ -1270,6 +1294,12 @@ youtube-audio input {
   .code-block,
   .invite {
     gap: 0.15rem;
+  }
+  .invite.manual {
+    grid-template-columns: 1fr auto;
+  }
+  .invite label:last-of-type {
+    grid-area: 2 / 1 / auto / -1;
   }
   code {
     font-size: 1.18rem;

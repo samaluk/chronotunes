@@ -8,29 +8,49 @@ priv fn submit(mut v: web.View<Control>, b: chronotunes.Board, action: Control, 
     }
 }
 
-priv fn invitation(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages) {
+priv fn invite_field(mut v: web.View<Control>, label: str, value: str) {
+    v.label { v =>
+        v.text(label)
+        v.input { v =>
+            v.type_attr("text")
+            v.bool_attr("readonly", true)
+            v.attr("translate", "no")
+            v.attr("value", value)
+        }
+    }
+}
+
+priv fn invitation(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, manual_invite: Option<str>) {
     v.section { v =>
-        v.class("invite")
-        v.div { v =>
-            v.class("code-block")
-            v.small { v => v.text(m.t("lobby.lobbyCode")) }
-            v.code { v => v.attr("translate", "no"); v.text(b.code) }
-            v.button { v =>
-                v.class("quiet copy")
-                v.type_attr("button")
-                v.client_copy(b.code, "")
-                v.aria_label(m.t("lobby.copyCode"))
-                welcome.icon(mut v, .Copy)
+        if manual_invite is .Some(base) {
+            v.class("invite manual")
+            invite_field(mut v, m.t("lobby.lobbyCode"), b.code)
+            invite_field(mut v, m.t("lobby.inviteLink"), "$base/lobby/${b.code}")
+        } else {
+            v.class("invite")
+            v.div { v =>
+                v.class("code-block")
+                v.small { v => v.text(m.t("lobby.lobbyCode")) }
+                v.code { v => v.attr("translate", "no"); v.text(b.code) }
+                v.button { v =>
+                    v.class("quiet copy")
+                    v.type_attr("button")
+                    v.client_copy(b.code, "")
+                    v.aria_label(m.t("lobby.copyCode"))
+                    welcome.icon(mut v, .Copy)
+                }
             }
         }
         v.div { v =>
             v.class("room-actions")
-            v.button { v =>
-                v.type_attr("button")
-                v.class("quiet share")
-                v.client_share("ChronoTunes")
-                welcome.icon(mut v, .Share)
-                v.text(m.t("lobby.share"))
+            if manual_invite.is_none() {
+                v.button { v =>
+                    v.type_attr("button")
+                    v.class("quiet share")
+                    v.client_share("ChronoTunes")
+                    welcome.icon(mut v, .Share)
+                    v.text(m.t("lobby.share"))
+                }
             }
             v.button { v =>
                 v.type_attr("button")

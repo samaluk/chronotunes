@@ -1,9 +1,40 @@
 namespace party
 
+test "public origins contain only an HTTP scheme and a valid authority" {
+    for raw in ["", "example.com", "ftp://example.com", "https://", "https://:80", "https://a b",
+        "https://user@example.com", "https://example.com/", "https://example.com/path",
+        "https://example.com?query", "https://example.com#fragment", "http://host:0", "http://host:65536"] {
+        assert (try serving_origin(38990, .Some(raw.clone()))) is .Err(.Origin)
+    }
+    let proxy = serving_origin(38990, .Some("https://game.example.com:8443"))?
+    assert proxy.scheme == "https" && proxy.host == "game.example.com:8443" && proxy.alias.is_none()
+}
+
+test "public origins omit only the browser default port for their own scheme" {
+    assert serving_origin(38990, .Some("http://game.test:80"))?.host == "game.test"
+    assert serving_origin(38990, .Some("https://game.test:443"))?.host == "game.test"
+    assert serving_origin(38990, .Some("http://game.test:443"))?.host == "game.test:443"
+    assert serving_origin(38990, .Some("https://game.test:80"))?.host == "game.test:80"
+    let local = serving_origin(80, .None)?
+    assert local.host == "127.0.0.1" && local.alias is .Some("localhost")
+}
+
+test "only non-loopback HTTP origins need manual invitation fields" {
+    for raw in ["https://game.test", "http://localhost:3000", "http://game.localhost",
+        "http://127.0.0.1", "http://127.0.1.2:8080", "http://[::1]:3000"] {
+        assert serving_origin(38990, .Some(raw.clone()))?.manual_invite.is_none()
+    }
+    for raw in ["http://192.168.1.10:3000", "http://localhost.test", "http://127.0.0.1.test"] {
+        assert serving_origin(38990, .Some(raw.clone()))?.manual_invite is .Some(base) && base == raw
+    }
+    assert serving_origin(38990, .Some("http://Game.test:80"))?.manual_invite is .Some("http://game.test")
+}
+
 test "browser runtime matches anomalyco/blood-web at 49f7dca" {
     provide { std.sys.SystemFs } {
         let runtime = std.sys.Fs.read("web/blood-dom.min.js")?
-        assert std.enc.hex_str(std.crypto.sha256(runtime.view_of())) == "2850379acfa1680484da9504560597295fb59ccc5eba82e822b81c76b53ad0de"
+        let expected = std.sys.Fs.read_text("web/blood-dom.min.js.sha256")?
+        assert std.enc.hex_str(std.crypto.sha256(runtime.view_of())) == expected.trim()
     }
 }
 
@@ -24,7 +55,7 @@ test "a browser clock tick leaves the JSON subscription quiet" {
     provide { std.sys.SystemFs } {
         let en = messages("", "en")?
         let es = messages("", "es")?
-        provide { Live(en, es) } {
+        provide { Live(en, es, .None) } {
             assert Tabs.attach(Tab { conn: http.ConnId { slot: 1, gen: 1 }, code: "ABCDEF", seat: "1", token: "a", feed: .Api })
             assert Tabs.attach(Tab { conn: http.ConnId { slot: 2, gen: 1 }, code: "ABCDEF", seat: "2", token: "b", feed: .Browser("en") })
             let initial = Tabs.render(room, [], 10, false)?
@@ -56,7 +87,7 @@ test "browser choices and markup hide the mystery song and another player's priv
     provide { std.sys.SystemFs } {
         for lang in ["en", "es"] {
             let m = messages("", lang)?
-            let html = live_page(board, m, online, true, "", [], 10).render_html(.Static)
+            let html = live_page(board, m, online, true, "", [], 10, .None).render_html(.Static)
             assert html.contains(m.t("betting.placeYourBet")) && html.contains("&lt;Ana&gt;")
             assert !html.contains(song.title) && !html.contains(song.artist) && !html.contains("${song.year}")
             assert !html.contains("stake paid")

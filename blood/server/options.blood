@@ -3,14 +3,53 @@ namespace party
 @derive(cli.Command)
 @cli.Command(name: "chronotunes", about: "Local music timeline game. Use --sample for a separate database, fictional songs and offline imports.")
 priv enum Options {
-    /// Listen on loopback.
-    Serve { db: Option<str>, sample: bool, @cli.Command(default: "38990") port: u16 },
+    /// Serve the game over HTTP. Defaults to loopback.
+    Serve(ServeOptions),
     /// Preview or install a named playlist.
     Import(ImportOptions),
     /// List games holding a playlist.
     Rooms { db: Option<str>, sample: bool },
     /// Reopen standings after a full day offline.
     Retire { db: Option<str>, sample: bool, room: str, game: str },
+}
+
+@derive(cli.Command)
+priv struct ServeOptions {
+    db: Option<str>,
+    sample: bool,
+    @cli.Command(default: "38990") port: u16,
+    /// IPv4 address to listen on.
+    @cli.Command(default: "127.0.0.1") bind: str,
+    /// Browser origin for LAN or proxy access, e.g. https://game.example.com.
+    public_origin: Option<str>,
+}
+
+priv struct Origin {
+    scheme: str,
+    host: str,
+    alias: Option<str>,
+    manual_invite: Option<str>,
+}
+
+priv fn loopback(host: str) -> bool {
+    if host == "localhost" || host.ends_with(".localhost") || host == "[::1]" { return true }
+    let addr = std.sys.Ipv4Addr.parse(host) catch { std.Malformed { .. } => return false }
+    addr.octets()[0] == 127
+}
+
+priv fn serving_origin(port: u16, public_origin: Option<str>) -> Origin fails { Admin } {
+    let raw = public_origin.clone().unwrap_or("http://127.0.0.1:$port")
+    let parts = raw.split_once("://") catch { _ => fail .Origin }
+    if (parts.before != "http" && parts.before != "https") || !http.is_valid_host(parts.after) { fail .Origin }
+    let url = http.parse_url(raw) catch { _ => fail .Origin }
+    let suffix = if url.port == http.default_port(url.scheme) { "" } else { ":${url.port}" }
+    Origin {
+        scheme: parts.before.clone(),
+        host: "${url.host}$suffix",
+        alias: if public_origin.is_none() { .Some("localhost$suffix") } else { .None },
+        // Clipboard and Web Share require a secure browser context.
+        manual_invite: if url.scheme == .Http && !loopback(url.host) { .Some(http.origin(url)) } else { .None },
+    }
 }
 
 @derive(cli.Command)

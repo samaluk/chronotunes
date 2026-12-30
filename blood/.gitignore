@@ -1,4 +1,1 @@
 /build/
-/tests/__pycache__/
-*.db
-*.db-*

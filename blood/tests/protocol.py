@@ -58,17 +58,18 @@ def available_port(port):
 
 
 @contextlib.contextmanager
-def server(db, port=0):
+def server(db, port=0, *, public_origin=None):
     port = available_port(port)
-    proc = subprocess.Popen(
-        [BINARY, "serve", "--sample", "--port", str(port), "--db", db], env=ENV, cwd=ROOT
-    )
+    args = [BINARY, "serve", "--sample", "--port", str(port), "--db", db]
+    if public_origin:
+        args.extend(["--bind", "127.0.0.1", "--public-origin", public_origin])
+    proc = subprocess.Popen(args, env=ENV, cwd=ROOT)
     try:
         until = time.monotonic() + 8
         while True:
             assert proc.poll() is None and time.monotonic() < until, "server did not start"
             try:
-                Client(port).send("/health", status=204)
+                Client(port, public_origin=public_origin).send("/health", status=204)
                 break
             except ConnectionRefusedError:
                 time.sleep(0.03)
@@ -79,14 +80,27 @@ def server(db, port=0):
 
 
 class Client:
-    def __init__(self, port, cookie=""):
-        self.port, self.cookie = port, cookie
+    def __init__(self, port, cookie="", *, public_origin=None):
+        self.port, self.cookie, self.public_origin = port, cookie, public_origin
 
-    def send(self, path, body=None, status=200, origin=None, stream=False):
+    def send(self, path, body=None, status=200, origin=None, stream=False, host=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=7)
-        headers = {"Cookie": self.cookie, "Origin": origin or f"http://127.0.0.1:{self.port}",
-                   "Content-Type": "application/json"}
-        conn.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body), headers)
+        base = self.public_origin or f"http://127.0.0.1:{self.port}"
+        headers = {
+            "Cookie": self.cookie,
+            "Host": host or base.split("://")[1],
+            "Content-Type": "application/json",
+        }
+        if origin is None:
+            origin = base
+        if origin:
+            headers["Origin"] = origin
+        conn.request(
+            "GET" if body is None else "POST",
+            path,
+            None if body is None else json.dumps(body),
+            headers,
+        )
         res = conn.getresponse()
         expected = (status,) if isinstance(status, int) else status
         assert res.status in expected, (path, res.status, expected)
@@ -99,8 +113,11 @@ class Client:
         if "Set-Cookie" in res.headers:
             session = http.cookies.SimpleCookie(res.headers["Set-Cookie"])["session"]
             assert session["httponly"] and session["samesite"] in ("Lax", "Strict")
+            assert bool(session["secure"]) == base.startswith("https://")
             self.cookie = "session=" + session.value
-        return json.loads(data) if data and res.status < 300 else res.status
+        if data and res.status < 300 and res.headers.get_content_type() == "application/json":
+            return json.loads(data)
+        return res.status
 
     def read(self, accept=lambda state: True):
         until = time.monotonic() + 6
@@ -144,16 +161,46 @@ def hidden(frame, song, users):
     # Compare JSON values. A timestamp or a control token may contain a year by chance.
     forbidden = {song["title"], song["artist"], song["year"], str(song["year"])}
     forbidden.update(u.cookie.split("=")[1] for u in users)
+
     def check(value):
         if isinstance(value, (dict, list)):
             for item in value.values() if isinstance(value, dict) else value:
                 check(item)
         else:
             assert value not in forbidden, value
+
     check(frame)
     board = frame["board"]
     assert not board["history"] and "owners" not in board
     assert board["round"]["song"] is None and not board["round"]["guesses"]
+
+
+def public_game(db, origin):
+    # Both clients connect over loopback. The proxy preserves the browser's Host and Origin.
+    with server(db, public_origin=origin) as port:
+        host, guest = [Client(port, public_origin=origin) for _ in range(2)]
+        Client(port).send("/session", status=403)
+        host.send("/", origin="")  # Browser navigation has no Origin header.
+        assert host.cookie
+        code = host.enter("Ana")
+        guest.enter("Ben", code)
+        assert guest.cookie and host.cookie != guest.cookie and host.seat != guest.seat
+        host.read(lambda s: guest.seat in s["online"])
+        guest.send("/rooms", {"name": "Wrong host"}, 403, host="other.example.com")
+        scheme, authority = origin.split("://")
+        other = "http" if scheme == "https" else "https"
+        guest.send("/rooms", {"name": "Wrong scheme"}, 403, origin=f"{other}://{authority}")
+        guest.send("/rooms", {"name": "Missing origin"}, 403, origin="")
+        guest.send("/live/" + code, status=403, origin="https://other.example.com")
+        seat, token = guest.seat, guest.control
+        guest.close()
+        host.read(lambda s: s["online"] == [host.seat])
+        returned = guest.open(code)
+        assert guest.seat == seat and guest.control and guest.control != token
+        assert returned["board"]["host"] == host.seat
+        guest.close()
+        host.close()
+    print(f"PASS  Public origin {origin}, cookie flags, two seats and SSE reconnect")
 
 
 def disconnected_lobby_seat(port):
@@ -221,9 +268,9 @@ def play(port, db, source):
     others = [u for u in users if u != turn]
     slot = int(song["year"] > current["timeline"][0]["year"])
     old = turn.board()["guard"]
-    turn.act({"Preview": {"index": 1-slot}})
+    turn.act({"Preview": {"index": 1 - slot}})
     turn.act({"Confirm": {"index": slot}}, 409)
-    turn.act({"Confirm": {"index": 1-slot}})
+    turn.act({"Confirm": {"index": 1 - slot}})
     turn.act({"Preview": {"index": slot}}, 409, old)
     mirror.act("Resolve", 409)
     for u in others:
@@ -236,7 +283,9 @@ def play(port, db, source):
     lost.act({"Pass": {"index": slot}})
     state = turn.board()
     hidden(state, song, users)
-    assert not state["board"]["round"]["bets"] and all(p["coins"] == 3 for p in state["board"]["players"])
+    assert not state["board"]["round"]["bets"] and all(
+        p["coins"] == 3 for p in state["board"]["players"]
+    )
     assert paid.board()["board"]["round"]["bets"][0]["locked_in"]
     with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as sql:
         raw = sql.execute("SELECT state FROM rooms WHERE code=?", [code]).fetchone()[0]
@@ -253,6 +302,9 @@ def run(folder):
     assert not db.exists()
     import_songs(db, "--json", source, "--replace")
     with server(db) as port:
+        Client(port, public_origin="http://other.example.com").send("/session", status=403)
+        Client(port, public_origin=f"http://localhost:{port}").send("/session", status=204)
+        Client(port).send("/session", status=403, origin=f"http://localhost:{port}")
         disconnected_lobby_seat(port)
         users, paid, song, slot = play(port, db, source)
     for client in users:
@@ -281,7 +333,9 @@ def run(folder):
         turn.close()
         live = next(u for u in users if u != turn)
         live.read(lambda s: s["board"]["host"] == turn.seat and s["board"]["deadline"])
-        board = live.read(lambda s: s["board"]["host"] != turn.seat and s["board"]["round"]["number"] == 2)["board"]
+        board = live.read(
+            lambda s: s["board"]["host"] != turn.seat and s["board"]["round"]["number"] == 2
+        )["board"]
         assert board["round"]["turn"] == board["host"] and board["round"]["video"] == nxt["video"]
         assert turn.open(turn.code)["board"]["host"] == board["host"]
         turn.act("Leave")
@@ -289,7 +343,11 @@ def run(folder):
         turn.send("/rooms/" + turn.code, status=403)
         for user in users:
             user.close()
-    print("PASS  HTTP/SSE isolation, seat control, redaction, racing bets, restart, scoring and handoff")
+    print(
+        "PASS  HTTP/SSE isolation, seat control, redaction, racing bets, restart, scoring and handoff"
+    )
+    public_game(db, "https://chronotunes.example.com")
+    public_game(db, "http://192.168.1.10:3000")
 
 
 if __name__ == "__main__":

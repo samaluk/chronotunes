@@ -4,19 +4,11 @@
     "config:recommended",
     ":disableRateLimiting",
     ":pinAllExceptPeerDependencies",
-    "helpers:pinGitHubActionDigests",
-    "group:vitePlus"
+    "helpers:pinGitHubActionDigests"
   ],
   "labels": ["dependencies"],
   "minimumReleaseAge": "1 day",
   "packageRules": [
-    {
-      "description": "Keep Fallow, its type-aware companion, and the GitHub Action together",
-      "matchPackageNames": ["fallow", "fallow-type-aware", "fallow-rs/fallow"],
-      "groupName": "Fallow",
-      "groupSlug": "fallow",
-      "groupSingleUpdates": true
-    },
     {
       "description": "Keep the hk binary and hk.pkl schema pins together",
       "matchPackageNames": ["hk", "jdx/hk"],
