@@ -5,6 +5,7 @@ import contextlib
 import errno
 import http.client
 import http.cookies
+import http.server
 import json
 import os
 import socket
@@ -12,8 +13,10 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "build" / "chronotunes"
@@ -217,6 +220,70 @@ def public_game(db, origin):
     print(f"PASS  Public origin {origin}, cookie flags, two seats and SSE reconnect")
 
 
+@contextlib.contextmanager
+def sqld_proxy(drop):
+    class Proxy(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            with contextlib.closing(
+                http.client.HTTPConnection(
+                    "127.0.0.1", int(os.environ["BLOOD_LIBSQL_PORT"]), timeout=5
+                )
+            ) as upstream:
+                upstream.request("POST", self.path, body, {"Content-Type": "application/json"})
+                response = upstream.getresponse()
+                data = response.read()
+            if drop(body, data):
+                return
+            self.send_response(response.status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Proxy) as proxy:
+        thread = threading.Thread(target=proxy.serve_forever)
+        thread.start()
+        try:
+            with patch.dict(ENV, TURSO_DATABASE_URL=f"http://127.0.0.1:{proxy.server_port}"):
+                yield
+        finally:
+            proxy.shutdown()
+            thread.join()
+
+
+def dropped_commit(db):
+    writes = 0
+    armed = False
+
+    def drop(body, _data):
+        nonlocal writes
+        if armed and b"UPDATE rooms" in body:
+            writes += 1
+            return writes == 1
+        return False
+
+    with sqld_proxy(drop), server(db) as port:
+        host, guest = Client(port), Client(port)
+        code = host.enter("Ana")
+        guest.enter("Ben", code)
+        host.read(lambda state: guest.seat in state["online"])
+        armed = True
+        host.act("Start", 500)
+        committed = host.board()["board"]["round"]
+        assert committed["number"] == 1
+        for client in (host, guest):
+            frame = client.read(lambda state: state["board"]["round"] is not None)
+            assert frame["board"]["round"]["video"] == committed["video"]
+        assert writes == 1
+        host.close()
+        guest.close()
+    print("PASS  Lost deal response refreshes both lobby streams without replay")
+
+
 def disconnected_lobby_seat(port):
     host, guest, away = [Client(port) for _ in range(3)]
     code = host.enter("Ana")
@@ -383,6 +450,8 @@ def run(folder):
             host.close()
         assert not db.exists()
         print("PASS  Turso import, hidden song, paid bet, bonus and winner across restarts")
+    if remote:
+        dropped_commit(db)
     public_game(db, "https://chronotunes.example.com")
     public_game(db, "http://192.168.1.10:3000")
 

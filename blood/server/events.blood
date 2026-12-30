@@ -67,7 +67,10 @@ priv fn update(code: str, grace: i64, request: Option<(str, Incoming)>)
         if input.guard != guard(r.board(id)?) { fail chronotunes.Denied.Stale }
         change(mut r, id, input.action, connected, now)?
     } else { r.attendance(connected, now, grace, seed()?); .None }
-    save(r, previous, deal)?
+    save(r, previous, deal) catch {
+        sql.Error.Connection => { Tabs.retry(code); fail sql.Error.Connection },
+        _ => ?,
+    }
 
     if request is .Some((_, .Browser { key, .. })) { Tabs.notice(code, key, "") }
     announce(r)
