@@ -17,6 +17,46 @@ def assert_hidden(page, track):
 
 
 class Rounds(BrowserCase):
+    def test_repeat_submission(self):
+        def repeat(page, label):
+            with page.expect_response(
+                lambda res: res.request.method == "POST" and "/live/" in res.url
+            ) as sent:
+                button(page, label).click()
+            assert sent.value.status == 204
+            req = sent.value.request
+            before = snapshot(page)
+            retry = page.request.post(
+                req.url, data=req.post_data_json, headers={"Origin": self.base}
+            )
+            assert retry.status == 204
+            assert snapshot(page) == before
+            return req
+
+        host = enter(self.profile(1280), "Ana")
+        guest = enter(self.profile(390), "Ben", host.locator("code").inner_text())
+        repeat(host, "Start Game")
+        expect(host.locator(".phase")).to_have_text("Placing")
+        expect(host.get_by_role("alert")).to_have_count(0)
+        room = snapshot(host)
+        turn, bidder = (host, guest) if room["me"] == room["round"]["turn"] else (guest, host)
+        repeat(turn, "Confirm Placement")
+        bidder.locator('.slot[data-open="yes"]').click()
+        expect(button(bidder, "Confirm Bet")).to_be_enabled()
+        bet = repeat(bidder, "Confirm Bet")
+        expect(bidder.get_by_text("Your bet is locked in!")).to_be_visible()
+        after = snapshot(bidder)
+        assert next(p for p in after["players"] if p["id"] == after["me"])["coins"] == 2
+        repeat(host, "Resolve Round")
+        for page in (host, guest):
+            expect(page.locator(".reveal")).to_be_visible()
+            expect(page.get_by_role("alert")).to_have_count(0)
+        stale = bet.post_data_json
+        stale["value"] = stale["value"].replace("guard=", "guard=old-")
+        rejected = bidder.request.post(bet.url, data=stale, headers={"Origin": self.base})
+        assert rejected.status == 409
+        expect(bidder.get_by_role("alert")).to_contain_text("The game changed")
+
     def test_handoff(self):
         primary = self.profile(1400)
         mobile = self.profile(320)

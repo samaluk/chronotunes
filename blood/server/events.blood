@@ -61,10 +61,17 @@ priv fn update(code: str, grace: i64, request: Option<(str, Incoming)>)
     let r = std.json.decode<chronotunes.Room>(previous)?
     let connected = Tabs.online(code)
     let now = millis()
+    let receipt = ""
     let deal: Option<str> = if request is .Some((identity, incoming)) {
         let .Some(id) = r.owner(identity) else { fail chronotunes.Denied.NotSeated }
-        let input = Tabs.authorize(code, id, incoming)?
+        let .Some(input) = Tabs.authorize(code, id, incoming)? else { return }
         if input.guard != guard(r.board(id)?) { fail chronotunes.Denied.Stale }
+        if incoming is .Browser { event, .. } {
+            receipt = match input.action {
+                .Preview { .. } | .Transfer { .. } | .Recover => "",
+                _ => fingerprint(event),
+            }
+        }
         change(mut r, id, input.action, connected, now)?
     } else { r.attendance(connected, now, grace, seed()?); .None }
     save(r, previous, deal) catch {
@@ -72,7 +79,7 @@ priv fn update(code: str, grace: i64, request: Option<(str, Incoming)>)
         _ => ?,
     }
 
-    if request is .Some((_, .Browser { key, .. })) { Tabs.notice(code, key, "") }
+    if request is .Some((_, .Browser { key, .. })) { Tabs.record(code, key, .Accepted(receipt)) }
     announce(r)
 }
 

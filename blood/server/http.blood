@@ -112,7 +112,7 @@ priv fn issue(req: http.Request, site: Site, key: str, status: u16) -> http.Outc
     if req.route_id == UI_EVENT && status != 403 {
         let code = chronotunes.lookup_code(req.param(0).unwrap_or("")) ?? ""
         let token = req.param(1).unwrap_or("")
-        Tabs.notice(code, token, key)
+        Tabs.record(code, token, .Rejected(key.clone()))
         let room = load_room(code) catch {
             chronotunes.Denied.Code => return .Reply(http.Response.empty(status)),
             _ => { std.sys.Stdio.eprintln("Could not reload the room"); return .Reply(http.Response.empty(500)) },

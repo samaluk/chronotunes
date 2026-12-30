@@ -19,6 +19,7 @@ priv fn browser_lease(now: i64) -> TabState {
 }
 
 priv struct Notice { key: str = "", revision: u64 = 0 }
+priv enum Feedback { Accepted(str), Rejected(str) }
 
 priv struct Tab {
     conn: http.ConnId,
@@ -29,12 +30,17 @@ priv struct Tab {
     rec: web.Reconciler<Control> = web.Reconciler.new<Control>(),
     sequence: u64 = 0,
     error: Notice = Notice {},
+    accepted: str = "",
     state: TabState = .Live(std.i64.MAX),
     wake: i64 = 0,
 }
 
 @derive(std.Json)
 priv struct BrowserEvent { slot: u32, kind: u8, value: str }
+
+priv fn fingerprint(event: BrowserEvent) -> str {
+    std.enc.hex_str(std.hash.blake3(std.json.encode(event)))
+}
 
 priv struct Delivery { conn: http.ConnId, frame: http.SseFrame }
 
@@ -100,9 +106,9 @@ priv service Tabs {
     fn online(code: str) -> Vec<str>;
     fn set_language(code: str, id: str, token: str, lang: str) -> bool;
     fn due(now: i64) -> Vec<str>;
-    fn authorize(code: str, id: str, request: Incoming) -> Input fails { chronotunes.Denied };
+    fn authorize(code: str, id: str, request: Incoming) -> Option<Input> fails { chronotunes.Denied };
     fn retry(code: str);
-    fn notice(code: str, token: str, message: str);
+    fn record(code: str, token: str, outcome: Feedback);
     fn resync(conn: http.ConnId);
     fn render(r: chronotunes.Room, catalogs: Vec<str>, now: i64, due_only: bool) -> Vec<Delivery> fails { chronotunes.Denied, chronotunes.Rejection };
 }
@@ -191,20 +197,21 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
         })
     }
 
-    fn authorize(code: str, id: str, request: Incoming) -> Input fails { chronotunes.Denied } {
-        std.sync.Mutex.with<Audience, Input>(state) { mut a =>
+    fn authorize(code: str, id: str, request: Incoming) -> Option<Input> fails { chronotunes.Denied } {
+        std.sync.Mutex.with<Audience, Option<Input>>(state) { mut a =>
             let .Some(i) = a.owner(code, id) else { fail chronotunes.Denied.Stale }
             let t = a.tabs[i]
             match request {
                 .Api(input) => {
                     if t.feed is .Browser(_, _) || t.token != input.control { fail chronotunes.Denied.Stale }
-                    input.clone()
+                    .Some(input.clone())
                 },
                 .Browser { key, event } => {
                     if t.feed is .Api || t.token != key { fail chronotunes.Denied.Stale }
+                    if !t.accepted.is_empty() && t.accepted == fingerprint(event) { return .None }
                     let .Some((action, kind)) = t.rec.binding_at(event.slot) else { fail chronotunes.Denied.Stale }
                     if kind != event.kind { fail chronotunes.Denied.Stale }
-                    from_browser(key, action, event)?
+                    .Some(from_browser(key, action, event)?)
                 },
             }
         }
@@ -227,11 +234,13 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
         })
     }
 
-    fn notice(code: str, token: str, message: str) {
+    fn record(code: str, token: str, outcome: Feedback) {
         std.sync.Mutex.with<Audience, ()>(state, |mut a: Audience| {
             for t in mut a.tabs {
-                if t.code == code && t.token == token {
-                    t.error = Notice { key: message.clone(), revision: t.error.revision + 1 }
+                if t.code != code || t.token != token { continue }
+                match outcome {
+                    .Accepted(receipt) => { t.error = Notice {}; t.accepted = receipt.clone() },
+                    .Rejected(key) => t.error = Notice { key: key.clone(), revision: t.error.revision + 1 },
                 }
             }
         })

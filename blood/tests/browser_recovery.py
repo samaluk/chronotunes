@@ -53,7 +53,11 @@ class Recovery(BrowserCase):
         turn, bidder = (host, guest) if first["round"]["turn"] == first["me"] else (guest, host)
         button(turn, "Confirm Placement").click()
         bidder.locator('.slot[data-open="yes"]').click()
-        button(bidder, "Confirm Bet").click()
+        expect(button(bidder, "Confirm Bet")).to_be_enabled()
+        with bidder.expect_request(
+            lambda req: req.method == "POST" and "/live/" in req.url
+        ) as sent:
+            button(bidder, "Confirm Bet").click()
         locked = "Your bet is locked in!"
         expect(bidder.get_by_text(locked)).to_be_visible()
         before = snapshot(bidder)
@@ -68,6 +72,11 @@ class Recovery(BrowserCase):
         after = snapshot(replacement)
         for key in ("me", "host", "phase_start", "players", "round"):
             assert after[key] == before[key]
+        expired = bidder.request.post(
+            sent.value.url, data=sent.value.post_data_json, headers={"Origin": self.base}
+        )
+        assert expired.status == 409
+        assert snapshot(replacement) == after
 
         with bidder.expect_response("/health"):
             held[0].continue_()
