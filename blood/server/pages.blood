@@ -12,7 +12,7 @@ priv fn messages(root: str, lang: str) -> welcome.Messages needs { std.sys.Fs } 
 
 priv fn document(m: welcome.Messages, body: web.View<Control>, page_state: welcome.Page) -> http.Response {
     let nav = web.View.new<Control>()
-    let live = if page_state.tab.is_empty() { "" } else { "/live/${page_state.code}/${page_state.tab}" }
+    let live = if page_state.tab.is_empty() { "" } else { "/live/${page_state.code}/${page_state.tab}?$TAB_PROBES" }
     let spec = web.IslandSpec { name: "preferences", src: "/preferences.wasm", trigger: .Load, state: std.json.encode(page_state) }
     nav.island<Control, welcome.Action>(spec) { v => welcome.draw(welcome.state(page_state), mut v) }
     let header = nav.render_html(.Static)
@@ -47,20 +47,23 @@ priv fn bind_form(mut v: web.View<Control>, b: chronotunes.Board, action: Contro
     hidden(mut v, "action", "$action")
 }
 
-priv fn live_page(b: chronotunes.Board, m: welcome.Messages, online: Vec<str>, control: bool, error: str,
+priv fn live_page(b: chronotunes.Board, m: welcome.Messages, online: Vec<str>, control: bool, error: Notice,
     catalogs: Vec<str>, clock: i64, manual_invite: Option<str>) -> web.View<Control> {
     let v = web.View.new<Control>()
     v.main_el { v =>
         v.id("main")
         v.tabindex("-1")
         v.class("room")
-        if !control {
+        if !control && !online.contains(b.me) {
+            v.p { v => v.class("notice"); v.role("status"); v.text(m.t("network.connecting")) }
+            v.a("/lobby/${b.code}") { v => v.text(m.t("landing.openSeat")) }
+        } else if !control {
             v.p { v => v.class("notice"); v.role("status"); v.text(m.t("lobby.otherTab")) }
         } else {
             invitation(mut v, b, m, manual_invite)
             v.div { v =>
                 v.class("notices")
-                if !error.is_empty() && error != "settings.invalid" { v.p { v => v.role("alert"); v.text(m.t(error)) } }
+                if !error.key.is_empty() && error.key != "settings.invalid" { v.p { v => v.role("alert"); v.text(m.t(error.key)) } }
                 if b.deadline.is_some() {
                     v.p { v =>
                         v.role("status")

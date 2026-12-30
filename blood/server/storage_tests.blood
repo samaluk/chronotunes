@@ -8,6 +8,7 @@ test "a locked wager and its song survive closing and reopening SQLite" {
         let songs = [chronotunes.Song { title: "Cloud $i", artist: "Mirror", video: "testvideo0$i", year: 1960+i } for i in 0..3i64]
         let code = provide { sql.sqlite.Open(path, .{}) } {
             initialize(true)?
+            replace_catalog("Demo", songs)?
             let code = create("Ana", "session-a")?
             let _ = join(code, "Ben", "session-b")?
             let room = join(code, "Other", "session-b")?
@@ -26,6 +27,8 @@ test "a locked wager and its song survive closing and reopening SQLite" {
             let song = room.song(round.track.track_id)?
             room.guess(guest, song.title, song.artist)?
             save(room, stored(code)?, .None)?
+            let added_field = "$.catalog_exhausted"
+            let _ = sql"UPDATE rooms SET state = json_remove(state, $added_field) WHERE code = $code".exec()?
             code
         }
         provide { sql.sqlite.Open(path, .{}) } {
@@ -39,6 +42,7 @@ test "a locked wager and its song survive closing and reopening SQLite" {
             assert room.at.players[i].coins == 2
             assert (try room.confirm(bettor, round.bets[0].proposed_index, 35)) is .Err(.BetLocked)
             room.resolve("1", 40)?
+            assert room.board(bettor)?.round is .Some(result) && result.final_round && !result.earned_target
             assert room.at.players[i].coins == 3 && room.at.players[i].timeline.len() == 2
             room.advance("1", .Next, songs, 20, 50)?
             assert room.finished() && room.at.game is .Some(g) && g.winner_player_id == .Some(bettor)

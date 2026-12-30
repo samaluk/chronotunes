@@ -47,7 +47,9 @@ leads to standings. A rematch preserves the seats, settings and lobby code.
   verdict and order, with no free text. With live bets off, a player sees
   only their own wagers and other players' pre-bet balances until the reveal.
 - A browser session identifies at most one seat in each room. The first live
-  connection controls that seat. A second tab waits until the owner closes.
+  connection controls that seat. A second tab waits until the owner closes
+  or misses three consecutive browser probes. A returning tab waits behind
+  any live connections that took over in its absence.
   Reconnecting to the same browser stream replaces the previous connection.
   A stale control token, action binding or phase guard cannot submit a move.
 - Closing a connection keeps the seat. Explicit departure revokes it. The last
@@ -74,7 +76,7 @@ with separate cookies.
 | --- | --- |
 | `GET /`, `GET /lobby/{code}` | Render the landing page, invite or returning seat |
 | `POST /enter`, `POST /language` | Handle browser forms and preference changes |
-| `GET /live/{code}/{tab}` | Stream blood-web DOM operations to one browser tab |
+| `GET /live/{code}/{tab}` | Stream blood-web DOM operations to one tab. New pages send `?presence=1` to opt into browser probes. |
 | `POST /live/{code}/{tab}` | Submit an event bound to that tab's rendered controls |
 | `GET /session` | Establish a session cookie for an API client |
 | `POST /rooms`, `POST /rooms/{code}` | Create or join a lobby with a display name |
@@ -82,6 +84,7 @@ with separate cookies.
 | `GET /live/{code}` | Stream redacted snapshots and the owning connection's control token |
 | `POST /live/{code}` | Submit an action with the control token and current guard |
 | `GET /health` | Return HTTP 204 for a connectivity probe |
+| `POST /health` | Renew a browser tab's presence using its session cookie and tab key |
 
 ## Browser and playback
 

@@ -333,6 +333,47 @@ class Lobby(BrowserCase):
             == dict(saved, turn_seconds=45)
         )
 
+    def test_dismiss_settings(self):
+        host = enter(self.profile(390), "Ana")
+        warnings = []
+        host.on("console", lambda msg: warnings.append(msg.text) if msg.type == "warning" else None)
+        button(host, "Español").click()
+        edit = button(host, "Editar ajustes")
+        dialog = host.get_by_role("dialog")
+        target = dialog.locator('[name="target"]')
+        guessing = dialog.locator('[name="guessing"]')
+        edit.click()
+        target.fill("6")
+        guessing.uncheck()
+        dialog.locator("select").select_option("Pool")
+        host.keyboard.press("Escape")
+        expect(dialog).not_to_be_visible()
+        edit.press("Enter")
+        expect(target).to_have_value("10")
+        expect(guessing).to_be_checked()
+        expect(dialog.locator("select")).to_have_value("Demo")
+        year = dialog.locator('[name="min_year"]')
+        for close in ("Cancelar", "Escape"):
+            year.fill("2028")
+            button(host, "Guardar cambios").click()
+            expect(dialog.get_by_role("alert")).to_be_visible()
+            if close == "Cancelar":
+                button(host, close).click()
+            else:
+                host.keyboard.press(close)
+            edit.click()
+            expect(year).to_have_value("1950")
+            expect(dialog.get_by_role("alert")).to_have_count(0)
+        enter(self.profile(1280), "Ben", host.locator("code").inner_text())
+        expect(host.locator("[data-online=yes]")).to_have_count(2)
+        expect(dialog.get_by_role("alert")).to_have_count(0)
+        host.keyboard.press("Escape")
+        button(host, "Salir").click()
+        button(host, "Cancelar").click()
+        expect(dialog).not_to_be_visible()
+        assert warnings == []
+        assert snapshot(host)["settings_version"] == 0
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

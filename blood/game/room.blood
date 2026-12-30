@@ -38,6 +38,7 @@ pub struct Room {
     pub ended: i64 = 0,
     pub dealt: Vec<Song> = [],
     pub history: Vec<Song> = [],
+    pub catalog_exhausted: Option<bool> = .None,
     pub guesses: Vec<Guess> = [],
     pub names: Map<str, str> = Map.new<str, str>(),
     pub offline_since: Option<i64> = .None,
@@ -128,6 +129,7 @@ pub fn Room.rematch(mut r: Room, id: str) fails { Denied } {
     }
     r.dealt = []
     r.history = []
+    r.catalog_exhausted = .None
     r.guesses = []
     r.generation += 1
     r.began = 0

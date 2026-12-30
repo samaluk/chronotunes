@@ -1,5 +1,7 @@
 namespace party
 
+const MAX_CONNECTIONS: u64 = 128
+
 priv fn serve(opts: ServeOptions)
     needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Random }
     fails { sql.Error, std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict, Admin } {
@@ -21,7 +23,7 @@ priv fn serve(opts: ServeOptions)
         let _ = sql"INSERT OR IGNORE INTO catalogs(name, songs) VALUES ('Demo', $demo)".exec()?
         std.sys.Stdio.eprintln("ChronoTunes on ${site.origin.scheme}://${site.origin.host}/")
         http.serve_exchange(port, http.ServeOptions {
-            addr: addr.bits(), tick_ms: .Some(500), max_conns: 128, config: .{ max_body: 16384 },
+            addr: addr.bits(), tick_ms: .Some(500), max_conns: MAX_CONNECTIONS, config: .{ max_headers: 64, max_body: 16384 },
         })?
     }
 }

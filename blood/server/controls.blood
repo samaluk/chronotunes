@@ -55,7 +55,7 @@ priv fn invitation(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Me
             v.button { v =>
                 v.type_attr("button")
                 v.class("quiet")
-                v.client_dialog_open("leave")
+                v.data("bw-dialog-open", "leave")
                 v.text(m.t("lobby.leave"))
             }
             v.dialog { v =>
@@ -68,7 +68,7 @@ priv fn invitation(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Me
                     v.button { v =>
                         v.type_attr("button")
                         v.class("outline")
-                        v.client_dialog_close("leave")
+                        v.data("bw-dialog-close", "leave")
                         v.text(m.t("common.cancel"))
                     }
                     submit(mut v, b, .Leave, m.t("lobby.leave"), "accent")
@@ -198,9 +198,10 @@ priv fn flag(mut v: web.View<Control>, key: str, label: str, enabled: bool) {
     }
 }
 
-priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>, error: str) {
+priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>, error: Notice) {
     let s = b.settings
     v.form { v =>
+        v.id("settings")
         v.class("settings")
         bind_form(mut v, b, .Settings)
         v.fieldset { v =>
@@ -231,10 +232,16 @@ priv fn settings(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Mess
             flag(mut v, "live_bets", m.t("settings.showLiveBets"), s.live_bets)
             flag(mut v, "retraction", m.t("settings.allowBetRetraction"), s.retraction)
         }
-        if error == "settings.invalid" { v.p { v => v.role("alert"); v.text(m.t(error)) } }
+        if error.key == "settings.invalid" {
+            v.el("output") { v =>
+                v.rev(error.revision)
+                v.role("alert")
+                v.value_prop(m.t(error.key))
+            }
+        }
         v.div { v =>
             v.class("actions")
-            v.button { v => v.type_attr("reset"); v.client_dialog_close("edit"); v.class("quiet"); v.text(m.t("common.cancel")) }
+            v.button { v => v.type_attr("button"); v.data("bw-dialog-close", "edit"); v.class("quiet"); v.text(m.t("common.cancel")) }
             v.button { v => v.class("primary"); v.text(m.t("common.saveChanges")) }
         }
     }
@@ -247,7 +254,7 @@ priv fn setting(mut v: web.View<Control>, key: str, label: str, value: str) {
     }
 }
 
-priv fn lobby(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>, error: str) {
+priv fn lobby(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Messages, catalogs: Vec<str>, error: Notice) {
     v.div { v =>
         v.class("start")
         v.h1 { v => v.text(m.t("lobby.heading")) }
@@ -269,7 +276,13 @@ priv fn lobby(mut v: web.View<Control>, b: chronotunes.Board, m: welcome.Message
         v.class("summary-head")
         v.h2 { v => v.text(m.t("settings.title")) }
         if b.host == b.me {
-            v.button { v => v.class("outline"); v.client_dialog_open("edit"); v.text(m.t("settings.edit")) }
+            v.button { v =>
+                v.class("outline")
+                v.type_attr("reset")
+                v.attr("form", "settings")
+                v.data("bw-dialog-open", "edit")
+                v.text(m.t("settings.edit"))
+            }
         }
     }
     v.el("dl") { v =>

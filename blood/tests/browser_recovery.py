@@ -22,6 +22,97 @@ def live_response(response):
 
 
 class Recovery(BrowserCase):
+    def test_action_during_stream_reconnect(self):
+        host = enter(self.profile(1280), "Ana")
+        before = snapshot(host)
+        held = []
+        host.route("/live/**", held.append, times=1)
+        with host.expect_request(lambda req: req.resource_type == "eventsource", timeout=12000):
+            self.running.close()
+            self.running.enter_context(server(self.db, self.port))
+        button(host, "Leave").click()
+        with host.expect_response(lambda res: "/live/" in res.url) as lost:
+            button(host.get_by_role("dialog"), "Leave").click()
+        assert lost.value.status == 409
+        mirror = host.context.new_page()
+        mirror.goto(host.url)
+        expect(mirror.locator("code")).to_be_visible()
+        expect(mirror.get_by_role("alert")).to_have_count(0)
+        mirror.close()
+        with host.expect_response(live_response):
+            held[0].continue_()
+        expect(host.get_by_role("alert")).to_contain_text("while reconnecting")
+        assert snapshot(host) == before
+        button(host, "Leave").click()
+        button(host.get_by_role("dialog"), "Leave").click()
+        expect(host.locator(".exit")).to_be_visible()
+        expect(host.get_by_role("alert")).to_have_count(0)
+
+    def test_silent_host_returns_after_legacy_guest_takes_over(self):
+        legacy = self.profile(390)
+        legacy.route(
+            "/live/**",
+            lambda route: route.continue_(url=route.request.url.split("?")[0]),
+        )
+        legacy.route("/health", lambda route: route.fulfill(status=204))
+        host = enter(self.profile(1280), "Ana")
+        guest = enter(legacy, "Ben", host.locator("code").inner_text())
+        held = []
+        host.route("/health", held.append, times=1)
+        expect(guest.locator('[data-seat="1"][data-online=no]')).to_be_visible(timeout=16000)
+        expect(host.get_by_role("status")).to_have_text("Connecting…")
+        expect(host.get_by_role("link", name="Open existing seat")).to_have_attribute(
+            "href", urlsplit(host.url).path
+        )
+        expect(button(guest, "Edit settings")).to_be_visible()
+        held[0].continue_()
+        expect(host.locator("[data-online=yes]")).to_have_count(2)
+        expect(button(host, "Edit settings")).to_have_count(0)
+        assert snapshot(host)["host"] == snapshot(guest)["me"]
+
+    def test_silent_bettor_with_open_stream(self):
+        host = enter(self.profile(1280), "Ana")
+        guest = enter(self.profile(390), "Ben", host.locator("code").inner_text())
+        button(host, "Start Game").click()
+        expect(host.locator(".phase")).to_have_text("Placing")
+        first = snapshot(host)
+        turn, bidder = (host, guest) if first["round"]["turn"] == first["me"] else (guest, host)
+        button(turn, "Confirm Placement").click()
+        bidder.locator('.slot[data-open="yes"]').click()
+        expect(button(bidder, "Confirm Bet")).to_be_enabled()
+        with bidder.expect_request(
+            lambda req: req.method == "POST" and "/live/" in req.url
+        ) as sent:
+            button(bidder, "Confirm Bet").click()
+        locked = "Your bet is locked in!"
+        expect(bidder.get_by_text(locked)).to_be_visible()
+        before = snapshot(bidder)
+
+        held = []
+        bidder.route("/health", held.append, times=1)
+        replacement = bidder.context.new_page()
+        replacement.goto(bidder.url)
+        waiting = "This game is open in another tab."
+        expect(replacement.get_by_text(waiting, exact=False)).to_be_visible()
+        expect(replacement.get_by_text(locked)).to_be_visible(timeout=16000)
+        after = snapshot(replacement)
+        for key in ("me", "host", "phase_start", "players", "round"):
+            assert after[key] == before[key]
+        expired = bidder.request.post(
+            sent.value.url, data=sent.value.post_data_json, headers={"Origin": self.base}
+        )
+        assert expired.status == 409
+        assert snapshot(replacement) == after
+
+        with bidder.expect_response("/health"):
+            held[0].continue_()
+        expect(bidder.get_by_text(waiting, exact=False)).to_be_visible()
+        expect(replacement.get_by_text(locked)).to_be_visible()
+        button(replacement if host == bidder else host, "Resolve Round").click()
+        expect(replacement.locator(".reveal")).to_be_visible()
+        replacement.close()
+        expect(bidder.locator(".reveal")).to_be_visible()
+
     def test_restart(self):
         host = enter(self.profile(1050), "Ana")
         guest = enter(self.profile(320), "Ben", host.locator("code").inner_text())
@@ -79,7 +170,8 @@ class Recovery(BrowserCase):
 
         start = button(host, "Start Game")
         expect(start).to_be_enabled()
-        mirror.control = host.locator("#table").get_attribute("data-live").rsplit("/", 1)[-1]
+        endpoint = host.locator("#table").get_attribute("data-live")
+        mirror.control = urlsplit(endpoint).path.rsplit("/", 1)[-1]
         mirror.act("Start", 409)
         start.click()
         expect(host.locator("h1")).to_have_text("Round 1")

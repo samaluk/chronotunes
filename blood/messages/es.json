@@ -132,6 +132,7 @@
     "betResultLost": "Perdió",
     "startNextRound": "Iniciar siguiente ronda",
     "waitingForHost": "Esperando a que el anfitrión inicie la siguiente ronda…",
+    "waitingForStandings": "Esperando a que el anfitrión muestre la clasificación…",
     "departedPlayer": "El jugador que salió",
     "title": "Título",
     "artist": "Artista",
@@ -156,6 +157,7 @@
     "queued": "Sin conexión. Cambiaremos el idioma cuando vuelvas a conectarte."
   },
   "error": {
+    "interrupted": "Tu acción no se completó durante la reconexión. Revisa la partida e inténtalo de nuevo.",
     "unexpectedError": "Ocurrió un error inesperado. Por favor intenta de nuevo o recarga la página.",
     "stale": "El juego cambió antes de recibir la acción. Revisa tu selección e inténtalo de nuevo.",
     "failed": "No se pudo realizar esa acción. Revisa el turno e inténtalo de nuevo."

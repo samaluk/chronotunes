@@ -211,6 +211,25 @@ test "only the host deals, using distinct songs in range until the catalog runs 
     assert r.at.game.is_none() && r.history.is_empty() && r.dealt.is_empty() && r.owner("b") == .Some("2")
 }
 
+test "results predict standings only after the last distinct song in range" {
+    let room = Room.new("ABCDEF", "Ana", "a")?
+    room.join("Ben", "b")?
+    let songs = [Song { title: "Day $i", artist: "Sky", video: "v$i", year: 1949 + i } for i in 0..5i64]
+    songs.push(songs[1].clone())
+    room.start("1", ["1", "2"], songs, 13, 10)?
+    for number in 1..=2i64 {
+        let .Some(round) = room.board("1")?.round else { assert false; return }
+        assert !round.final_round
+        room.confirm(round.turn, 0, 20 * number)?
+        room.pass(if round.turn == "1" { "2" } else { "1" }, .None)?
+        room.resolve("1", 20 * number + 1)?
+        let restored = std.json.decode<Room>(std.json.encode(room))?
+        assert restored.board("2")?.round is .Some(result) && !result.earned_target && result.final_round == (number == 2)
+        room.advance("1", .Next, songs, 15, 20 * number + 2)?
+    }
+    assert room.finished()
+}
+
 test "a slot is valid when the timeline stays chronological" (seed: u64) {
     verify.property(.{ name: "slots", seed, trials: 400 }) { mut t =>
         let timeline: Vec<Card> = []

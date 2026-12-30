@@ -29,8 +29,16 @@ priv fn stored(code: str) -> str needs { sql.Db } fails { sql.Error, chronotunes
     data
 }
 
+priv fn decode_room(state: str) -> chronotunes.Room needs { sql.Db } fails { sql.Error, std.json.Bad } {
+    let room = std.json.decode<chronotunes.Room>(state)?
+    if room.at.round.is_some() && !room.finished() && room.catalog_exhausted.is_none() {
+        room.restore_catalog(load_catalog(room.settings.catalog)?)
+    }
+    room
+}
+
 priv fn load_room(code: str) -> chronotunes.Room needs { sql.Db } fails { sql.Error, std.json.Bad, chronotunes.Denied } {
-    std.json.decode<chronotunes.Room>(stored(code)?)?
+    decode_room(stored(code)?)?
 }
 
 priv fn save(room: chronotunes.Room, previous: str, deal: Option<str>) needs { sql.Db, std.sys.Clock }
@@ -64,7 +72,7 @@ priv fn create(name: str, identity: str) -> str needs { sql.Db, std.sys.Random, 
 priv fn join(code: str, name: str, identity: str) -> chronotunes.Room needs { sql.Db, std.sys.Clock }
     fails { sql.Error, std.json.Bad, chronotunes.Denied } {
     let previous = stored(code)?
-    let room = std.json.decode<chronotunes.Room>(previous)?
+    let room = decode_room(previous)?
     room.join(name, identity)?
     save(room, previous, .None)?
     room

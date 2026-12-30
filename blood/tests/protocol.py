@@ -192,6 +192,28 @@ def hidden(frame, song, users):
     assert board["round"]["song"] is None and not board["round"]["guesses"]
 
 
+def forwarded_entry(client, code):
+    client.send("/session", status=204)
+    headers = {
+        "Host": client.public_origin.split("://")[1],
+        "Origin": client.public_origin,
+        "Cookie": client.cookie,
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-Proto": client.public_origin.split("://")[0],
+    }
+    for count, expected in ((28, 303), (64, 431)):
+        hints = {f"X-Client-Hint-{i}": "1" for i in range(count)}
+        with contextlib.closing(
+            http.client.HTTPConnection("127.0.0.1", client.port, timeout=7)
+        ) as conn:
+            conn.request("POST", "/enter", f"intent=join&name=Ben&code={code}", headers | hints)
+            response = conn.getresponse()
+            assert response.status == expected, (response.status, expected)
+            if expected == 303:
+                assert response.headers["Location"] == "/lobby/" + code
+    client.open(code)
+
+
 def public_game(db, origin):
     # Both clients connect over loopback. The proxy preserves the browser's Host and Origin.
     with server(db, public_origin=origin) as port:
@@ -200,7 +222,7 @@ def public_game(db, origin):
         host.send("/", origin="")  # Browser navigation has no Origin header.
         assert host.cookie
         code = host.enter("Ana")
-        guest.enter("Ben", code)
+        forwarded_entry(guest, code)
         assert guest.cookie and host.cookie != guest.cookie and host.seat != guest.seat
         host.read(lambda s: guest.seat in s["online"])
         guest.send("/rooms", {"name": "Wrong host"}, 403, host="other.example.com")
@@ -208,6 +230,9 @@ def public_game(db, origin):
         other = "http" if scheme == "https" else "https"
         guest.send("/rooms", {"name": "Wrong scheme"}, 403, origin=f"{other}://{authority}")
         guest.send("/rooms", {"name": "Missing origin"}, 403, origin="")
+        guest.send("/health", "bad tab", 403, origin="")
+        guest.send("/health", "bad tab", 403, origin="https://other.example.com")
+        guest.send("/health", "bad tab", 400)
         guest.send("/live/" + code, status=403, origin="https://other.example.com")
         seat, token = guest.seat, guest.control
         guest.close()
