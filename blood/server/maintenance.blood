@@ -6,15 +6,24 @@ const DAY: i64 = 86_400_000
 priv enum Admin { Turso, Mode, InUse, Occupied, Name, Usage, Bind, Origin, Unresolved }
 
 @derive(sql.Row)
-priv struct SavedRoom { state: str }
+priv struct RoomListing { code: str, generation: i64, began: i64, status: str, offline: i64, catalog: str }
 
-priv fn active_rooms() -> Vec<chronotunes.Room> needs { sql.Db } fails { sql.Error, std.json.Bad } {
-    let rooms: Vec<chronotunes.Room> = []
-    for row in sql"SELECT state FROM rooms ORDER BY code".query_as<SavedRoom>()? {
-        let room = std.json.decode<chronotunes.Room>(row.state)?
-        if room.at.game.is_some() { rooms.push(move room) }
-    }
-    rooms
+priv fn room_page(after: str) -> Vec<RoomListing> needs { sql.Db } fails { sql.Error } {
+    let generation = "$.generation"
+    let began = "$.began"
+    let status = "$.at.game.status"
+    let offline = "$.offline_since"
+    let catalog = "$.settings.catalog"
+    let game = "$.at.game"
+    sql"""
+        SELECT code, json_extract(state, $generation) AS generation,
+            json_extract(state, $began) AS began, json_extract(state, $status) AS status,
+            coalesce(json_extract(state, $offline), 0) AS offline,
+            json_extract(state, $catalog) AS catalog
+        FROM rooms
+        WHERE code > $after AND json_extract(state, $game) IS NOT NULL
+        ORDER BY code LIMIT 64
+        """.query_as<RoomListing>()?
 }
 
 priv fn game_key(r: chronotunes.Room) -> str { "${r.generation}-${r.began}" }

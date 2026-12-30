@@ -65,11 +65,16 @@ priv fn prepare(opts: ImportOptions) -> Option<Operation>
     .Some(.Install { name, songs: batch.songs })
 }
 
-priv fn list_rooms() needs { sql.Db, std.sys.Stdio } fails { sql.Error, std.json.Bad, std.sys.IoError } {
-    for r in active_rooms()? {
-        let status = if r.finished() { "standings" } else { "playing" }
-        let offline = r.offline_since ?? 0
-        std.sys.Stdio.write_out("${r.code}  ${game_key(r)}  $status  offline_since_ms=$offline  ${r.settings.catalog}\n")?
+priv fn list_rooms() needs { sql.Db, std.sys.Stdio } fails { sql.Error, std.sys.IoError } {
+    let after = ""
+    loop {
+        let page = room_page(after)?
+        if page.is_empty() { return }
+        for r in page {
+            let status = if r.status == "Finished" { "standings" } else { "playing" }
+            std.sys.Stdio.write_out("${r.code}  ${r.generation}-${r.began}  $status  offline_since_ms=${r.offline}  ${r.catalog}\n")?
+            after = r.code.clone()
+        }
     }
 }
 
