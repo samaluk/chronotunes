@@ -18,6 +18,8 @@ priv fn browser_lease(now: i64) -> TabState {
     .Live(now + 3 * welcome.HEALTH_INTERVAL_MS.to_i64())
 }
 
+priv struct Notice { key: str = "", revision: u64 = 0 }
+
 priv struct Tab {
     conn: http.ConnId,
     code: str,
@@ -26,7 +28,7 @@ priv struct Tab {
     feed: Feed,
     rec: web.Reconciler<Control> = web.Reconciler.new<Control>(),
     sequence: u64 = 0,
-    error: str = "",
+    error: Notice = Notice {},
     state: TabState = .Live(std.i64.MAX),
     wake: i64 = 0,
 }
@@ -228,7 +230,9 @@ priv layer Live(en: welcome.Messages, es: welcome.Messages, manual_invite: Optio
     fn notice(code: str, token: str, message: str) {
         std.sync.Mutex.with<Audience, ()>(state, |mut a: Audience| {
             for t in mut a.tabs {
-                if t.code == code && t.token == token { t.error = message.clone() }
+                if t.code == code && t.token == token {
+                    t.error = Notice { key: message.clone(), revision: t.error.revision + 1 }
+                }
             }
         })
     }

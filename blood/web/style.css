@@ -610,8 +610,13 @@ dialog {
   color: var(--ink);
   overscroll-behavior: contain;
 }
-dialog p {
+dialog p,
+.settings output {
+  display: block;
   margin: 1rem 0 1.5rem;
+}
+.settings output:empty {
+  display: none;
 }
 dialog::backdrop {
   background: #17191891;

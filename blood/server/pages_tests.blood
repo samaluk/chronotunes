@@ -113,7 +113,7 @@ test "browser choices and markup hide the mystery song and another player's priv
     provide { std.sys.SystemFs } {
         for lang in ["en", "es"] {
             let m = messages("", lang)?
-            let html = live_page(board, m, online, true, "", [], 10, .None).render_html(.Static)
+            let html = live_page(board, m, online, true, Notice {}, [], 10, .None).render_html(.Static)
             assert html.contains(m.t("betting.placeYourBet")) && html.contains("&lt;Ana&gt;")
             assert !html.contains(song.title) && !html.contains(song.artist) && !html.contains("${song.year}")
             assert !html.contains("stake paid")
