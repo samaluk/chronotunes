@@ -80,6 +80,90 @@ the demo catalog and do not import hosted rooms or playlists automatically.
 [Issue #401](https://github.com/samaluk/chronotunes/issues/401) tracks
 self-hosted deployment.
 
+## Cloud Run with Turso
+
+**Security limitation** — [blood-libsql](https://github.com/samaluk/blood-libsql)
+uses Blood 0.0.26's pre-alpha, unaudited TLS stack. Upstream advises against
+production use. Treat this as a staging recipe with disposable data and a
+dedicated, revocable database token until that limitation is resolved.
+
+With `TURSO_DATABASE_URL` unset, the CLI uses local SQLite as above. When set,
+it selects the same remote database for `serve`, `import`, `rooms` and `retire`,
+even with `--db`. A failed connection stops the operation. No local data is
+copied. Use a new, empty database per mode. `libsql://` selects HTTPS.
+Non-loopback URLs require `TURSO_AUTH_TOKEN`. Plain HTTP is restricted to
+loopback. Keep tokens out of images, logs and source control.
+
+The server reads `PORT`, `BIND` and `PUBLIC_ORIGIN`. The corresponding flags
+take precedence. The Linux amd64 image listens on `0.0.0.0` and defaults to
+port 8080 until Cloud Run supplies `PORT`. Its filesystem is ephemeral.
+Rooms and playlists live in Turso. Tab ownership and SSE connections live in
+one process. Keep all traffic on one revision and avoid rolling out during a
+game. Cloud Run can briefly overlap instances during replacement. A reconnect
+uses the existing session cookie and obtains a fresh control token.
+
+### Verify locally
+
+On x86-64 Linux install Docker, curl, xz-utils, coreutils and iproute2 alongside
+the [local prerequisites](#try-a-game-locally). These checks use disposable
+databases and fictional songs. The second command verifies the SHA-256 of
+`sqld` 0.24.32 and starts it on a random loopback port. It imports a playlist,
+restarts mid-bet, checks the secret song and bonus, then restarts again to
+verify the winner.
+
+```sh
+blood/scripts/native
+blood/scripts/with-sqld python3 -B blood/tests/protocol.py --sqld
+docker build --platform linux/amd64 -t chronotunes .
+blood/scripts/with-sqld sh -c '
+  docker run --rm --network host -e BIND=127.0.0.1 -e PORT=38990 \
+    -e TURSO_DATABASE_URL=http://127.0.0.1:$BLOOD_LIBSQL_PORT \
+    chronotunes serve --sample'
+```
+
+Open [the sample game](http://127.0.0.1:38990/) on the Docker host. Stop
+with Ctrl+C. Host networking here requires Linux. Never point tests at a
+shared database. Before using `import --replace` or `retire`, verify the
+database URL and mode. These commands replace playlists or discard standings.
+
+### Deploy a separate staging instance
+
+Use an authenticated Google Cloud CLI with a billing-enabled project, the Run,
+Artifact Registry and Secret Manager APIs enabled, and a Docker repository
+named `games` in the selected region. The deployer needs permission to push
+images, deploy services, set public access and act as the runtime service
+account. Create a runtime service account named `chronotunes`. Grant it
+Secret Manager Secret Accessor on the secret `chronotunes-turso` containing
+the database's read/write token as version 1. No Convex, Vercel or music
+provider credentials are required for the built-in Demo.
+
+The following example makes the game public. Replace the project and Turso
+URL first. It uses Cloud Run's deterministic service URL as the sole browser
+origin. For a mapped domain set `PUBLIC_ORIGIN` to its exact HTTPS origin.
+
+```sh
+PROJECT=your-project-id
+REGION=us-central1
+NUMBER=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
+PUBLIC_ORIGIN="https://chronotunes-$NUMBER.$REGION.run.app"
+TURSO_DATABASE_URL=libsql://your-database.turso.io
+IMAGE="$REGION-docker.pkg.dev/$PROJECT/games/chronotunes:$(git rev-parse --short HEAD)"
+gcloud auth configure-docker "$REGION-docker.pkg.dev"
+docker build --platform linux/amd64 -t "$IMAGE" .
+docker push "$IMAGE"
+gcloud run deploy chronotunes --project="$PROJECT" --region="$REGION" \
+  --image="$IMAGE" --service-account="chronotunes@$PROJECT.iam.gserviceaccount.com" \
+  --min-instances=0 --max-instances=1 --concurrency=80 --timeout=3600 \
+  --port=8080 --allow-unauthenticated \
+  --startup-probe=httpGet.path=/health,httpGet.port=8080,periodSeconds=5,failureThreshold=6 \
+  --set-env-vars="PUBLIC_ORIGIN=$PUBLIC_ORIGIN,TURSO_DATABASE_URL=$TURSO_DATABASE_URL" \
+  --set-secrets=TURSO_AUTH_TOKEN=chronotunes-turso:1
+curl -i "$PUBLIC_ORIGIN/health"
+```
+
+Expect HTTP 204 after database initialization. The probe checks the listener.
+Open the configured origin and create a room to verify database writes.
+
 ## Manage playlists
 
 The host selects an installed playlist in **Edit settings**. Only the local

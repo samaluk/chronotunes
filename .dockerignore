@@ -1,0 +1,6 @@
+*
+!blood/
+blood/build/
+blood/**/__pycache__/
+blood/**/*.db*
+blood/**/.env*
