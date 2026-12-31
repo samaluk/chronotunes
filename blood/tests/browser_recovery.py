@@ -22,6 +22,36 @@ def live_response(response):
 
 
 class Recovery(BrowserCase):
+    def test_restored_tab_cannot_replay_leave_after_handoff(self):
+        host = enter(self.profile(1280), "Ana")
+        mirror = host.context.new_page()
+        mirror.goto(host.url)
+        waiting = "This game is open in another tab."
+        expect(mirror.get_by_text(waiting, exact=False)).to_be_visible()
+
+        host.route("/live/**", lambda route: route.abort(), times=1)
+        button(host, "Leave").click()
+        with host.expect_event("requestfailed", predicate=lambda req: "/live/" in req.url) as lost:
+            button(host.get_by_role("dialog"), "Leave").click()
+        request = lost.value
+        host.keyboard.press("Escape")
+        host.get_by_role("link", name="ChronoTunes").click()
+        expect(button(mirror, "Edit settings")).to_be_visible()
+        host.go_back()
+        expect(host.get_by_text(waiting, exact=False)).to_be_visible()
+        before = snapshot(mirror)
+        mirror.close()
+        expect(button(host, "Edit settings")).to_be_visible()
+
+        replay = host.request.post(
+            request.url, data=request.post_data_json, headers={"Origin": self.base}
+        )
+        assert replay.status == 409
+        assert snapshot(host) == before
+        button(host, "Leave").click()
+        button(host.get_by_role("dialog"), "Leave").click()
+        expect(host.locator(".exit")).to_be_visible()
+
     def test_action_during_stream_reconnect(self):
         host = enter(self.profile(1280), "Ana")
         before = snapshot(host)
