@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Keep the SDK's clang and wasm-ld out of the host toolchain.
+export MISE_DATA_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/chronotunes/blood-toolchain"
+export MISE_CONFIG_DIR="$MISE_DATA_DIR/config" MISE_SYSTEM_CONFIG_DIR="$MISE_DATA_DIR/config"
+export MISE_CEILING_PATHS="$PWD" MISE_TRUSTED_CONFIG_PATHS="$PWD/toolchain" MISE_LOCKED=1
+exec mise -C toolchain "$@"

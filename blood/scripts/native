@@ -4,16 +4,10 @@ cd "$(dirname "$0")/.."
 export BLOOD_JOBS=1 RAYON_NUM_THREADS=1
 python3 -B tests/source.py
 
-# Keep the SDK's clang and wasm-ld out of the host toolchain.
-toolchain() (
-  export MISE_DATA_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/chronotunes/blood-toolchain"
-  export MISE_CONFIG_DIR="$MISE_DATA_DIR/config" MISE_SYSTEM_CONFIG_DIR="$MISE_DATA_DIR/config"
-  export MISE_CEILING_PATHS="$PWD" MISE_TRUSTED_CONFIG_PATHS="$PWD/toolchain" MISE_LOCKED=1
-  mise -C toolchain "$@"
-)
-toolchain install --quiet --jobs 1
-compiler="$(toolchain where github:anomalyco/blood)/blood"
-wasi="$(toolchain where github:WebAssembly/wasi-sdk)/bin"
+scripts/toolchain install --quiet --jobs 1
+scripts/sync-skill --check
+compiler="$(scripts/toolchain where github:anomalyco/blood)/blood"
+wasi="$(scripts/toolchain where github:WebAssembly/wasi-sdk)/bin"
 
 "$compiler" pkg fetch
 "$compiler" check --frozen --all-errors

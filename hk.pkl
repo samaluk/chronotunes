@@ -4,9 +4,12 @@ import "package://github.com/jdx/hk/releases/download/v2.19.0/hk@2.19.0#/Builtin
 fail_fast = false
 
 local checks = new Mapping<String, Step> {
+  ["blood-skill"] { check = "blood/scripts/sync-skill --check && python3 -B blood/tests/skill.py" }
   ["source"] { check = "python3 -B blood/tests/source.py" }
-  ["python"] { check = "ruff check blood/tests && ruff format --check blood/tests" }
-  ["shell"] { check = "shellcheck blood/scripts/native blood/scripts/with-sqld" }
+  ["python"] {
+    check = "ruff check blood/tests blood/scripts/sync-skill && ruff format --check blood/tests blood/scripts/sync-skill"
+  }
+  ["shell"] { check = "shellcheck blood/scripts/native blood/scripts/toolchain blood/scripts/with-sqld" }
   ["workflows"] { check = "actionlint" }
 }
 

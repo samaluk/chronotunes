@@ -10,6 +10,8 @@ Read [the glossary](CONTEXT.md), [the specification](spec.md) and
   administrative commands out of browser routes.
 - Render controls in Blood. Keep the English and Spanish catalogs in
   `blood/messages/` aligned. Preserve keyboard access and per-tab control.
+- Use `.agents/skills/blood/` for Blood. Run `blood/scripts/sync-skill` after
+  upgrading Blood and block approval until `blood/scripts/sync-skill --check` passes.
 - Test with disposable SQLite files and `--sample` on loopback. Never deploy
   or contact production unless expressly asked.
 - Add a regression test at the narrowest relevant boundary. Run the

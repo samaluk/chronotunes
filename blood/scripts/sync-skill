@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Refresh the Blood skill from the locked compiler, or check it without installing."""
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOLCHAIN = ROOT / "blood/scripts/toolchain"
+BLOOD = "github:anomalyco/blood"
+SKILL = ROOT / ".agents/skills/blood"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    config = tomllib.loads((ROOT / "blood/toolchain/mise.toml").read_text())
+    pin = config["tools"][BLOOD].removeprefix("v")
+    stale = f"Blood skill must match {pin}. Run blood/scripts/sync-skill."
+
+    if args.check:
+        marker = SKILL / ".version"
+        if not marker.is_file() or marker.read_text().strip() != pin:
+            sys.exit(stale)
+    else:
+        subprocess.run([TOOLCHAIN, "install", "--quiet", BLOOD], check=True)
+
+    tools = json.loads(subprocess.check_output([TOOLCHAIN, "ls", "--current", "--json", BLOOD]))
+    if len(tools) != 1 or tools[0]["version"] != pin:
+        sys.exit(f"Check the Blood {pin} pin and lock in blood/toolchain/")
+    if args.check and not tools[0]["installed"]:
+        return
+
+    release = Path(tools[0]["install_path"]) / "share/skill"
+    if not (release / ".version").is_file() or (release / ".version").read_text().strip() != pin:
+        sys.exit(f"Expected the Blood {pin} skill in {release}")
+
+    if args.check:
+        if subprocess.run(
+            ["git", "diff", "--no-index", "--stat", release, SKILL], check=False
+        ).returncode:
+            sys.exit(stale)
+    else:
+        if SKILL.exists():
+            shutil.rmtree(SKILL)
+        shutil.copytree(release, SKILL)
+
+
+if __name__ == "__main__":
+    main()
