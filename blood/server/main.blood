@@ -89,7 +89,7 @@ priv fn command(opts: Options)
             let prepared = if args.sample {
                 provide { http.Client.Stub(.empty()) } { prepare(args)? }
             } else {
-                provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } { prepare(args)? }
+                provide { http.DnsLookup, tls.Unaudited, http.ClientFetch(http.ClientFetchConfig.default()) } { prepare(args)? }
             }
             let .Some(install) = prepared else { return }
             (install, args.db.clone(), args.sample)
@@ -99,7 +99,7 @@ priv fn command(opts: Options)
     }
     if std.sys.Env.var("TURSO_DATABASE_URL") is .Some(url) {
         let target = remote(url, std.sys.Env.var("TURSO_AUTH_TOKEN"))?
-        provide { http.DnsLookup, http.ClientFetch(target.transport), Turso(target.db) } { run(op, sample)? }
+        provide { http.DnsLookup, tls.Unaudited, http.ClientFetch(target.transport), Turso(target.db) } { run(op, sample)? }
     } else {
         provide { sql.sqlite.Open(database(db, sample)?, .{}) } { run(op, sample)? }
     }
