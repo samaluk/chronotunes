@@ -81,10 +81,12 @@ self-hosted deployment.
 
 ## Cloud Run with Turso
 
-**Security limitation** — [blood-libsql](https://github.com/samaluk/blood-libsql)
-uses Blood 0.0.26's pre-alpha, unaudited TLS stack. Upstream advises against
-production use. Treat this as a staging recipe with disposable data and a
-dedicated, revocable database token until that limitation is resolved.
+**Security limitation** — ChronoTunes uses Blood's `tls.Unaudited` for HTTPS
+requests to Turso through [blood-libsql](https://github.com/samaluk/blood-libsql)
+and for [catalog imports](#manage-playlists).
+[Blood advises against production use](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/tls)
+of its pre-alpha, unaudited TLS stack. Use this recipe only for staging
+with disposable data and a dedicated, revocable database token.
 
 With `TURSO_DATABASE_URL` unset, the CLI uses local SQLite as above. When set,
 it selects the same remote database for `serve`, `import`, `rooms` and `retire`,
@@ -168,6 +170,10 @@ Open the configured origin and create a room to verify database writes.
 The host selects an installed playlist in **Edit settings**. Only the local
 CLI can install or replace one. The importer stores metadata and playback
 references. It never downloads audio.
+
+Spotify and YouTube requests share the [Turso TLS limitation](#cloud-run-with-turso),
+even during a dry run with local SQLite. Use `--sample` with a local file
+to avoid provider requests.
 
 ### Preview and install a file
 
