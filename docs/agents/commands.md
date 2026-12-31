@@ -8,7 +8,7 @@ Run commands from the repository root. Install the
 
 ```sh
 mise trust
-mise install
+mise bootstrap --only packages,tools
 mise exec -- hk install --mise
 ```
 

@@ -4,3 +4,13 @@ hk = "2.19.0"
 ruff = "0.17.8"
 shellcheck = "0.12.0"
 uv = "0.14.0"
+
+[bootstrap.packages]
+"apt:clang" = { version = "latest", os = "linux" }
+"apt:lld" = { version = "latest", os = "linux" }
+"apt:libc6-dev" = { version = "latest", os = "linux" }
+"apt:git" = { version = "latest", os = "linux" }
+"apt:python3" = { version = "latest", os = "linux" }
+"apt:curl" = { version = "latest", os = "linux" }
+"apt:iproute2" = { version = "latest", os = "linux" }
+"apt:xz-utils" = { version = "latest", os = "linux" }
