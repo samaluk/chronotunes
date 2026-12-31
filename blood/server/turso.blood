@@ -11,11 +11,53 @@ priv fn remote(url: str, token: Option<str>) -> Remote fails { Admin } {
     Remote { db, transport: http.ClientFetchConfig { allow_http: local, allow_private_ips: local } }
 }
 
-priv layer Turso(db: libsql.Client): sql.Db needs { http.Client } {
+priv linear struct Session { id: u64, handle: libsql.Transaction }
+
+priv linear struct Transactions {
+    next: u64 = 1,
+    active: Vec<Session>,
+}
+
+priv fn transactions() -> std.sync.Mutex<Transactions> {
+    std.sync.Mutex.new<Transactions>(Transactions { active: Vec.new_linear<Session>() })
+}
+
+priv fn close_transactions(move sessions: std.sync.Mutex<Transactions>) needs { http.Client } fails { sql.Error } {
+    let Transactions { active, .. } = sessions.into_inner()
+    let failed = false
+    for session in move active {
+        let Session { handle, .. } = move session
+        if (try handle.close()) is .Err(_) { failed = true }
+    }
+    if failed { fail .Connection }
+}
+
+priv fn checkout(sessions: std.sync.Mutex<Transactions>, id: u64) -> libsql.Transaction fails { sql.Error } {
+    sessions.with(|mut state: Transactions| -> Option<libsql.Transaction> {
+        for i in 0..state.active.len_linear() {
+            if state.active[i].id == id {
+                let Session { handle, .. } = state.active.swap_remove(i) catch { std.NotFound => return .None }
+                return .Some(move handle)
+            }
+        }
+        .None
+    }) ?? fail .Usage
+}
+
+priv fn checkin(sessions: std.sync.Mutex<Transactions>, id: u64, move handle: libsql.Transaction) {
+    sessions.with(|mut state: Transactions| -> () {
+        state.active.push_linear(Session { id, handle: move handle })
+    })
+}
+
+priv layer Turso(db: libsql.Client): sql.Db needs { http.Client } fails { sql.Error } {
+    let sessions: std.sync.Mutex<Transactions> = transactions()
+    defer close_transactions(move sessions)?
+
     fn dialect() -> sql.Dialect { .Sqlite }
 
     fn run(tx: sql.TxScope, kind: sql.BatchKind, s: str, params: [sql.Val], _stmt_id: u64) -> sql.BatchOut fails { sql.Error } {
-        if tx != .Auto || kind == .Returning { fail .Usage }
+        if kind == .Returning { fail .Usage }
         let args: Vec<libsql.Value> = []
         for p in params {
             match p {
@@ -25,11 +67,19 @@ priv layer Turso(db: libsql.Client): sql.Db needs { http.Client } {
             }
         }
         let stmt = libsql.Statement { sql: s.clone(), args: .Positional(args) }
-        if kind == .Exec {
+        if tx == .Auto && kind == .Exec {
             let result = db.batch([move stmt]) catch { _ => fail .Connection }
             return .Exec(result[0].affected_row_count.to_i64())
         }
-        let result = db.execute(stmt) catch { _ => fail .Connection }
+        let result = match tx {
+            .Auto => db.execute(stmt) catch { _ => fail sql.Error.Connection },
+            .In(id) => {
+                let handle = checkout(sessions, id)?
+                defer checkin(sessions, id, move handle)
+                handle.execute(stmt) catch { _ => fail sql.Error.Connection }
+            },
+        }
+        if kind == .Exec { return .Exec(result.affected_row_count.to_i64()) }
         let rows = sql.Rows { columns: [c.name.clone().unwrap_or("") for c in result.columns], items: [] }
         for row in result.rows {
             let vals: Vec<sql.Val> = []
@@ -37,7 +87,9 @@ priv layer Turso(db: libsql.Client): sql.Db needs { http.Client } {
                 match v {
                     .Text(t) => vals.push(.Text(t.clone())),
                     .Integer(n) => vals.push(.Int(n)),
-                    _ => fail .Decode,
+                    .Null => vals.push(.Null),
+                    .Float(f) => vals.push(.Real(f)),
+                    .Blob(b) => vals.push(.Bytes(b.clone())),
                 }
             }
             rows.items.push(sql.Record { vals })
@@ -48,7 +100,29 @@ priv layer Turso(db: libsql.Client): sql.Db needs { http.Client } {
     fn exec_script(s: str) fails { sql.Error } {
         db.sequence("BEGIN; $s; COMMIT;") catch { _ => fail .Connection }
     }
-    fn begin(_mode: sql.TxMode) -> u64 fails { sql.Error } { fail .Usage }
-    fn commit(_id: u64) fails { sql.Error } { fail .Usage }
-    fn rollback(_id: u64) fails { sql.Error } { fail .Usage }
+
+    fn run_savepoint(_id: u64, _op: sql.SavepointOp, _seq: u64) fails { sql.Error } { fail .Usage }
+
+    fn begin(mode: sql.TxMode) -> u64 fails { sql.Error } {
+        if mode != .Deferred { fail .Usage }
+        let id = sessions.with(|mut state: Transactions| -> u64 {
+            let id = state.next
+            state.next += 1
+            id
+        })
+        let handle = db.begin() catch { _ => fail .Connection }
+        checkin(sessions, id, move handle)
+        id
+    }
+
+    fn commit(id: u64) fails { sql.Error } {
+        let handle = checkout(sessions, id)?
+        defer handle.close() catch { _ => fail sql.Error.Connection }
+        handle.commit() catch { _ => fail .Connection }
+    }
+
+    fn rollback(id: u64) fails { sql.Error } {
+        let handle = checkout(sessions, id)?
+        handle.close() catch { _ => fail .Connection }
+    }
 }
