@@ -15,18 +15,6 @@ toolchain install --quiet --jobs 1
 compiler="$(toolchain where github:anomalyco/blood)/blood"
 wasi="$(toolchain where github:WebAssembly/wasi-sdk)/bin"
 
-# On Linux the mise conda toolchain needs the host sysroot and a separate LLD.
-if [[ -z ${BLOOD_CC:-} && $(uname) == Linux ]] && ! clang --version >/dev/null 2>&1; then
-  linker_dir=$(mise where conda:lld@23.1.7)
-  export PATH="$linker_dir/bin:$PATH"
-  compiler_dir=$(mise where conda:clang@23.1.7)
-  export BLOOD_CC
-  BLOOD_CC=$(mktemp)
-  trap 'rm -f "$BLOOD_CC"' EXIT
-  printf '#!/bin/sh\nexec "%s/bin/clang" --no-default-config --sysroot=/ "$@"\n' "$compiler_dir" >"$BLOOD_CC"
-  chmod +x "$BLOOD_CC"
-fi
-
 "$compiler" pkg fetch
 "$compiler" check --frozen --all-errors
 "$compiler" lint --frozen
