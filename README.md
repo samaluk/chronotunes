@@ -11,14 +11,13 @@ language. Choose **English** in the header to switch.
 
 ## Try a game locally
 
-Install [mise](https://mise.jdx.dev/), Git, Python 3.11 or newer, Clang and
-LLD. On Ubuntu, the host packages are `git python3 clang lld`. Review
-[the pinned tools](mise.toml), then run these commands from the repository
-root with mise on your path.
+Install [mise](https://mise.jdx.dev/) and review [the toolchain](mise.toml).
+On Debian and Ubuntu, bootstrap installs Git, Python 3 and the native build
+packages. Other platforms need Git, Python 3.11+, Clang and LLD.
 
 ```sh
 mise trust
-mise install
+mise bootstrap --only packages,tools
 blood/scripts/native
 blood/build/chronotunes serve --sample
 ```

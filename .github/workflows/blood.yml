@@ -37,13 +37,7 @@ jobs:
           mise exec -- hk check --all
 
       - name: Prepare host Clang and LLD
-        run: |
-          if [[ ! -x /usr/bin/clang || ! -x /usr/bin/ld.lld ]]; then
-            sudo apt-get update
-            sudo apt-get install --yes --no-install-recommends clang lld
-          fi
-          /usr/bin/clang --version
-          /usr/bin/ld.lld --version
+        run: mise bootstrap --only packages --update --yes
 
       - name: Check, lint, build and exercise the sample server
         env:
