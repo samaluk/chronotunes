@@ -31,7 +31,7 @@ jobs:
           cache: false
           add_shims_to_path: false
 
-      - name: Check browser sources, Python, shell and workflows
+      - name: Check Blood skill version, browser sources, Python, shell and workflows
         run: |
           mise exec -- hk validate
           mise exec -- hk check --all
@@ -39,7 +39,7 @@ jobs:
       - name: Prepare host Clang and LLD
         run: mise bootstrap --only packages --update --yes
 
-      - name: Check, lint, build and exercise the sample server
+      - name: Verify the bundled skill, check, lint, build and exercise the sample server
         env:
           BLOOD_CC: /usr/bin/clang
           # mise verifies the locked Blood release's GitHub attestations.
