@@ -33,6 +33,7 @@ test "a locked wager and its song survive closing and reopening SQLite" {
         }
         provide { sql.sqlite.Open(path, .{}) } {
             initialize(true)?
+            assert sql"SELECT length(randomblob(16))".scalar<i64>()? == 16
             let room = load_room(code)?
             assert room.owner("session-b") == .Some("2") && room.phase_start == 20
             let .Some(round) = room.at.round.clone() else { assert false; return }
@@ -51,12 +52,12 @@ test "a locked wager and its song survive closing and reopening SQLite" {
 }
 
 test "SQLite refuses an unrelated database or a switch between sample and standard games" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
         initialize(true)?
         let refused = try { initialize(false)?; false } catch { Admin.Mode => true, _ => ? }
         assert refused
     }
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
         sql.exec_script("CREATE TABLE other(id INTEGER PRIMARY KEY)")?
         let refused = try { initialize(true)?; false } catch { Admin.Mode => true, _ => ? }
         assert refused
