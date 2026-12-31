@@ -44,7 +44,7 @@ jobs:
           BLOOD_CC: /usr/bin/clang
           # mise verifies the locked Blood release's GitHub attestations.
           GITHUB_TOKEN: ${{ github.token }}
-        run: blood/scripts/native
+        run: blood/scripts/with-sqld blood/scripts/native
 
       - name: Verify Turso recovery with disposable loopback sqld
         run: blood/scripts/with-sqld python3 -B blood/tests/protocol.py --sqld

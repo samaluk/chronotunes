@@ -122,3 +122,61 @@ test "remote database credentials are mandatory outside loopback" {
     assert (try remote("libsql://database.example", .Some("token"))) is .Ok(_)
     assert (try remote("http://127.0.0.1:1234", .None)) is .Ok(_)
 }
+
+priv fn transaction_scope(commit_error: sql.Error) needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE parent(id INTEGER PRIMARY KEY, label TEXT);
+        CREATE TABLE child(pid INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);
+        """)?
+    let aborted = try sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"INSERT INTO parent VALUES (1, 'discard')")?
+        fail sql.Error.Decode
+    })
+    assert aborted is .Err(.Decode)
+    assert sql"SELECT COUNT(*) FROM parent".scalar<i64>()? == 0
+
+    let wrote = false
+    let rejected = try sql.tx(|mut tx: sql.Tx| -> () {
+        assert tx.exec(sql"INSERT INTO child VALUES (1)")? == 1
+        assert tx.scalar<i64>(sql"SELECT pid FROM child")? == 1
+        wrote = true
+    })
+    assert wrote && rejected is .Err(e) && e == commit_error
+    assert sql"SELECT COUNT(*) FROM child".scalar<i64>()? == 0
+
+    sql.tx(|mut tx: sql.Tx| -> () {
+        assert tx.scalar<Option<str>>(sql"SELECT NULL")? == .None
+        assert tx.scalar<f64>(sql"SELECT 1.5")? == 1.5
+        assert tx.scalar<Vec<u8>>(sql"SELECT x'0123'")? == [1u8, 35u8]
+        let label = "saved"
+        assert tx.exec(sql"INSERT INTO parent VALUES (1, $label)")? == 1
+        assert tx.scalar<str>(sql"SELECT label FROM parent")? == label
+    })?
+    assert sql"SELECT label FROM parent".scalar<str>()? == "saved"
+}
+
+test "transaction scope rolls back failures and reads its own writes" {
+    provide { std.sys.Clock.Fixed, std.sys.Random.Fixed, sql.sqlite.Memory } {
+        transaction_scope(.ForeignKeyViolation)?
+    }
+    provide { std.sys.Host } {
+        if std.sys.Env.var("BLOOD_LIBSQL_PORT") is .Some(raw) {
+            let port = std.num.parse_u16(raw)?
+            let target = remote("http://127.0.0.1:$port", .None)?
+            provide { http.DnsLookup, tls.Disabled, http.ClientFetch(target.transport), Turso(target.db) } {
+                transaction_scope(.Connection)?
+                sql.tx(|mut writer: sql.Tx| -> () {
+                    let _ = writer.exec(sql"UPDATE parent SET label = 'pending'")?
+                    provide { sql.InTx(writer.id()) } {
+                        assert (try sql.Db.begin(.Deferred)) is .Err(.Usage)
+                    }
+                    sql.tx(|mut reader: sql.Tx| -> () {
+                        assert reader.scalar<str>(sql"SELECT label FROM parent")? == "saved"
+                        assert writer.scalar<str>(sql"SELECT label FROM parent")? == "pending"
+                    })?
+                })?
+                assert sql"SELECT label FROM parent".scalar<str>()? == "pending"
+            }
+        }
+    }
+}
