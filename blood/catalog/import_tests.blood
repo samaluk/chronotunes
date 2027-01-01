@@ -46,6 +46,20 @@ test "catalog rejects incomplete or foreign cursors before any playback lookup" 
     }
 }
 
+test "catalog distinguishes an explicit final cursor from conflicting paging fields" {
+    let id = "FictionPlaylist0000001"
+    for tail in ["", ",\"next\":null"] {
+        provide { http.Client.Stub(.empty()) } {
+            let body = "{\"tracks\":{\"items\":[null],\"next\":null}$tail}"
+            http.ClientStubCtrl.on_get("/v1/playlists/$id", 200, body)
+            let request = Request { source: id.clone(), token: "fixture", replace: true }
+            if tail.is_empty() { assert spotify(request)?.examined == 1 }
+            else { assert (try spotify(request)) is .Err(.Incomplete) }
+            assert http.ClientStubCtrl.request_count() == 1
+        }
+    }
+}
+
 test "catalog walks complete pages in order and resolves only unique playable metadata" {
     provide { http.Client.Stub(.empty()) } {
         let id = "FictionPlaylist0000001"

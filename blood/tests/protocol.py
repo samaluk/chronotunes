@@ -457,6 +457,25 @@ def paged_rooms(db):
     print("PASS  Ordered room pages omit lobbies and large history fields")
 
 
+def json_errors(db):
+    with server(db) as port:
+        client = Client(port)
+        client.send("/session", status=204)
+        code = client.send("/rooms", {"name": "Ana"})["code"]
+        client.send(f"/live/{code}", {}, status=400)
+        client.send(f"/live/{code}/{'a' * 48}", {}, status=400)
+    with contextlib.closing(sqlite3.connect(db)) as sql, sql:
+        sql.execute("UPDATE rooms SET state = ? WHERE code = ?", ("broken", code))
+    with server(db) as port:
+        client.port = port
+        client.send(f"/rooms/{code}", status=500)
+    with contextlib.closing(sqlite3.connect(db)) as sql:
+        assert sql.execute("SELECT state FROM rooms WHERE code = ?", (code,)).fetchone() == (
+            "broken",
+        )
+    print("PASS  Invalid actions and unreadable room data have distinct HTTP errors")
+
+
 def run(folder):
     db, source = folder / "game.db", folder / "songs.json"
     remote = "TURSO_DATABASE_URL" in ENV
@@ -533,6 +552,8 @@ def run(folder):
         print("PASS  Turso import, hidden song, paid bet, bonus and winner across restarts")
     if remote:
         dropped_commit(db)
+    else:
+        json_errors(folder / "errors.db")
     public_game(db, "https://chronotunes.example.com")
     public_game(db, "http://192.168.1.10:3000")
 

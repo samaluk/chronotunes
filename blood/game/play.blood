@@ -18,14 +18,10 @@ pub fn Room.start(mut r: Room, id: str, online: Vec<str>, catalog: Vec<Song>, se
     fails { Denied, Rejection } {
     r.require_host(id)?
     if !online.contains(id) { fail .NotSeated }
-    let random = seed
+    let random = std.rand.seeded(seed)
     let order = [p.player_id.clone() for p in r.at.players]
-    let n = order.len()
-    while n > 1 {
-        order.swap(n - 1, pick(mut random, n))
-        n -= 1
-    }
-    let (songs, exhausted) = draw_songs(r, catalog, random, order.len() + 1)
+    random.shuffle(mut order)
+    let (songs, exhausted) = draw_songs(r, catalog, mut random, order.len() + 1)
     start_game(mut r.at, order, online, [as_track(s) for s in songs], r.settings.coins)?
     r.at.target_timeline_size = r.settings.target
     r.history.push(songs.pop() catch { std.NotFound => fail .TrackMissing })
@@ -70,7 +66,8 @@ pub fn Room.resolve(mut r: Room, id: str, now: i64) fails { Denied, Rejection } 
 pub fn Room.advance(mut r: Room, id: str, action: Advance, catalog: Vec<Song>, seed: u64, now: i64)
     fails { Denied, Rejection } {
     r.require_host(id)?
-    let (drawn, exhausted) = draw_songs(r, catalog, seed, 1)
+    let random = std.rand.seeded(seed)
+    let (drawn, exhausted) = draw_songs(r, catalog, mut random, 1)
     let track: Option<Track> = if drawn.is_empty() { .None } else { .Some(as_track(drawn[0])) }
     advance(mut r.at, action, track)?
     if r.finished() { r.ended = now; return }
