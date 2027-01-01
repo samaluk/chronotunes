@@ -83,9 +83,10 @@ priv fn route(meta: http.RequestMeta, req: http.Request, grace: i64, site: Site)
     let key = req.param(1).unwrap_or("")
     if browser && !valid_key(key) { return .Reply(http.Response.empty(400)) }
     if route == EVENT || route == UI_EVENT {
-        let incoming: Incoming = if browser {
-            .Browser { key, event: std.json.decode_bytes<BrowserEvent>(req.body_bytes())? }
-        } else { .Api(std.json.decode_bytes<Input>(req.body_bytes())?) }
+        let incoming: Incoming = try {
+            if browser { .Browser { key, event: std.json.decode_bytes<BrowserEvent>(req.body_bytes())? } }
+            else { .Api(std.json.decode_bytes<Input>(req.body_bytes())?) }
+        } catch { std.json.Bad { .. } => return .Reply(http.Response.empty(400)) }
         update(code, grace, .Some((identity, incoming)))?
         return .Reply(http.Response.no_content())
     }
@@ -159,7 +160,6 @@ priv layer Routes(grace: i64, site: Site): http.Exchange needs { Tabs, sql.Db, h
             chronotunes.Denied.Code => issue(req, site, "landing.missingRoom", 404),
             chronotunes.Denied.Closed => issue(req, site, "landing.closedRoom", 409),
             chronotunes.Denied.NotSeated | chronotunes.Denied.NotHost => issue(req, site, "landing.storageUnavailable", 403),
-            std.json.Bad { .. } => .Reply(http.Response.empty(400)),
             chronotunes.Denied.InvalidSettings => issue(req, site, "settings.invalid", 422),
             chronotunes.Denied.Stale | chronotunes.Rejection.StalePreview | chronotunes.Rejection.WrongPhase =>
                 issue(req, site, "error.stale", 409),
