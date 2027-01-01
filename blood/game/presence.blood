@@ -45,8 +45,8 @@ pub fn Room.attendance(mut r: Room, online: Vec<str>, now: i64, grace: i64, seed
     let .Some(due) = r.deadline else { return }
     if now < due || online.is_empty() { return }
     let old = r.host.clone()
-    let random = seed
-    r.host = online[pick(mut random, online.len())].clone()
+    let random = std.rand.seeded(seed)
+    r.host = online[random.below(online.len())].clone()
     r.deadline = .None
     handle_absences(mut r, online, old, now)
 }

@@ -202,7 +202,10 @@ test "only the host deals, using distinct songs in range until the catalog runs 
     let online: Vec<str> = ["1", "2"]
     let denied = try { r.start("2", online, songs, 117, 20)?; false } catch { Denied.NotHost => true, _ => ? }
     assert denied && r.at.game.is_none()
+    let replay = r.clone()
     r.start("1", online, songs, 117, 20)?
+    replay.start("1", online, songs, 117, 20)?
+    assert replay.at == r.at && replay.dealt == r.dealt && replay.history == r.history
     assert r.dealt.all({ s => s.year >= 1960 }) && r.history[0].year >= 1960
     assert (try r.configure("1", settings)) is .Err(.Closed)
     r.advance("1", .Skip, songs, 118, 21)?
