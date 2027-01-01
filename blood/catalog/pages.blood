@@ -1,16 +1,12 @@
 namespace catalog
 
-priv fn supplied(data: std.json.Value, key: str) -> Option<std.json.Value> {
-    try { .Some(data.get(key)?) } catch { std.NotFound { .. } => .None }
-}
-
 priv fn paging(data: std.json.Value, outer: std.json.Value, key: str) -> Option<std.json.Value> fails { Problem } {
-    let nested = supplied(data, key)
-    if nested.is_some() {
-        if supplied(outer, key).is_some() { fail .Incomplete }
-        return nested
+    let nested = data.get_view(key)
+    if nested is .Some(value) {
+        if outer.get_view(key).is_some() { fail .Incomplete }
+        return .Some(value.to_owned())
     }
-    supplied(outer, key)
+    (try outer.get(key)).ok()
 }
 
 /// Credentials only accompany the expected playlist and the exact next offset.
@@ -33,20 +29,23 @@ priv fn continuation(raw: str, id: str, offset: u64) fails { Problem } {
 
 priv fn page(raw: std.json.Value, id: str, embed: bool, request: Request,
     mut total: Option<u64>, mut batch: Batch, mut tracks: Vec<Metadata>) -> Option<str> fails { Problem } {
-    let data = raw.clone()
-    let outer = std.json.Value.Null
+    let data: view std.json.Value = raw
+    let empty = std.json.Value.Null
+    let outer: view std.json.Value = empty
     if embed {
-        let props = json_field(json_field(raw, "props"), "pageProps")
-        data = json_field(json_field(json_field(props, "state"), "data"), "entity")
-    } else if supplied(raw, "tracks") is .Some(nested) {
-        if supplied(raw, "items").is_some() { fail .Incomplete }
-        data = nested.clone()
-        outer = raw.clone()
-    } else if json_field(raw, "items") is .Object { .. } {
-        data = json_field(raw, "items")
-        outer = raw.clone()
+        for key in ["props", "pageProps", "state", "data", "entity"] {
+            data = data.get_view(key) ?? fail .Incomplete
+        }
+    } else if raw.get_view("tracks") is .Some(nested) {
+        if raw.get_view("items").is_some() { fail .Incomplete }
+        data = nested
+        outer = raw
+    } else if raw.get_view("items") is .Some(nested) && nested.is_object() {
+        data = nested
+        outer = raw
     }
-    let .List { items } = json_field(data, if embed { "trackList" } else { "items" }) else { fail .Incomplete }
+    let items = data.get_view(if embed { "trackList" } else { "items" }) ?? fail .Incomplete
+    if !items.is_array() { fail .Incomplete }
     let start = batch.examined
     let end = start + items.len()
     if paging(data, outer, "offset")? is .Some(n) && n.as_u64() != .Some(start) { fail .Incomplete }
@@ -72,7 +71,7 @@ priv fn page(raw: std.json.Value, id: str, embed: bool, request: Request,
         continuation(url, id, end)?
     }
     for i in 0..std.num.min(items.len(), request.limit - start) {
-        read_item(items.get(i), embed, mut batch, mut tracks)
+        read_item(items.at_view(i) ?? fail .Incomplete, embed, mut batch, mut tracks)
     }
     if end >= request.limit { return .None }
     next.as_str()
